@@ -3,38 +3,91 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**/*.md'
   pull_request:
     branches: [main]
+    paths-ignore:
+      - '**/*.md'
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
 
 jobs:
-  check:
-    name: Full workspace & WASM check
+  sim:
+    name: Sim tests, bench & clippy
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - name: Install Bevy Linux system dependencies
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: sim-v1
+
+      - name: Run sim checks
+        run: ./scripts/check.sh fast
+
+  native:
+    name: Workspace tests & clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Bevy Linux system dependencies & mold
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
+            clang \
             libasound2-dev \
             libudev-dev \
             libx11-dev \
             libwayland-dev \
             libxkbcommon-dev \
+            mold \
             pkg-config
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: native-v1
+
+      - name: Run native workspace checks
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
+          RUSTFLAGS: -C link-arg=-fuse-ld=mold
+        run: ./scripts/check.sh native
+
+  wasm:
+    name: WASM check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
           targets: wasm32-unknown-unknown
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: wasm-v1
 
-      - name: Run full checks
-        run: ./scripts/check.sh full
+      - name: Run wasm32 check
+        run: ./scripts/check.sh wasm

@@ -42,4 +42,4 @@ if [[ "$has_out" -eq 0 && "$has_help" -eq 0 ]]; then
     extra_args+=(--out "proofs/proof_${scenario}_${timestamp}.mp4")
 fi
 
-exec cargo run -p game --bin record-proof --features dev-fast -- "$@" ${extra_args[@]+"${extra_args[@]}"}
+exec cargo run --profile dev-play -p game --bin record-proof --features dev-fast -- "$@" ${extra_args[@]+"${extra_args[@]}"}
