@@ -1,0 +1,104 @@
+# GT3 Cup Racer — Agent & Developer Guide
+
+## Architecture
+- `crates/sim`: Pure-Rust deterministic racing simulation (`glam`, `serde`, `serde_json` only — **zero Bevy/GPU dependencies**). Contains track geometry, Porsche GT Cup vehicle physics, ghost recording/interpolation, session loop, and an automated `BotDriver` + `sim-bench` telemetry harness.
+- `crates/game`: Thin Bevy `0.20.1` rendering, input, audio-free HUD, skidmarks, camera, and persistence shell targeting both **native desktop (macOS Metal)** and **web (`wasm32-unknown-unknown` via `trunk`)**.
+
+Keeping all physics, track math, and lap/ghost logic in `crates/sim` gives agents sub-second test and telemetry feedback without waiting on Bevy/wgpu compilation.
+
+## Worktree & Fast-Compile Workflow
+All feature work should happen in isolated git worktrees under `.worktrees/` so worktrees share the exact same Cargo target cache (`<git-common-dir>/target-cache`) and `sccache` cache (`<git-common-dir>/sccache`) via `scripts/env.sh`:
+
+```sh
+./scripts/worktree.sh new <feature-name>
+cd .worktrees/<feature-name>
+./scripts/check.sh fast
+```
+
+To list or remove worktrees:
+```sh
+./scripts/worktree.sh list
+./scripts/worktree.sh remove <feature-name>
+```
+
+Note: Native dev runs use `--features dev-fast` (`bevy/dynamic_linking`) via `./scripts/run-native.sh`. Never enable `dev-fast` for `wasm32` or release builds.
+
+Note: `bevy` in workspace `Cargo.toml` uses `default-features = false` with an explicit minimal feature set (and target-scoped `webgl2` / `x11` / `wayland` in `crates/game/Cargo.toml`) to minimize dependency bloat. If you add new engine subsystems (audio, glTF, gizmos, post-processing, etc.), enable the corresponding Bevy feature in workspace `Cargo.toml`. In `[profile.dev]`, workspace crates and proc-macros/build scripts compile at `opt-level = 0`, while runtime-hot math, ECS, rendering, and UI dependencies are selectively optimized at `opt-level = 2`.
+
+## Fast Agentic Feedback Loop
+1. **Physics / Track / Session iteration (`< 1-2s`)**:
+   ```sh
+   ./scripts/check.sh fast
+   ```
+   Runs:
+   - `cargo test -p sim` (unit & invariant tests)
+   - `cargo run -p sim --bin sim-bench` (2-lap bot telemetry, oversteer/rear-loss verification, determinism check)
+   - `cargo clippy -p sim --all-targets -- -D warnings`
+2. **Full workspace + WASM check**:
+   ```sh
+   ./scripts/check.sh full
+   ```
+   Runs:
+   - Everything in `fast` (`sim` standalone tests, `sim-bench`, `sim` standalone clippy)
+   - `cargo test --workspace --features game/dev-fast` (unit, integration, and doc tests across all workspace crates, including `crates/game` and any future members)
+   - `cargo clippy --workspace --features game/dev-fast --all-targets -- -D warnings`
+   - `cargo check -p game --target wasm32-unknown-unknown`
+
+   Always run `./scripts/check.sh full` after changes outside `crates/sim` (or when adding new crates or tests) so no crate's tests or lints are skipped.
+3. **Full WASM bundle build (`dist/`)**:
+   ```sh
+   ./scripts/check.sh web
+   ```
+4. **Play locally**:
+   - Native: `./scripts/run-native.sh`
+   - Browser: `./scripts/run-web.sh` (serves `http://127.0.0.1:8080`)
+
+### Pre-Merge Gate & Zero-Tolerance Policy
+- **Never ignore or dismiss a failing `./scripts/check.sh` check (including `sim-bench` or `clippy`) as "pre-existing" or "unrelated".** All checks must pass green before committing or merging; if `main` is broken, fix it or escalate as a blocker.
+- Version-controlled Git hooks live in `.githooks/` (`pre-commit`, `pre-merge-commit`, `pre-push`) and are enabled via `./scripts/install-hooks.sh` (and automatically by `./scripts/worktree.sh new`). Never bypass hooks with `--no-verify`.
+- Prefer `git merge --no-ff` so `pre-merge-commit` runs on the merged tree before creating the merge commit; for any fast-forward merge into `main`, run `./scripts/check.sh full` immediately beforehand.
+
+## Video Proof Capture (Max 720p)
+Record deterministic, headless H.264 MP4 proof clips of gameplay, physics, and visual changes without opening a window or touching `ghost_best.json`:
+
+```sh
+./scripts/record-proof.sh --scenario race --duration 10
+```
+
+- **Scenarios**:
+  - `race`: Bot drives from the grid (with a pre-seeded ghost car unless `--no-ghost` is passed).
+  - `oversteer`: Full-throttle launch into a sharp turn-in to showcase rear breakaway, skidmarks, tire smoke, and the red `SLIP` bar, then bot recovery.
+  - `ghost-finish`: Fast-forwards to ~4s before crossing start/finish to show beating the ghost and triggering `NEW BEST LAP!`.
+  - `showcase`: 4-second close-up orbit around the Porsche GT Cup car on the grid (steering wheels & toggling brake lights) before pulling back into a bot-driven launch.
+- **Common flags**: `--duration <secs>`, `--skip <secs>`, `--width <px>` (max 1280), `--height <px>` (max 720), `--fps <n>` (default 30), `--out <path>` (defaults to `proofs/proof_<scenario>_<timestamp>.mp4`), `--poster <path>` (saves midpoint PNG; keep inside `proofs/`).
+- **In conversations**: After implementing visual, HUD, camera, track, or handling changes, run `./scripts/record-proof.sh` to generate a short proof clip in `proofs/` (gitignored) and optionally `--poster proofs/<name>.png` for quick frame inspection.
+
+## Fast Car Design & Livery Iteration
+Car proportions, aero kit, wheels, lights, PBR materials, and procedural livery (stripes + SDF racing number `0–999`) are driven by **`assets/car_design.json`** (embedded at compile time for WASM/release and hot-reloaded on save in native runs):
+
+- **Interactive live-reloading Studio viewer** (mouse orbit, scroll zoom, `1–6` angle presets, `Space` turntable, `B` brakes, `S` steer, `R` reload):
+  ```sh
+  ./scripts/car-studio.sh [--spec <path.json>]
+  ```
+- **Headless multi-angle PNG contact-sheet & single-angle snapshots** (fast visual diffing on the Stuttgart Cup Ring grid without `ffmpeg` or MP4 encoding):
+  ```sh
+  ./scripts/car-snapshot.sh                         # 3x2 contact sheet -> proofs/car_sheet_<ts>.png
+  ./scripts/car-snapshot.sh --angle front34         # Single 1280x720 PNG
+  ./scripts/car-snapshot.sh --spec <path.json>      # Preview a variant spec without touching assets/car_design.json
+  ```
+
+## Reading `sim-bench` Telemetry
+- **Lap 1 / Lap 2 times**: Standing-start and flying-lap benchmarks around Stuttgart Cup Ring (~1,316 m). Target ~40–52s.
+- **Peak rear slip (deg)**: Should stay controlled (~6–14°) during clean bot driving and exceed `18°` in the oversteer stress test (verifying the rear breaks traction when pushed too hard).
+- **Off-track %**: Should remain near `0%` for clean bot laps; spikes indicate track-width or bot braking/lookahead regressions.
+- **Determinism**: Verifies bit-identical final state from identical inputs.
+
+## Key Tuning Knobs
+- **Vehicle handling & balance**: `CarParams` in `crates/sim/src/car.rs`
+  - `rear_weight_bias`: Rear static weight share (higher = stronger traction & livelier rear rotation).
+  - `lateral_grip_front` / `lateral_grip_rear`: Peak cornering grip multipliers.
+  - `post_peak_grip_ratio`: Grip retained past peak slip angle (lower = sharper snap oversteer; higher = progressive catchable slide).
+  - `peak_slip_angle`: Slip angle (radians) at peak lateral grip.
+  - `max_engine_force`, `max_brake_force`, `brake_bias_front`: Straight-line punch and trail-brake rotation.
+- **Track layout & surfaces**: `crates/sim/src/track.rs`
+- **Car paint & future custom shaders**: `gt_metallic_paint_material` in `crates/game/src/car_mesh.rs`. Bevy 0.20 uses `StandardMaterial` metallic + clearcoat out of the box and supports WESL (`.wesl`) `MaterialExtension` shaders for custom metallic flake or livery effects.

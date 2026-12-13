@@ -1,0 +1,160 @@
+[workspace]
+members = ["crates/sim", "crates/game"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+
+[workspace.dependencies]
+glam = { version = "0.33", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+bevy = { version = "0.20.1", default-features = false, features = [
+    "std",
+    "async_executor",
+    "multi_threaded",
+    "bevy_asset",
+    "bevy_log",
+    "bevy_winit",
+    "bevy_input_focus",
+    "keyboard",
+    "mouse",
+    "bevy_render",
+    "bevy_core_pipeline",
+    "bevy_pbr",
+    "bevy_ui",
+    "bevy_ui_render",
+    "default_font",
+    "tonemapping_luts",
+    "zstd_rust",
+    "bevy_audio",
+] }
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.build-override]
+opt-level = 0
+
+# Keep debuginfo off for all dependencies, and leave proc-macros / build scripts /
+# cold crates at opt-level = 0 (Cargo applies package."*" over build-override).
+[profile.dev.package."*"]
+debug = false
+
+# Optimize only runtime-hot math, ECS, rendering, and UI dependencies so dev play
+# stays smooth without paying opt-level = 3 on proc-macros and cold crates.
+[profile.dev.package.glam]
+opt-level = 2
+[profile.dev.package.bevy_math]
+opt-level = 2
+[profile.dev.package.bevy_ecs]
+opt-level = 2
+[profile.dev.package.bevy_transform]
+opt-level = 2
+[profile.dev.package.bevy_app]
+opt-level = 2
+[profile.dev.package.bevy_time]
+opt-level = 2
+[profile.dev.package.bevy_tasks]
+opt-level = 2
+[profile.dev.package.bevy_asset]
+opt-level = 2
+[profile.dev.package.bevy_color]
+opt-level = 2
+[profile.dev.package.bevy_image]
+opt-level = 2
+[profile.dev.package.bevy_render]
+opt-level = 2
+[profile.dev.package.bevy_core_pipeline]
+opt-level = 2
+[profile.dev.package.bevy_pbr]
+opt-level = 2
+[profile.dev.package.bevy_mesh]
+opt-level = 2
+[profile.dev.package.bevy_light]
+opt-level = 2
+[profile.dev.package.bevy_camera]
+opt-level = 2
+[profile.dev.package.bevy_material]
+opt-level = 2
+[profile.dev.package.bevy_extract]
+opt-level = 2
+[profile.dev.package.bevy_shader]
+opt-level = 2
+[profile.dev.package.bevy_ui]
+opt-level = 2
+[profile.dev.package.bevy_ui_render]
+opt-level = 2
+[profile.dev.package.bevy_sprite]
+opt-level = 2
+[profile.dev.package.bevy_sprite_render]
+opt-level = 2
+[profile.dev.package.bevy_text]
+opt-level = 2
+[profile.dev.package.wgpu]
+opt-level = 2
+[profile.dev.package.wgpu-core]
+opt-level = 2
+[profile.dev.package.wgpu-hal]
+opt-level = 2
+[profile.dev.package.naga]
+opt-level = 2
+[profile.dev.package.taffy]
+opt-level = 2
+[profile.dev.package.parley]
+opt-level = 2
+[profile.dev.package.swash]
+opt-level = 2
+[profile.dev.package.skrifa]
+opt-level = 2
+[profile.dev.package.harfrust]
+opt-level = 2
+[profile.dev.package.ruzstd]
+opt-level = 2
+[profile.dev.package.image]
+opt-level = 2
+[profile.dev.package.glow]
+opt-level = 2
+[profile.dev.package.wgpu-types]
+opt-level = 2
+[profile.dev.package.wasm-bindgen]
+opt-level = 2
+[profile.dev.package.web-sys]
+opt-level = 2
+[profile.dev.package.js-sys]
+opt-level = 2
+[profile.dev.package.bevy_window]
+opt-level = 2
+[profile.dev.package.bevy_winit]
+opt-level = 2
+[profile.dev.package.bevy_input]
+opt-level = 2
+[profile.dev.package.winit]
+opt-level = 2
+[profile.dev.package.bevy_audio]
+opt-level = 2
+[profile.dev.package.rodio]
+opt-level = 2
+[profile.dev.package.cpal]
+opt-level = 2
+
+[profile.wasm-dev]
+inherits = "release"
+opt-level = 2
+debug = false
+strip = "symbols"
+lto = false
+incremental = true
+
+[profile.wasm-dev.build-override]
+opt-level = 0
+
+[profile.wasm-release]
+inherits = "release"
+opt-level = "s"
+strip = "symbols"
+lto = "thin"
+codegen-units = 1

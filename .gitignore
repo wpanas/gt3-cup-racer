@@ -1,0 +1,7 @@
+target/
+.worktrees/
+dist/
+.DS_Store
+*.log
+ghost_best.json
+proofs/

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GT3 Cup Racer</title>
+    <script>
+        (() => {
+            const contexts = [];
+            const NativeAudioContext = window.AudioContext || window.webkitAudioContext;
+            if (typeof NativeAudioContext === "function") {
+                const WrappedAudioContext = function (...args) {
+                    const ctx = new NativeAudioContext(...args);
+                    contexts.push(ctx);
+                    return ctx;
+                };
+                WrappedAudioContext.prototype = NativeAudioContext.prototype;
+                if (window.AudioContext) {
+                    window.AudioContext = WrappedAudioContext;
+                }
+                if (window.webkitAudioContext) {
+                    window.webkitAudioContext = WrappedAudioContext;
+                }
+            }
+            const unlock = () => {
+                for (const ctx of contexts) {
+                    if (ctx && ctx.state === "suspended") {
+                        ctx.resume().catch(() => {});
+                    }
+                }
+            };
+            for (const evt of ["keydown", "pointerdown", "touchstart"]) {
+                window.addEventListener(evt, unlock, { capture: true, passive: true });
+            }
+        })();
+    </script>
+    <link data-trunk rel="rust" href="crates/game/Cargo.toml" data-bin="game" data-wasm-opt="0" />
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            background: #101418;
+        }
+        canvas {
+            display: block;
+            width: 100vw !important;
+            height: 100vh !important;
+            outline: none;
+        }
+    </style>
+</head>
+<body>
+</body>
+</html>

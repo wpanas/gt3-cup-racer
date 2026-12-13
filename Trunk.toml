@@ -1,0 +1,9 @@
+[serve]
+no_spa = true
+addresses = ["127.0.0.1"]
+port = 8080
+
+[build]
+target = "index.html"
+dist = "dist"
+cargo_profile = "wasm-dev"

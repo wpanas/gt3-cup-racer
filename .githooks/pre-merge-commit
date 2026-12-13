@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+changed_files="$(git diff --cached --name-only)"
+
+if [[ -n "$changed_files" ]] && printf '%s\n' "$changed_files" | grep -qv '^crates/sim/'; then
+    echo "pre-merge-commit: changes outside crates/sim detected, running check.sh full..."
+    exec "$REPO_ROOT/scripts/check.sh" full
+else
+    echo "pre-merge-commit: running check.sh fast..."
+    exec "$REPO_ROOT/scripts/check.sh" fast
+fi

@@ -1,0 +1,474 @@
+use bevy::prelude::*;
+use sim::{CarState, Track};
+
+#[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CameraPreset {
+    Wide,
+    #[default]
+    Overview,
+    Close,
+}
+
+impl CameraPreset {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Wide => Self::Overview,
+            Self::Overview => Self::Close,
+            Self::Close => Self::Wide,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Wide => "Wide",
+            Self::Overview => "Overview",
+            Self::Close => "Close",
+        }
+    }
+
+    pub fn parse(s: &str) -> Result<Self, String> {
+        match s.to_ascii_lowercase().as_str() {
+            "wide" => Ok(Self::Wide),
+            "overview" => Ok(Self::Overview),
+            "close" => Ok(Self::Close),
+            other => Err(format!(
+                "Unknown camera preset '{other}'. Expected one of: wide, overview, close"
+            )),
+        }
+    }
+
+    pub fn base_offset(self) -> Vec3 {
+        match self {
+            Self::Wide => Vec3::new(0.0, 82.0, 46.0),
+            Self::Overview => Vec3::new(0.0, 134.0, 62.0),
+            Self::Close => Vec3::new(0.0, 48.0, 34.0),
+        }
+    }
+
+    pub fn fov_radians(self) -> f32 {
+        match self {
+            Self::Wide => 36.0_f32.to_radians(),
+            Self::Overview => 38.0_f32.to_radians(),
+            Self::Close => 34.0_f32.to_radians(),
+        }
+    }
+
+    pub fn speed_zoom_boost(self) -> f32 {
+        match self {
+            Self::Wide => 0.36,
+            Self::Overview => 0.24,
+            Self::Close => 0.28,
+        }
+    }
+
+    pub fn lookahead_seconds(self) -> f32 {
+        match self {
+            Self::Wide => 0.58,
+            Self::Overview => 0.65,
+            Self::Close => 0.36,
+        }
+    }
+
+    pub fn max_lookahead(self) -> f32 {
+        match self {
+            Self::Wide => 28.0,
+            Self::Overview => 36.0,
+            Self::Close => 16.0,
+        }
+    }
+}
+
+#[derive(Component)]
+pub struct ChaseCamera {
+    pub look_target: Vec3,
+    pub current_offset: Vec3,
+    /// World-space impact shake translation applied on the previous frame. It is removed
+    /// before smoothing so shake never feeds back into the chase-camera lerp.
+    pub applied_shake: Vec3,
+}
+
+/// Impacts below this barrier normal speed (m/s) are ignored (matches the audio thud).
+pub const MIN_IMPACT_SPEED: f32 = 1.0;
+
+/// Trauma-based camera shake + directional kick + screen flash for barrier hits.
+///
+/// `trauma` decays linearly; visible shake scales with `trauma²` so small scrapes give a
+/// subtle rumble while hard hits feel violent. A damped spring adds a one-off jolt of the
+/// camera toward the wall, as if the camera overshoots when the car stops dead.
+#[derive(Resource, Debug, Clone, Default)]
+pub struct ImpactShake {
+    pub trauma: f32,
+    pub flash: f32,
+    kick_pos: Vec2,
+    kick_vel: Vec2,
+    time: f32,
+}
+
+impl ImpactShake {
+    const TRAUMA_DECAY_PER_SEC: f32 = 1.45;
+    const FLASH_DECAY_SECS: f32 = 0.16;
+    const KICK_STIFFNESS: f32 = 355.0; // ~3 Hz spring
+    const KICK_DAMPING: f32 = 12.0;
+
+    /// Normalized hit strength `0..=1` for a barrier normal impact speed.
+    pub fn strength_for_speed(speed_mps: f32) -> f32 {
+        ((speed_mps - MIN_IMPACT_SPEED) / 14.0).clamp(0.0, 1.0)
+    }
+
+    /// Registers a barrier impact. `wall_dir` points from the car toward the wall (XZ plane
+    /// as sim `Vec2`).
+    pub fn register_impact(&mut self, speed_mps: f32, wall_dir: Vec2) {
+        if speed_mps <= MIN_IMPACT_SPEED {
+            return;
+        }
+        let s = Self::strength_for_speed(speed_mps);
+        self.trauma = self.trauma.max(0.22 + 0.78 * s.powf(0.6));
+        self.flash = self.flash.max(s.powf(0.7));
+
+        let dir = wall_dir.normalize_or_zero();
+        let impulse = 8.0 + 48.0 * s;
+        // Don't keep pumping the spring while scraping along the barrier.
+        if self.kick_vel.dot(dir) < impulse * 0.5 {
+            self.kick_vel += dir * impulse;
+        }
+    }
+
+    pub fn tick(&mut self, dt: f32) {
+        let dt = dt.clamp(0.0, 0.05);
+        self.time += dt;
+        self.trauma = (self.trauma - Self::TRAUMA_DECAY_PER_SEC * dt).max(0.0);
+        self.flash *= (-dt / Self::FLASH_DECAY_SECS).exp();
+        if self.flash < 0.002 {
+            self.flash = 0.0;
+        }
+        let accel = -self.kick_pos * Self::KICK_STIFFNESS - self.kick_vel * Self::KICK_DAMPING;
+        self.kick_vel += accel * dt;
+        self.kick_pos += self.kick_vel * dt;
+        if self.kick_pos.length_squared() < 1e-6 && self.kick_vel.length_squared() < 1e-4 {
+            self.kick_pos = Vec2::ZERO;
+            self.kick_vel = Vec2::ZERO;
+        }
+    }
+
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Current shake intensity `0..=1` (`trauma²`).
+    pub fn intensity(&self) -> f32 {
+        self.trauma * self.trauma
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.trauma > 0.0 || self.kick_pos != Vec2::ZERO || self.kick_vel != Vec2::ZERO
+    }
+
+    /// Deterministic smooth pseudo-noise in `[-1, 1]` for a given channel.
+    fn noise(&self, channel: f32) -> f32 {
+        let t = self.time;
+        0.6 * (t * 87.0 + channel * 12.9898).sin() + 0.4 * (t * 143.0 + channel * 78.233).sin()
+    }
+
+    /// Returns `(world translation offset, local rotation)` to layer on top of the camera
+    /// pose. `distance_scale` scales translation to the camera's distance from its target.
+    pub fn offsets(&self, distance_scale: f32) -> (Vec3, Quat) {
+        let shake = self.intensity();
+        let kick = Vec3::new(self.kick_pos.x, 0.0, self.kick_pos.y);
+        let jitter = Vec3::new(self.noise(1.0), self.noise(2.0) * 0.5, self.noise(3.0)) * 1.6;
+        let translation = (kick + jitter * shake) * distance_scale;
+
+        let yaw = self.noise(4.0) * 1.2_f32.to_radians() * shake;
+        let pitch = self.noise(5.0) * 1.2_f32.to_radians() * shake;
+        let roll = self.noise(6.0) * 2.6_f32.to_radians() * shake;
+        (translation, Quat::from_euler(EulerRot::YXZ, yaw, pitch, roll))
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct CameraFraming {
+    pub look_target: Vec3,
+    pub offset: Vec3,
+    pub fov: f32,
+}
+
+/// Computes `(x_half_span, z_near_span, z_far_span)` visible on the `y = 0` ground plane
+/// around the camera's look target.
+pub fn ground_view_spans(offset: Vec3, fov: f32, aspect: f32) -> (f32, f32, f32) {
+    let half_fov = fov * 0.5;
+    let pitch = offset.y.atan2(offset.z);
+    let z_near = (offset.z - offset.y / (pitch + half_fov).tan()).max(5.0);
+    let z_far = (offset.y / (pitch - half_fov).tan() - offset.z).max(5.0);
+    let x_half = offset.length() * half_fov.tan() * aspect.max(1.0);
+    (x_half, z_near, z_far)
+}
+
+pub fn compute_desired_framing(
+    car: &CarState,
+    track: &Track,
+    preset: CameraPreset,
+    aspect: f32,
+) -> CameraFraming {
+    let speed_norm = (car.speed_kmh / 190.0).clamp(0.0, 1.0);
+    let zoom_factor = 1.0 + speed_norm * preset.speed_zoom_boost();
+    let offset = preset.base_offset() * zoom_factor;
+    let fov = preset.fov_radians();
+
+    let speed = car.vel.length();
+    let raw_look = if speed > 1.0 {
+        let look_dist = (speed * preset.lookahead_seconds()).min(preset.max_lookahead());
+        let vel_dir = car.vel / speed;
+        let vel_look = vel_dir * look_dist;
+
+        let proj = track.project_point(car.pos);
+        let forward_alignment = vel_dir.dot(proj.tangent).clamp(0.0, 1.0);
+        let ahead_pt = track.sample_at_s(proj.s + look_dist * 1.45).pos;
+        let track_look = (ahead_pt - car.pos).normalize_or_zero() * look_dist;
+
+        let track_weight = 0.50 * forward_alignment * ((speed - 2.0) / 8.0).clamp(0.0, 1.0);
+        vel_look.lerp(track_look, track_weight)
+    } else {
+        Vec2::ZERO
+    };
+
+    let (x_half, z_near, z_far) = ground_view_spans(offset, fov, aspect);
+    let look_x = raw_look.x.clamp(-x_half * 0.36, x_half * 0.36);
+    let look_z = raw_look.y.clamp(-z_near * 0.32, z_far * 0.36);
+
+    CameraFraming {
+        look_target: Vec3::new(car.pos.x + look_x, 0.0, car.pos.y + look_z),
+        offset,
+        fov,
+    }
+}
+
+pub fn spawn_generally_camera(
+    commands: &mut Commands,
+    car: &CarState,
+    track: &Track,
+    preset: CameraPreset,
+    offscreen_target: Option<Handle<Image>>,
+) -> Entity {
+    let framing = compute_desired_framing(car, track, preset, 16.0 / 9.0);
+    let mut entity = commands.spawn((
+        Camera3d::default(),
+        Projection::Perspective(PerspectiveProjection {
+            fov: framing.fov,
+            near: 1.0,
+            far: 900.0,
+            ..default()
+        }),
+        Transform::from_translation(framing.look_target + framing.offset)
+            .looking_at(framing.look_target, Vec3::Y),
+        ChaseCamera {
+            look_target: framing.look_target,
+            current_offset: framing.offset,
+            applied_shake: Vec3::ZERO,
+        },
+    ));
+    if let Some(image_handle) = offscreen_target {
+        entity.insert((
+            bevy::camera::RenderTarget::Image(image_handle.into()),
+            bevy::ui::IsDefaultUiCamera,
+        ));
+    }
+    #[cfg(target_arch = "wasm32")]
+    entity.insert((
+        Msaa::Off,
+        bevy::light::ShadowFilteringMethod::Hardware2x2,
+    ));
+    entity.id()
+}
+
+pub fn update_generally_camera(
+    time: Res<Time>,
+    car: &CarState,
+    track: &Track,
+    preset: CameraPreset,
+    shake: &ImpactShake,
+    mut query: Query<(&mut Transform, &mut Projection, &Camera, &mut ChaseCamera)>,
+) {
+    let dt = time.delta_secs().min(0.05);
+    let target_blend = 1.0 - (-5.5 * dt).exp();
+    let offset_blend = 1.0 - (-3.2 * dt).exp();
+
+    for (mut transform, mut projection, camera, mut cam) in query.iter_mut() {
+        let aspect = camera
+            .logical_viewport_size()
+            .filter(|s| s.y > 0.0)
+            .map(|s| s.x / s.y)
+            .unwrap_or(16.0 / 9.0);
+        let desired = compute_desired_framing(car, track, preset, aspect);
+
+        cam.look_target = cam.look_target.lerp(desired.look_target, target_blend);
+        cam.current_offset = cam.current_offset.lerp(desired.offset, offset_blend);
+
+        if let Projection::Perspective(ref mut persp) = *projection {
+            persp.fov = persp.fov + (desired.fov - persp.fov) * offset_blend;
+        }
+
+        // Strip last frame's shake so smoothing operates on the clean chase pose.
+        let smoothed_prev = transform.translation - cam.applied_shake;
+        let desired_pos = cam.look_target + cam.current_offset;
+        let clean_pos = smoothed_prev.lerp(desired_pos, target_blend);
+        transform.translation = clean_pos;
+        transform.look_at(cam.look_target, Vec3::Y);
+
+        let distance_scale = (cam.current_offset.length() / 94.0).clamp(0.4, 2.0);
+        let (shake_offset, shake_rot) = shake.offsets(distance_scale);
+        transform.translation = clean_pos + shake_offset;
+        transform.rotation *= shake_rot;
+        cam.applied_shake = shake_offset;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preset_cycles_in_order() {
+        let p = CameraPreset::Wide;
+        assert_eq!(p.next(), CameraPreset::Overview);
+        assert_eq!(p.next().next(), CameraPreset::Close);
+        assert_eq!(p.next().next().next(), CameraPreset::Wide);
+    }
+
+    #[test]
+    fn impact_shake_scales_with_speed_and_settles() {
+        let mut soft = ImpactShake::default();
+        soft.register_impact(0.8, Vec2::X);
+        assert!(!soft.is_active(), "Sub-threshold touches should not shake");
+
+        soft.register_impact(2.5, Vec2::X);
+        let mut hard = ImpactShake::default();
+        hard.register_impact(16.0, Vec2::X);
+        assert!(hard.trauma > soft.trauma && hard.flash > soft.flash);
+        assert!((hard.trauma - 1.0).abs() < 1e-5);
+
+        // Kick jolts the camera toward the wall (+X) shortly after the hit.
+        hard.tick(1.0 / 60.0);
+        hard.tick(1.0 / 60.0);
+        let (offset, _) = hard.offsets(1.0);
+        assert!(offset.x > 0.5, "Expected camera jolt toward wall, got {offset:?}");
+
+        for _ in 0..120 {
+            hard.tick(1.0 / 60.0);
+        }
+        assert_eq!(hard.trauma, 0.0);
+        assert_eq!(hard.flash, 0.0);
+        let (offset, rot) = hard.offsets(1.0);
+        assert!(offset.length() < 0.05, "Shake should settle, got {offset:?}");
+        assert!(rot.angle_between(Quat::IDENTITY) < 1e-3);
+    }
+
+    #[test]
+    fn scraping_does_not_pump_kick_spring() {
+        let mut shake = ImpactShake::default();
+        for _ in 0..30 {
+            shake.register_impact(15.0, Vec2::Y);
+        }
+        let mut single = ImpactShake::default();
+        single.register_impact(15.0, Vec2::Y);
+        assert_eq!(shake.kick_vel, single.kick_vel);
+    }
+
+    #[test]
+    fn wide_and_overview_ground_spans_meet_visibility_targets() {
+        let aspect = 16.0 / 9.0;
+        let (wide_x0, wide_zn0, wide_zf0) = ground_view_spans(
+            CameraPreset::Wide.base_offset(),
+            CameraPreset::Wide.fov_radians(),
+            aspect,
+        );
+        assert!(
+            wide_x0 * 2.0 > 100.0,
+            "Wide standstill X span should exceed 100m, got {:.1}",
+            wide_x0 * 2.0
+        );
+        assert!(
+            wide_zn0 + wide_zf0 > 65.0,
+            "Wide standstill Z span should exceed 65m, got {:.1}",
+            wide_zn0 + wide_zf0
+        );
+
+        let track = Track::stuttgart_cup_ring();
+        let mut fast_car = CarState::at_start(&track);
+        fast_car.vel = Vec2::new(52.8, 0.0);
+        fast_car.speed_kmh = 190.0;
+        let fast_wide = compute_desired_framing(&fast_car, &track, CameraPreset::Wide, aspect);
+        let (wide_x_fast, _, _) = ground_view_spans(fast_wide.offset, fast_wide.fov, aspect);
+        assert!(
+            wide_x_fast * 2.0 > 140.0,
+            "Wide 190 km/h X span should exceed 140m, got {:.1}",
+            wide_x_fast * 2.0
+        );
+
+        let (close_x, close_zn, close_zf) = ground_view_spans(
+            CameraPreset::Close.base_offset(),
+            CameraPreset::Close.fov_radians(),
+            aspect,
+        );
+        let (ov_x, ov_zn, ov_zf) = ground_view_spans(
+            CameraPreset::Overview.base_offset(),
+            CameraPreset::Overview.fov_radians(),
+            aspect,
+        );
+        assert!(ov_x > wide_x0 && wide_x0 > close_x);
+        assert!((ov_zn + ov_zf) > (wide_zn0 + wide_zf0) && (wide_zn0 + wide_zf0) > (close_zn + close_zf));
+    }
+
+    #[test]
+    fn lookahead_leans_into_upcoming_corner_and_stays_screen_safe() {
+        let track = Track::stuttgart_cup_ring();
+        let aspect = 16.0 / 9.0;
+
+        // Approach T1 Nordkurve along the main straight (+X toward +Z right turn).
+        let straight_end = track.sample_at_s(110.0);
+        let mut car = CarState::at_start(&track);
+        car.pos = straight_end.pos;
+        car.vel = straight_end.tangent * 45.0;
+        car.speed_kmh = 45.0 * 3.6;
+
+        let framing = compute_desired_framing(&car, &track, CameraPreset::Wide, aspect);
+        let delta_x = framing.look_target.x - car.pos.x;
+        let delta_z = framing.look_target.z - car.pos.y;
+        assert!(
+            delta_x > 10.0,
+            "Expected strong forward lookahead, got delta_x={delta_x:.2}"
+        );
+        assert!(
+            delta_z > 0.5,
+            "Expected lookahead to bend toward upcoming right turn (+Z), got delta_z={delta_z:.2}"
+        );
+
+        // Verify asymmetric Z clamping holds for both south (+Z) and north (-Z) travel.
+        let (x_half, z_near, z_far) = ground_view_spans(framing.offset, framing.fov, aspect);
+        assert!(delta_x.abs() <= x_half * 0.36 + 1e-4);
+        assert!(delta_z >= -z_near * 0.32 - 1e-4 && delta_z <= z_far * 0.36 + 1e-4);
+
+        // Test fast northward (-Z) and southward (+Z) velocities to verify both clamp limits.
+        let mut north_car = CarState::at_start(&track);
+        north_car.vel = Vec2::new(0.0, -55.0);
+        north_car.speed_kmh = 55.0 * 3.6;
+        let north_framing = compute_desired_framing(&north_car, &track, CameraPreset::Wide, aspect);
+        let (_, n_z_near, _) = ground_view_spans(north_framing.offset, north_framing.fov, aspect);
+        let north_dz = north_framing.look_target.z - north_car.pos.y;
+        assert!(
+            north_dz >= -n_z_near * 0.32 - 1e-4 && north_dz < 0.0,
+            "Northward lookahead should stay within near-edge bound, got {north_dz:.2} (limit {:.2})",
+            -n_z_near * 0.32
+        );
+
+        let mut south_car = CarState::at_start(&track);
+        south_car.vel = Vec2::new(0.0, 55.0);
+        south_car.speed_kmh = 55.0 * 3.6;
+        let south_framing = compute_desired_framing(&south_car, &track, CameraPreset::Wide, aspect);
+        let (_, _, s_z_far) = ground_view_spans(south_framing.offset, south_framing.fov, aspect);
+        let south_dz = south_framing.look_target.z - south_car.pos.y;
+        assert!(
+            south_dz <= s_z_far * 0.36 + 1e-4 && south_dz > 0.0,
+            "Southward lookahead should stay within far-edge bound, got {south_dz:.2} (limit {:.2})",
+            s_z_far * 0.36
+        );
+    }
+}
