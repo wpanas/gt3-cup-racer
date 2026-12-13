@@ -354,6 +354,9 @@ pub struct LightDesign {
     pub headlight_scale: f32,
     pub headlight_color: [f32; 3],
     pub headlight_emissive: [f32; 3],
+    pub headlight_beam_intensity: f32,
+    pub headlight_beam_range: f32,
+    pub headlight_beam_decal_alpha: f32,
     pub rear_light_bar_thickness: f32,
     pub rear_corner_clusters_enabled: bool,
     pub wing_brake_light_enabled: bool,
@@ -371,7 +374,10 @@ impl Default for LightDesign {
             headlight_z: 0.65,
             headlight_scale: 1.0,
             headlight_color: [0.96, 0.98, 1.0],
-            headlight_emissive: [2.6, 2.6, 2.2],
+            headlight_emissive: [4.5, 4.6, 4.2],
+            headlight_beam_intensity: 2_800_000.0,
+            headlight_beam_range: 55.0,
+            headlight_beam_decal_alpha: 0.36,
             rear_light_bar_thickness: 0.028,
             rear_corner_clusters_enabled: true,
             wing_brake_light_enabled: true,
@@ -391,6 +397,20 @@ impl LightDesign {
         self.headlight_scale = clamp_finite(self.headlight_scale, d.headlight_scale, 0.50, 1.80);
         self.headlight_color = clamp_rgb(self.headlight_color, d.headlight_color);
         self.headlight_emissive = clamp_hdr_rgb(self.headlight_emissive, d.headlight_emissive);
+        self.headlight_beam_intensity = clamp_finite(
+            self.headlight_beam_intensity,
+            d.headlight_beam_intensity,
+            0.0,
+            10_000_000.0,
+        );
+        self.headlight_beam_range =
+            clamp_finite(self.headlight_beam_range, d.headlight_beam_range, 5.0, 150.0);
+        self.headlight_beam_decal_alpha = clamp_finite(
+            self.headlight_beam_decal_alpha,
+            d.headlight_beam_decal_alpha,
+            0.0,
+            1.0,
+        );
         self.rear_light_bar_thickness =
             clamp_finite(self.rear_light_bar_thickness, d.rear_light_bar_thickness, 0.01, 0.14);
         self.brake_off_color = clamp_rgb(self.brake_off_color, d.brake_off_color);
