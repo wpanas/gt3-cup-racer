@@ -4,12 +4,14 @@
 
 export PATH="/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:$PATH"
 
-if git_common_dir="$(git rev-parse --git-common-dir 2>/dev/null)"; then
-    GIT_COMMON_DIR="$(cd "$git_common_dir" && pwd)"
-    export CARGO_TARGET_DIR="$GIT_COMMON_DIR/target-cache"
-    export SCCACHE_DIR="$GIT_COMMON_DIR/sccache"
-    export SCCACHE_CACHE_SIZE="${SCCACHE_CACHE_SIZE:-20G}"
-    mkdir -p "$CARGO_TARGET_DIR" "$SCCACHE_DIR"
+if [[ -z "${CI:-}" ]]; then
+    if git_common_dir="$(git rev-parse --git-common-dir 2>/dev/null)"; then
+        GIT_COMMON_DIR="$(cd "$git_common_dir" && pwd)"
+        export CARGO_TARGET_DIR="$GIT_COMMON_DIR/target-cache"
+        export SCCACHE_DIR="$GIT_COMMON_DIR/sccache"
+        export SCCACHE_CACHE_SIZE="${SCCACHE_CACHE_SIZE:-20G}"
+        mkdir -p "$CARGO_TARGET_DIR" "$SCCACHE_DIR"
+    fi
 fi
 
 # Enable sccache only when the compiler wrapper can actually invoke rustc in this environment.

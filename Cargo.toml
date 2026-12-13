@@ -33,7 +33,7 @@ bevy = { version = "0.20.1", default-features = false, features = [
 ] }
 
 [profile.dev]
-opt-level = 1
+opt-level = 0
 debug = "line-tables-only"
 
 [profile.dev.build-override]
@@ -44,101 +44,105 @@ opt-level = 0
 [profile.dev.package."*"]
 debug = false
 
-# Optimize only runtime-hot math, ECS, rendering, and UI dependencies so dev play
-# stays smooth without paying opt-level = 3 on proc-macros and cold crates.
-[profile.dev.package.glam]
+# Interactive dev-play profile: optimize runtime-hot math, ECS, rendering, and UI
+# dependencies so local play stays smooth without slowing down CI or check.sh.
+[profile.dev-play]
+inherits = "dev"
+opt-level = 1
+
+[profile.dev-play.package.glam]
 opt-level = 2
-[profile.dev.package.bevy_math]
+[profile.dev-play.package.bevy_math]
 opt-level = 2
-[profile.dev.package.bevy_ecs]
+[profile.dev-play.package.bevy_ecs]
 opt-level = 2
-[profile.dev.package.bevy_transform]
+[profile.dev-play.package.bevy_transform]
 opt-level = 2
-[profile.dev.package.bevy_app]
+[profile.dev-play.package.bevy_app]
 opt-level = 2
-[profile.dev.package.bevy_time]
+[profile.dev-play.package.bevy_time]
 opt-level = 2
-[profile.dev.package.bevy_tasks]
+[profile.dev-play.package.bevy_tasks]
 opt-level = 2
-[profile.dev.package.bevy_asset]
+[profile.dev-play.package.bevy_asset]
 opt-level = 2
-[profile.dev.package.bevy_color]
+[profile.dev-play.package.bevy_color]
 opt-level = 2
-[profile.dev.package.bevy_image]
+[profile.dev-play.package.bevy_image]
 opt-level = 2
-[profile.dev.package.bevy_render]
+[profile.dev-play.package.bevy_render]
 opt-level = 2
-[profile.dev.package.bevy_core_pipeline]
+[profile.dev-play.package.bevy_core_pipeline]
 opt-level = 2
-[profile.dev.package.bevy_pbr]
+[profile.dev-play.package.bevy_pbr]
 opt-level = 2
-[profile.dev.package.bevy_mesh]
+[profile.dev-play.package.bevy_mesh]
 opt-level = 2
-[profile.dev.package.bevy_light]
+[profile.dev-play.package.bevy_light]
 opt-level = 2
-[profile.dev.package.bevy_camera]
+[profile.dev-play.package.bevy_camera]
 opt-level = 2
-[profile.dev.package.bevy_material]
+[profile.dev-play.package.bevy_material]
 opt-level = 2
-[profile.dev.package.bevy_extract]
+[profile.dev-play.package.bevy_extract]
 opt-level = 2
-[profile.dev.package.bevy_shader]
+[profile.dev-play.package.bevy_shader]
 opt-level = 2
-[profile.dev.package.bevy_ui]
+[profile.dev-play.package.bevy_ui]
 opt-level = 2
-[profile.dev.package.bevy_ui_render]
+[profile.dev-play.package.bevy_ui_render]
 opt-level = 2
-[profile.dev.package.bevy_sprite]
+[profile.dev-play.package.bevy_sprite]
 opt-level = 2
-[profile.dev.package.bevy_sprite_render]
+[profile.dev-play.package.bevy_sprite_render]
 opt-level = 2
-[profile.dev.package.bevy_text]
+[profile.dev-play.package.bevy_text]
 opt-level = 2
-[profile.dev.package.wgpu]
+[profile.dev-play.package.wgpu]
 opt-level = 2
-[profile.dev.package.wgpu-core]
+[profile.dev-play.package.wgpu-core]
 opt-level = 2
-[profile.dev.package.wgpu-hal]
+[profile.dev-play.package.wgpu-hal]
 opt-level = 2
-[profile.dev.package.naga]
+[profile.dev-play.package.naga]
 opt-level = 2
-[profile.dev.package.taffy]
+[profile.dev-play.package.taffy]
 opt-level = 2
-[profile.dev.package.parley]
+[profile.dev-play.package.parley]
 opt-level = 2
-[profile.dev.package.swash]
+[profile.dev-play.package.swash]
 opt-level = 2
-[profile.dev.package.skrifa]
+[profile.dev-play.package.skrifa]
 opt-level = 2
-[profile.dev.package.harfrust]
+[profile.dev-play.package.harfrust]
 opt-level = 2
-[profile.dev.package.ruzstd]
+[profile.dev-play.package.ruzstd]
 opt-level = 2
-[profile.dev.package.image]
+[profile.dev-play.package.image]
 opt-level = 2
-[profile.dev.package.glow]
+[profile.dev-play.package.glow]
 opt-level = 2
-[profile.dev.package.wgpu-types]
+[profile.dev-play.package.wgpu-types]
 opt-level = 2
-[profile.dev.package.wasm-bindgen]
+[profile.dev-play.package.wasm-bindgen]
 opt-level = 2
-[profile.dev.package.web-sys]
+[profile.dev-play.package.web-sys]
 opt-level = 2
-[profile.dev.package.js-sys]
+[profile.dev-play.package.js-sys]
 opt-level = 2
-[profile.dev.package.bevy_window]
+[profile.dev-play.package.bevy_window]
 opt-level = 2
-[profile.dev.package.bevy_winit]
+[profile.dev-play.package.bevy_winit]
 opt-level = 2
-[profile.dev.package.bevy_input]
+[profile.dev-play.package.bevy_input]
 opt-level = 2
-[profile.dev.package.winit]
+[profile.dev-play.package.winit]
 opt-level = 2
-[profile.dev.package.bevy_audio]
+[profile.dev-play.package.bevy_audio]
 opt-level = 2
-[profile.dev.package.rodio]
+[profile.dev-play.package.rodio]
 opt-level = 2
-[profile.dev.package.cpal]
+[profile.dev-play.package.cpal]
 opt-level = 2
 
 [profile.wasm-dev]

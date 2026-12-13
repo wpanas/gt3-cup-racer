@@ -41,4 +41,4 @@ if [[ "$has_out" -eq 0 && "$has_help" -eq 0 ]]; then
     fi
 fi
 
-exec cargo run -p game --bin car-studio --features dev-fast -- --snapshot "$@" ${extra_args[@]+"${extra_args[@]}"}
+exec cargo run --profile dev-play -p game --bin car-studio --features dev-fast -- --snapshot "$@" ${extra_args[@]+"${extra_args[@]}"}

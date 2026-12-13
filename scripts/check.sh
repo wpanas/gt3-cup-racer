@@ -18,14 +18,27 @@ run_fast() {
     cargo clippy -p sim --all-targets -- -D warnings
 }
 
-run_full() {
-    run_fast
-    echo "==> [workspace] unit tests (native dev-fast)"
-    cargo test --workspace --features game/dev-fast
-    echo "==> [workspace] native dev-fast clippy"
-    cargo clippy --workspace --features game/dev-fast --all-targets -- -D warnings
+run_native() {
+    local feature_args=()
+    if [[ -z "${CI:-}" ]]; then
+        feature_args=(--features game/dev-fast)
+    fi
+
+    echo "==> [workspace] unit tests (native${feature_args:+ dev-fast})"
+    cargo test --workspace ${feature_args[@]+"${feature_args[@]}"}
+    echo "==> [workspace] native${feature_args:+ dev-fast} clippy"
+    cargo clippy --workspace ${feature_args[@]+"${feature_args[@]}"} --all-targets -- -D warnings
+}
+
+run_wasm() {
     echo "==> [game] wasm32 check"
     cargo check -p game --target wasm32-unknown-unknown
+}
+
+run_full() {
+    run_fast
+    run_native
+    run_wasm
 }
 
 run_web() {
@@ -36,6 +49,12 @@ run_web() {
 case "$mode" in
     fast)
         run_fast
+        ;;
+    native)
+        run_native
+        ;;
+    wasm)
+        run_wasm
         ;;
     full)
         run_full
@@ -48,7 +67,7 @@ case "$mode" in
         run_web
         ;;
     *)
-        echo "Usage: $0 {fast|full|web|all}" >&2
+        echo "Usage: $0 {fast|native|wasm|full|web|all}" >&2
         exit 1
         ;;
 esac
