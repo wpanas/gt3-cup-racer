@@ -36,13 +36,20 @@ pub fn configure_scene_resources(app: &mut App, session: GameSession) {
     } else {
         2048
     };
-    app.insert_resource(ClearColor(Color::srgb(0.56, 0.76, 0.94)))
+    // WebGL2 renders to a linear canvas surface without hardware sRGB encoding, which naturally
+    // produces the darker "Le Mans at night" look; scale native ambient/sunlight to match it.
+    let (clear_color, ambient_brightness) = if cfg!(target_arch = "wasm32") {
+        (Color::srgb(0.04, 0.06, 0.11), 620.0)
+    } else {
+        (Color::srgb(0.03, 0.04, 0.08), 105.0)
+    };
+    app.insert_resource(ClearColor(clear_color))
         .insert_resource(DirectionalLightShadowMap {
             size: shadow_map_size,
         })
         .insert_resource(GlobalAmbientLight {
             color: Color::srgb(0.92, 0.95, 1.0),
-            brightness: 620.0,
+            brightness: ambient_brightness,
             ..default()
         })
         .insert_resource(SimSessionResource(session))
@@ -104,10 +111,16 @@ pub fn setup_world(
     }
     .build();
 
-    // Primary sunlit directional light with crisp shadows around the circuit.
+    let (primary_illuminance, secondary_illuminance) = if cfg!(target_arch = "wasm32") {
+        (18_000.0, 4_500.0)
+    } else {
+        (3_000.0, 750.0)
+    };
+
+    // Primary directional light with crisp shadows around the circuit.
     commands.spawn((
         DirectionalLight {
-            illuminance: 18_000.0,
+            illuminance: primary_illuminance,
             color: Color::srgb(1.0, 0.97, 0.92),
             shadow_maps_enabled: true,
             ..default()
@@ -119,7 +132,7 @@ pub fn setup_world(
     // Secondary cool sky fill light so metallic clearcoat paint gleams on shaded sides.
     commands.spawn((
         DirectionalLight {
-            illuminance: 4_500.0,
+            illuminance: secondary_illuminance,
             color: Color::srgb(0.75, 0.86, 1.0),
             shadow_maps_enabled: false,
             ..default()

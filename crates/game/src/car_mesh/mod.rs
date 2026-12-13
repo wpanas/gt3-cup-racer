@@ -54,6 +54,14 @@ pub struct BrakeGlowLight;
 #[derive(Component)]
 pub struct BrakeGlowDecal;
 
+/// Forward-facing spotlight for each Le Mans-style headlight.
+#[derive(Component)]
+pub struct HeadlightSpotLight;
+
+/// Soft additive ground-hugging light cone ahead of each headlight.
+#[derive(Component)]
+pub struct HeadlightBeamDecal;
+
 /// Brake lamp lens look when the brakes are released (dark smoked red).
 const BRAKE_LENS_OFF_BASE: Color = Color::srgb(0.16, 0.015, 0.015);
 const BRAKE_LENS_OFF_EMISSIVE: LinearRgba = LinearRgba::rgb(0.05, 0.0, 0.0);
@@ -86,6 +94,44 @@ fn make_brake_glow_texture() -> Image {
             let radial = (1.0 - dist).clamp(0.0, 1.0);
             let edge_fade = (1.0 - nx.abs()).min(1.0 - ny.abs()).clamp(0.0, 0.25) / 0.25;
             let alpha = (radial * radial * edge_fade).clamp(0.0, 1.0);
+            let idx = (y * SIZE + x) * 4;
+            data[idx] = 255;
+            data[idx + 1] = 255;
+            data[idx + 2] = 255;
+            data[idx + 3] = (alpha * 255.0).round() as u8;
+        }
+    }
+    Image::new(
+        Extent3d {
+            width: SIZE as u32,
+            height: SIZE as u32,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+}
+
+/// Generates a soft tapered forward-facing headlight beam texture with zero border alpha.
+fn make_headlight_beam_texture() -> Image {
+    const SIZE: usize = 64;
+    let mut data = vec![0u8; SIZE * SIZE * 4];
+    for y in 0..SIZE {
+        let ny = y as f32 / (SIZE - 1) as f32 * 2.0 - 1.0;
+        for x in 0..SIZE {
+            let nx = x as f32 / (SIZE - 1) as f32 * 2.0 - 1.0;
+            // Beam originates near -X (bumper) and fans forward toward +X.
+            let t = ((nx + 1.0) * 0.5).clamp(0.0, 1.0);
+            let half_width = 0.14 + 0.72 * t;
+            let lateral = (ny.abs() / half_width).clamp(0.0, 1.0);
+            let lateral_falloff = (1.0 - lateral * lateral).powi(2);
+            let entry_fade = (t / 0.07).clamp(0.0, 1.0);
+            let distance_falloff = (1.0 - t).powf(1.45);
+            let edge_fade = (1.0 - nx.abs()).min(1.0 - ny.abs()).clamp(0.0, 0.12) / 0.12;
+            let alpha =
+                (entry_fade * distance_falloff * lateral_falloff * edge_fade).clamp(0.0, 1.0);
             let idx = (y * SIZE + x) * 4;
             data[idx] = 255;
             data[idx + 1] = 255;
@@ -397,6 +443,27 @@ pub fn spawn_player_car_with_design(
     });
     let brake_glow_quad = meshes.add(Plane3d::default().mesh().size(2.8, 1.4));
 
+    let headlight_beam_tex = images.add(make_headlight_beam_texture());
+    let headlight_beam_decal_mat = materials.add(StandardMaterial {
+        base_color: Color::srgba(
+            light_cfg.headlight_color[0],
+            light_cfg.headlight_color[1],
+            light_cfg.headlight_color[2],
+            light_cfg.headlight_beam_decal_alpha,
+        ),
+        base_color_texture: Some(headlight_beam_tex),
+        unlit: true,
+        alpha_mode: AlphaMode::Add,
+        cull_mode: None,
+        ..default()
+    });
+    let headlight_beam_length = 24.0;
+    let headlight_beam_quad = meshes.add(
+        Plane3d::default()
+            .mesh()
+            .size(headlight_beam_length, 7.2),
+    );
+
     let front_x = params.wheelbase * params.rear_weight_bias;
     let rear_x = -params.wheelbase * (1.0 - params.rear_weight_bias);
 
@@ -582,6 +649,24 @@ pub fn spawn_player_car_with_design(
                 ));
             }
 
+            // Ground-hugging forward headlight beam cones (parented to root so pitch doesn't clip them).
+            if light_cfg.headlights_enabled && light_cfg.headlight_beam_decal_alpha > 0.0 {
+                let beam_center_x = 1.92 + headlight_beam_length * 0.5 - 0.8;
+                for side in [-1.0f32, 1.0f32] {
+                    root.spawn((
+                        HeadlightBeamDecal,
+                        Mesh3d(headlight_beam_quad.clone()),
+                        MeshMaterial3d(headlight_beam_decal_mat.clone()),
+                        Transform::from_xyz(beam_center_x, 0.055, side * light_cfg.headlight_z)
+                            .with_rotation(Quat::from_rotation_y(-side * 0.035)),
+                        Visibility::Inherited,
+                        NotShadowCaster,
+                        NotShadowReceiver,
+                        NoFrustumCulling,
+                    ));
+                }
+            }
+
             // Suspension-tilting sculpted body hierarchy.
             root.spawn((
                 CarBodyTilt,
@@ -692,6 +777,24 @@ pub fn spawn_player_car_with_design(
                         MeshMaterial3d(headlight_mat),
                         Transform::default(),
                     ));
+                    for side in [-1.0f32, 1.0f32] {
+                        let origin = Vec3::new(1.92, 0.56, side * light_cfg.headlight_z);
+                        let target = Vec3::new(22.0, 0.0, side * light_cfg.headlight_z * 1.25);
+                        body.spawn((
+                            HeadlightSpotLight,
+                            SpotLight {
+                                color: srgb_from_array(light_cfg.headlight_color),
+                                intensity: light_cfg.headlight_beam_intensity,
+                                range: light_cfg.headlight_beam_range,
+                                radius: 0.14,
+                                inner_angle: 0.20,
+                                outer_angle: 0.54,
+                                shadow_maps_enabled: false,
+                                ..default()
+                            },
+                            Transform::from_translation(origin).looking_at(target, Vec3::Y),
+                        ));
+                    }
                 }
                 body.spawn((
                     Mesh3d(meshes.add(geometry::build_rear_light_panel_with_design(design))),
@@ -1377,6 +1480,75 @@ mod tests {
         for (tf, vis) in decals.iter(&world) {
             assert_eq!(tf.scale, Vec3::ZERO);
             assert_eq!(*vis, Visibility::Inherited);
+        }
+    }
+
+    #[test]
+    fn headlight_beam_texture_has_zero_border_alpha_and_forward_cone() {
+        let img = make_headlight_beam_texture();
+        let size = 64usize;
+        let data = img.data.as_ref().expect("procedural image data");
+        assert_eq!(data.len(), size * size * 4);
+
+        let alpha_at = |x: usize, y: usize| data[(y * size + x) * 4 + 3];
+
+        for i in 0..size {
+            assert_eq!(alpha_at(i, 0), 0);
+            assert_eq!(alpha_at(i, size - 1), 0);
+            assert_eq!(alpha_at(0, i), 0);
+            assert_eq!(alpha_at(size - 1, i), 0);
+        }
+
+        let near_core = alpha_at(10, size / 2);
+        let far_edge = alpha_at(10, 8);
+        assert!(
+            near_core > 140,
+            "expected bright headlight core alpha near bumper, got {near_core}"
+        );
+        assert!(
+            near_core > far_edge,
+            "expected beam center ({near_core}) brighter than lateral edge ({far_edge})"
+        );
+    }
+
+    #[test]
+    fn headlight_spotlights_and_beam_decals_spawn_when_enabled() {
+        let mut world = World::new();
+        world.insert_resource(Assets::<Mesh>::default());
+        world.insert_resource(Assets::<StandardMaterial>::default());
+        world.insert_resource(Assets::<Image>::default());
+
+        let mut spawn_schedule = Schedule::default();
+        spawn_schedule.add_systems(
+            |mut commands: Commands,
+             mut meshes: ResMut<Assets<Mesh>>,
+             mut materials: ResMut<Assets<StandardMaterial>>,
+             mut images: ResMut<Assets<Image>>| {
+                spawn_player_car(
+                    &mut commands,
+                    &mut meshes,
+                    &mut materials,
+                    &mut images,
+                    &CarParams::default(),
+                );
+            },
+        );
+        spawn_schedule.run(&mut world);
+
+        let mut spots = world.query_filtered::<&SpotLight, With<HeadlightSpotLight>>();
+        let spot_list: Vec<_> = spots.iter(&world).collect();
+        assert_eq!(spot_list.len(), 2, "expected 2 HeadlightSpotLight entities");
+        for spot in spot_list {
+            assert!(spot.intensity > 0.0);
+            assert!(spot.range >= 30.0);
+        }
+
+        let mut beams = world.query_filtered::<(&Transform, Option<&NoFrustumCulling>), With<HeadlightBeamDecal>>();
+        let beam_list: Vec<_> = beams.iter(&world).collect();
+        assert_eq!(beam_list.len(), 2, "expected 2 HeadlightBeamDecal entities");
+        for (tf, no_cull) in beam_list {
+            assert!(tf.translation.x > 2.0, "beam decal should project ahead of car");
+            assert!(no_cull.is_some(), "expected NoFrustumCulling on beam decal");
         }
     }
 }
