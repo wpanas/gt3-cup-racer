@@ -44,7 +44,14 @@ pub struct BrakeLightMaterial {
     pub on_emissive: LinearRgba,
     pub glow_intensity: f32,
     pub wheel_radius: f32,
+    pub last_gear: u8,
+    pub last_throttle: f32,
+    pub flame_timer: f32,
 }
+
+/// Twin HDR emissive exhaust backfire flame cones.
+#[derive(Component)]
+pub struct ExhaustFlame;
 
 /// Red point light behind the car that washes the road in red while braking.
 #[derive(Component)]
@@ -122,19 +129,22 @@ fn make_headlight_beam_texture() -> Image {
         let ny = y as f32 / (SIZE - 1) as f32 * 2.0 - 1.0;
         for x in 0..SIZE {
             let nx = x as f32 / (SIZE - 1) as f32 * 2.0 - 1.0;
-            // Beam originates near -X (bumper) and fans forward toward +X.
+            // Beam originates near -X (bumper) and fans forward toward +X with a crisp xenon core + halo.
             let t = ((nx + 1.0) * 0.5).clamp(0.0, 1.0);
-            let half_width = 0.14 + 0.72 * t;
+            let half_width = 0.12 + 0.68 * t;
             let lateral = (ny.abs() / half_width).clamp(0.0, 1.0);
-            let lateral_falloff = (1.0 - lateral * lateral).powi(2);
-            let entry_fade = (t / 0.07).clamp(0.0, 1.0);
-            let distance_falloff = (1.0 - t).powf(1.45);
-            let edge_fade = (1.0 - nx.abs()).min(1.0 - ny.abs()).clamp(0.0, 0.12) / 0.12;
+            let core_lat = (ny.abs() / (0.08 + 0.34 * t)).clamp(0.0, 1.0);
+            let core = (1.0 - core_lat * core_lat).powi(3) * 0.72;
+            let halo = (1.0 - lateral * lateral).powi(2) * 0.42;
+            let entry_fade = (t / 0.08).clamp(0.0, 1.0);
+            let distance_falloff = (-t * 2.55).exp() * (1.0 - t).powf(1.3);
+            let edge_fade = (1.0 - nx.abs()).min(1.0 - ny.abs()).clamp(0.0, 0.28) / 0.28;
             let alpha =
-                (entry_fade * distance_falloff * lateral_falloff * edge_fade).clamp(0.0, 1.0);
+                (entry_fade * distance_falloff * (core + halo) * edge_fade).clamp(0.0, 1.0);
+            let blue_tint = (1.0 - core).clamp(0.0, 1.0);
             let idx = (y * SIZE + x) * 4;
-            data[idx] = 255;
-            data[idx + 1] = 255;
+            data[idx] = (255.0 - blue_tint * 42.0).round() as u8;
+            data[idx + 1] = (255.0 - blue_tint * 18.0).round() as u8;
             data[idx + 2] = 255;
             data[idx + 3] = (alpha * 255.0).round() as u8;
         }
@@ -446,10 +456,10 @@ pub fn spawn_player_car_with_design(
     let headlight_beam_tex = images.add(make_headlight_beam_texture());
     let headlight_beam_decal_mat = materials.add(StandardMaterial {
         base_color: Color::srgba(
-            light_cfg.headlight_color[0],
-            light_cfg.headlight_color[1],
+            light_cfg.headlight_color[0] * 0.82,
+            light_cfg.headlight_color[1] * 0.92,
             light_cfg.headlight_color[2],
-            light_cfg.headlight_beam_decal_alpha,
+            light_cfg.headlight_beam_decal_alpha * 0.72,
         ),
         base_color_texture: Some(headlight_beam_tex),
         unlit: true,
@@ -535,6 +545,9 @@ pub fn spawn_player_car_with_design(
                 on_emissive,
                 glow_intensity: light_cfg.brake_glow_intensity,
                 wheel_radius: wheel_cfg.radius,
+                last_gear: 1,
+                last_throttle: 0.0,
+                flame_timer: 0.0,
             },
             Transform::default(),
             Visibility::default(),
@@ -749,6 +762,29 @@ pub fn spawn_player_car_with_design(
                         MeshMaterial3d(exhaust_mat),
                         Transform::default(),
                     ));
+                    let flame_mesh = meshes.add(Cone::new(0.082, 0.52).mesh().resolution(8).build());
+                    let flame_mat = materials.add(StandardMaterial {
+                        base_color: Color::srgb(0.95, 0.88, 1.0),
+                        emissive: LinearRgba::rgb(12.0, 14.5, 30.0),
+                        unlit: true,
+                        ..default()
+                    });
+                    for side in [-1.0f32, 1.0f32] {
+                        body.spawn((
+                            ExhaustFlame,
+                            Mesh3d(flame_mesh.clone()),
+                            MeshMaterial3d(flame_mat.clone()),
+                            Transform::from_xyz(
+                                design.body.x_min - 0.16,
+                                0.22,
+                                side * a.exhaust_spacing,
+                            )
+                            .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2))
+                            .with_scale(Vec3::ZERO),
+                            NotShadowCaster,
+                            NotShadowReceiver,
+                        ));
+                    }
                 }
                 if a.wing_enabled {
                     body.spawn((
@@ -825,31 +861,50 @@ pub fn spawn_ghost_car(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
     params: &CarParams,
 ) {
-    spawn_ghost_car_with_design(commands, meshes, materials, params, &CarDesign::embedded());
+    spawn_ghost_car_with_design(
+        commands,
+        meshes,
+        materials,
+        images,
+        params,
+        &CarDesign::embedded(),
+    );
 }
 
 pub fn spawn_ghost_car_with_design(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
     params: &CarParams,
     design: &CarDesign,
 ) {
     let ghost_mat = materials.add(StandardMaterial {
-        base_color: Color::srgba(0.22, 0.85, 1.0, 0.34),
-        emissive: LinearRgba::rgb(0.10, 0.55, 0.85),
+        base_color: Color::srgba(0.12, 0.88, 1.0, 0.36),
+        emissive: LinearRgba::rgb(0.45, 3.6, 5.2),
         alpha_mode: AlphaMode::Blend,
-        perceptual_roughness: 0.25,
+        perceptual_roughness: 0.16,
         ..default()
     });
     let ghost_wing_mat = materials.add(StandardMaterial {
-        base_color: Color::srgba(0.12, 0.72, 0.95, 0.45),
-        emissive: LinearRgba::rgb(0.08, 0.45, 0.75),
+        base_color: Color::srgba(0.18, 0.94, 1.0, 0.52),
+        emissive: LinearRgba::rgb(0.65, 4.4, 6.2),
         alpha_mode: AlphaMode::Blend,
         ..default()
     });
+    let ghost_halo_tex = images.add(make_brake_glow_texture());
+    let ghost_halo_mat = materials.add(StandardMaterial {
+        base_color: Color::srgba(0.14, 0.88, 1.0, 0.34),
+        emissive: LinearRgba::rgb(0.28, 1.8, 2.8),
+        base_color_texture: Some(ghost_halo_tex),
+        alpha_mode: AlphaMode::Blend,
+        unlit: true,
+        ..default()
+    });
+    let ghost_halo_quad = meshes.add(Mesh::from(Rectangle::new(4.8, 2.7)));
 
     let front_x = params.wheelbase * params.rear_weight_bias;
     let rear_x = -params.wheelbase * (1.0 - params.rear_weight_bias);
@@ -863,6 +918,15 @@ pub fn spawn_ghost_car_with_design(
             Visibility::Hidden,
         ))
         .with_children(|root| {
+            root.spawn((
+                Mesh3d(ghost_halo_quad),
+                MeshMaterial3d(ghost_halo_mat),
+                Transform::from_xyz(0.0, 0.045, 0.0)
+                    .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)),
+                NotShadowCaster,
+                NotShadowReceiver,
+                NoFrustumCulling,
+            ));
             root.spawn((
                 GhostCarTilt,
                 Transform::default(),
@@ -915,7 +979,7 @@ pub fn respawn_cars_with_design(
         commands.entity(entity).despawn();
     }
     spawn_player_car_with_design(commands, meshes, materials, images, params, design);
-    spawn_ghost_car_with_design(commands, meshes, materials, params, design);
+    spawn_ghost_car_with_design(commands, meshes, materials, images, params, design);
 }
 
 /// Polls the watched `CarDesign` JSON file on native targets and hot-reloads the car meshes on save.
@@ -1002,17 +1066,31 @@ pub fn sync_player_car(
         Query<(&mut Transform, &mut WheelSpin)>,
         Query<&mut PointLight, With<BrakeGlowLight>>,
         Query<&mut Transform, With<BrakeGlowDecal>>,
+        Query<&mut Transform, With<ExhaustFlame>>,
     )>,
     materials: &mut Assets<StandardMaterial>,
 ) {
     let mut braking_changed = false;
     let mut glow_intensity = BRAKE_GLOW_INTENSITY;
     let mut wheel_radius = wheels::WHEEL_RADIUS;
+    let mut flame_pulse = 0.0f32;
     for (mut transform, mut brake_mat) in queries.p0().iter_mut() {
         transform.translation = Vec3::new(car.pos.x, 0.0, car.pos.y);
         transform.rotation = Quat::from_rotation_y(car.heading);
         glow_intensity = brake_mat.glow_intensity;
         wheel_radius = brake_mat.wheel_radius;
+
+        let downshift = car.gear < brake_mat.last_gear && car.speed_kmh > 30.0;
+        let lift_pop =
+            brake_mat.last_throttle > 0.65 && car.throttle < 0.1 && car.rpm > 4800.0;
+        if downshift || lift_pop {
+            brake_mat.flame_timer = 0.12;
+        } else {
+            brake_mat.flame_timer = (brake_mat.flame_timer - dt).max(0.0);
+        }
+        brake_mat.last_gear = car.gear;
+        brake_mat.last_throttle = car.throttle;
+        flame_pulse = (brake_mat.flame_timer / 0.12).clamp(0.0, 1.0);
 
         if car.is_braking != brake_mat.last_braking {
             brake_mat.last_braking = car.is_braking;
@@ -1046,6 +1124,15 @@ pub fn sync_player_car(
         for mut tf in queries.p5().iter_mut() {
             tf.scale = decal_scale;
         }
+    }
+
+    let flame_scale = if flame_pulse > 0.01 {
+        Vec3::new(0.75 + 0.45 * flame_pulse, 0.7 + 0.75 * flame_pulse, 0.75 + 0.45 * flame_pulse)
+    } else {
+        Vec3::ZERO
+    };
+    for mut flame_tf in queries.p6().iter_mut() {
+        flame_tf.scale = flame_scale;
     }
 
     for mut tilt in queries.p1().iter_mut() {
@@ -1335,7 +1422,7 @@ mod tests {
                 let d = CarDesign::default();
                 let p = CarParams::default();
                 spawn_player_car_with_design(&mut commands, &mut meshes, &mut materials, &mut images, &p, &d);
-                spawn_ghost_car_with_design(&mut commands, &mut meshes, &mut materials, &p, &d);
+                spawn_ghost_car_with_design(&mut commands, &mut meshes, &mut materials, &mut images, &p, &d);
             },
         );
         spawn_schedule.run(&mut world);
@@ -1459,6 +1546,7 @@ mod tests {
                 Query<(&mut Transform, &mut WheelSpin)>,
                 Query<&mut PointLight, With<BrakeGlowLight>>,
                 Query<&mut Transform, With<BrakeGlowDecal>>,
+                Query<&mut Transform, With<ExhaustFlame>>,
             )>,
             mut materials: ResMut<Assets<StandardMaterial>>,
         ) {

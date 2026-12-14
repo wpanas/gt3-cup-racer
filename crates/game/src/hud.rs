@@ -1,7 +1,15 @@
-use bevy::prelude::*;
-use sim::{GameSession, RunState};
+use bevy::{
+    asset::RenderAssetUsages,
+    prelude::*,
+    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
+};
+use sim::{GameSession, RunState, Track};
 
 use crate::camera::CameraPreset;
+
+pub const RPM_LED_COUNT: usize = 14;
+const MINIMAP_SIZE_PX: usize = 160;
+const MINIMAP_PADDING_PX: f32 = 16.0;
 
 #[derive(Component)]
 pub struct LapTimeText;
@@ -28,10 +36,70 @@ pub struct GearText;
 pub struct SpeedText;
 
 #[derive(Component)]
-pub struct RpmBarFill;
+pub struct RpmLedSegment(pub u8);
 
 #[derive(Component)]
 pub struct SlipBarFill;
+
+#[derive(Component)]
+pub struct ThrottleBarFill;
+
+#[derive(Component)]
+pub struct BrakeBarFill;
+
+#[derive(Component)]
+pub struct MinimapPlayerDot;
+
+#[derive(Component)]
+pub struct MinimapGhostDot;
+
+/// Maps 2D world `(x, z)` positions onto `size_px x size_px` minimap pixel coordinates.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct MinimapProjection {
+    pub center_x: f32,
+    pub center_z: f32,
+    pub scale: f32,
+    pub size_px: f32,
+}
+
+impl MinimapProjection {
+    pub fn from_track(track: &Track, size_px: f32, padding_px: f32) -> Self {
+        let mut min_x = f32::INFINITY;
+        let mut max_x = f32::NEG_INFINITY;
+        let mut min_z = f32::INFINITY;
+        let mut max_z = f32::NEG_INFINITY;
+        for s in &track.samples {
+            min_x = min_x.min(s.pos.x);
+            max_x = max_x.max(s.pos.x);
+            min_z = min_z.min(s.pos.y);
+            max_z = max_z.max(s.pos.y);
+        }
+        if !min_x.is_finite() {
+            return Self {
+                center_x: 0.0,
+                center_z: 0.0,
+                scale: 1.0,
+                size_px,
+            };
+        }
+        let span_x = (max_x - min_x).max(1.0);
+        let span_z = (max_z - min_z).max(1.0);
+        let usable = (size_px - padding_px * 2.0).max(16.0);
+        Self {
+            center_x: (min_x + max_x) * 0.5,
+            center_z: (min_z + max_z) * 0.5,
+            scale: usable / span_x.max(span_z),
+            size_px,
+        }
+    }
+
+    pub fn world_to_px(&self, world_pos: Vec2) -> Vec2 {
+        Vec2::new(
+            self.size_px * 0.5 + (world_pos.x - self.center_x) * self.scale,
+            self.size_px * 0.5 + (world_pos.y - self.center_z) * self.scale,
+        )
+    }
+}
 
 #[derive(Component)]
 pub struct StartPromptOverlay;
@@ -52,14 +120,18 @@ pub struct HudCache {
     speed_kmh: Option<i32>,
     camera_preset: Option<CameraPreset>,
     muted: Option<bool>,
-    rpm_pct_half: Option<u16>,
-    rpm_bucket: Option<u8>,
+    rpm_lit_leds: Option<u8>,
+    rpm_shift_flash: Option<bool>,
     slip_pct_half: Option<u16>,
     slip_hot: Option<bool>,
+    throttle_pct_half: Option<u16>,
+    braking: Option<bool>,
     new_best_visible: Option<bool>,
     lap_invalidated: Option<bool>,
     last_lap_invalidated: Option<bool>,
     start_prompt_visible: Option<bool>,
+    player_dot_half_px: Option<(i16, i16)>,
+    ghost_dot_half_px: Option<Option<(i16, i16)>>,
 }
 
 /// Full-screen red edge vignette that flashes on barrier impacts.
@@ -97,9 +169,100 @@ pub fn update_impact_vignette(
     }
 }
 
-pub fn spawn_hud(commands: &mut Commands) {
-    let panel_bg = BackgroundColor(Color::srgba(0.06, 0.08, 0.11, 0.78));
-    let subtle_text = Color::srgb(0.68, 0.73, 0.80);
+fn dist_to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
+    let ab = b - a;
+    let len_sq = ab.length_squared();
+    if len_sq < 1e-6 {
+        return p.distance(a);
+    }
+    let t = ((p - a).dot(ab) / len_sq).clamp(0.0, 1.0);
+    p.distance(a + ab * t)
+}
+
+/// Renders an anti-aliased RGBA minimap of `track` with a highlighted Start/Finish marker.
+fn build_minimap_image(track: &Track, proj: &MinimapProjection) -> Image {
+    let size = MINIMAP_SIZE_PX;
+    let mut data = vec![0u8; size * size * 4];
+    let n = track.samples.len();
+    if n < 2 {
+        return Image::new(
+            Extent3d {
+                width: size as u32,
+                height: size as u32,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            data,
+            TextureFormat::Rgba8UnormSrgb,
+            RenderAssetUsages::RENDER_WORLD,
+        );
+    }
+
+    let pts: Vec<Vec2> = track.samples.iter().map(|s| proj.world_to_px(s.pos)).collect();
+    let s0_px = pts[0];
+    let n0_px = Vec2::new(track.samples[0].normal.x, track.samples[0].normal.y);
+    let sf_a = s0_px - n0_px * 4.5;
+    let sf_b = s0_px + n0_px * 4.5;
+
+    for y in 0..size {
+        for x in 0..size {
+            let p = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+            let mut min_d = f32::INFINITY;
+            for i in 0..n {
+                let d = dist_to_segment(p, pts[i], pts[(i + 1) % n]);
+                min_d = min_d.min(d);
+            }
+            let sf_d = dist_to_segment(p, sf_a, sf_b);
+
+            let idx = (y * size + x) * 4;
+            if sf_d <= 1.45 {
+                let a = ((1.45 - sf_d) / 0.85).clamp(0.0, 1.0);
+                data[idx] = 245;
+                data[idx + 1] = 52;
+                data[idx + 2] = 56;
+                data[idx + 3] = (a * 255.0).round() as u8;
+            } else if min_d <= 4.3 {
+                let ribbon_alpha = ((2.75 - min_d) / 1.1).clamp(0.0, 1.0);
+                let casing_alpha = ((4.3 - min_d) / 1.1).clamp(0.0, 1.0);
+                let r = 12.0 + ribbon_alpha * 188.0;
+                let g = 18.0 + ribbon_alpha * 194.0;
+                let b = 30.0 + ribbon_alpha * 204.0;
+                let alpha = (casing_alpha * 0.78).max(ribbon_alpha * 0.92);
+                data[idx] = r.round() as u8;
+                data[idx + 1] = g.round() as u8;
+                data[idx + 2] = b.round() as u8;
+                data[idx + 3] = (alpha * 255.0).round() as u8;
+            }
+        }
+    }
+
+    Image::new(
+        Extent3d {
+            width: size as u32,
+            height: size as u32,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+}
+
+pub fn spawn_hud(commands: &mut Commands, track: &Track, images: &mut Assets<Image>) {
+    let panel_bg = BackgroundColor(Color::srgba(0.03, 0.05, 0.09, 0.84));
+    let subtle_border = Color::srgba(1.0, 1.0, 1.0, 0.14);
+    let accent_red = Color::srgb(0.92, 0.14, 0.16);
+    let subtle_text = Color::srgb(0.68, 0.75, 0.84);
+
+    let minimap_proj = MinimapProjection::from_track(
+        track,
+        MINIMAP_SIZE_PX as f32,
+        MINIMAP_PADDING_PX,
+    );
+    let minimap_handle = images.add(build_minimap_image(track, &minimap_proj));
+    let start_dot_px = minimap_proj.world_to_px(track.samples[0].pos);
+    commands.insert_resource(minimap_proj);
 
     // Impact vignette spawned first so it renders beneath the HUD panels.
     commands.spawn((
@@ -116,7 +279,7 @@ pub fn spawn_hud(commands: &mut Commands) {
         Visibility::Hidden,
     ));
 
-    // Top-left timing & live ghost delta card.
+    // Top-left timing & live ghost delta card with crimson broadcast accent bar.
     commands
         .spawn((
             Node {
@@ -126,8 +289,20 @@ pub fn spawn_hud(commands: &mut Commands) {
                 padding: UiRect::axes(Val::Px(16.0), Val::Px(12.0)),
                 flex_direction: FlexDirection::Column,
                 row_gap: Val::Px(4.0),
+                border: UiRect {
+                    left: Val::Px(3.0),
+                    top: Val::Px(1.0),
+                    right: Val::Px(1.0),
+                    bottom: Val::Px(1.0),
+                },
                 border_radius: BorderRadius::all(Val::Px(8.0)),
                 ..default()
+            },
+            BorderColor {
+                left: accent_red,
+                top: subtle_border,
+                right: subtle_border,
+                bottom: subtle_border,
             },
             panel_bg,
         ))
@@ -176,7 +351,20 @@ pub fn spawn_hud(commands: &mut Commands) {
                 },
                 TextColor(subtle_text),
             ));
-            col.spawn((
+        });
+
+    // Floating status banners directly below the top-left timing card (keeps timing card compact).
+    commands
+        .spawn(Node {
+            position_type: PositionType::Absolute,
+            top: Val::Px(156.0),
+            left: Val::Px(18.0),
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(4.0),
+            ..default()
+        })
+        .with_children(|banners| {
+            banners.spawn((
                 NewBestBanner,
                 Text::new("NEW BEST LAP!"),
                 TextFont {
@@ -186,7 +374,7 @@ pub fn spawn_hud(commands: &mut Commands) {
                 TextColor(Color::srgb(1.0, 0.84, 0.18)),
                 Visibility::Hidden,
             ));
-            col.spawn((
+            banners.spawn((
                 LapInvalidBanner,
                 Text::new("LAP INVALID - CORNER CUT"),
                 TextFont {
@@ -208,9 +396,11 @@ pub fn spawn_hud(commands: &mut Commands) {
                 padding: UiRect::axes(Val::Px(12.0), Val::Px(8.0)),
                 flex_direction: FlexDirection::Row,
                 column_gap: Val::Px(14.0),
+                border: UiRect::all(Val::Px(1.0)),
                 border_radius: BorderRadius::all(Val::Px(6.0)),
                 ..default()
             },
+            BorderColor::all(subtle_border),
             panel_bg,
         ))
         .with_children(|row| {
@@ -242,20 +432,81 @@ pub fn spawn_hud(commands: &mut Commands) {
             ));
         });
 
-    // Bottom-right GT3 Cup telemetry cluster (Gear, KM/H, RPM bar, Rear Slip bar).
+    // Bottom-left live circuit minimap card.
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                bottom: Val::Px(18.0),
+                left: Val::Px(18.0),
+                width: Val::Px(MINIMAP_SIZE_PX as f32 + 12.0),
+                height: Val::Px(MINIMAP_SIZE_PX as f32 + 12.0),
+                padding: UiRect::all(Val::Px(6.0)),
+                border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(8.0)),
+                ..default()
+            },
+            BorderColor::all(subtle_border),
+            panel_bg,
+        ))
+        .with_children(|card| {
+            card.spawn((
+                Node {
+                    width: Val::Px(MINIMAP_SIZE_PX as f32),
+                    height: Val::Px(MINIMAP_SIZE_PX as f32),
+                    ..default()
+                },
+                ImageNode::new(minimap_handle),
+            ))
+            .with_children(|map| {
+                map.spawn((
+                    MinimapGhostDot,
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(start_dot_px.x - 4.0),
+                        top: Val::Px(start_dot_px.y - 4.0),
+                        width: Val::Px(8.0),
+                        height: Val::Px(8.0),
+                        border_radius: BorderRadius::all(Val::Px(4.0)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgb(0.18, 0.92, 1.0)),
+                    Visibility::Hidden,
+                ));
+                map.spawn((
+                    MinimapPlayerDot,
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(start_dot_px.x - 5.0),
+                        top: Val::Px(start_dot_px.y - 5.0),
+                        width: Val::Px(10.0),
+                        height: Val::Px(10.0),
+                        border: UiRect::all(Val::Px(1.5)),
+                        border_radius: BorderRadius::all(Val::Px(5.0)),
+                        ..default()
+                    },
+                    BorderColor::all(Color::WHITE),
+                    BackgroundColor(Color::srgb(0.96, 0.18, 0.18)),
+                ));
+            });
+        });
+
+    // Bottom-right GT3 Cup telemetry cluster (Gear, KM/H, 14-LED shift bar, Rear Slip bar).
     commands
         .spawn((
             Node {
                 position_type: PositionType::Absolute,
                 bottom: Val::Px(18.0),
                 right: Val::Px(18.0),
-                width: Val::Px(210.0),
+                width: Val::Px(224.0),
                 padding: UiRect::axes(Val::Px(14.0), Val::Px(12.0)),
                 flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(6.0),
+                row_gap: Val::Px(7.0),
+                border: UiRect::all(Val::Px(1.0)),
                 border_radius: BorderRadius::all(Val::Px(8.0)),
                 ..default()
             },
+            BorderColor::all(subtle_border),
             panel_bg,
         ))
         .with_children(|box_col| {
@@ -287,28 +538,27 @@ pub fn spawn_hud(commands: &mut Commands) {
                     ));
                 });
 
-            // RPM bar track
+            // 14-segment LED shift-light RPM strip
             box_col
-                .spawn((
-                    Node {
-                        width: Val::Percent(100.0),
-                        height: Val::Px(8.0),
-                        border_radius: BorderRadius::all(Val::Px(4.0)),
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.14)),
-                ))
+                .spawn(Node {
+                    width: Val::Percent(100.0),
+                    flex_direction: FlexDirection::Row,
+                    column_gap: Val::Px(3.0),
+                    ..default()
+                })
                 .with_children(|track| {
-                    track.spawn((
-                        RpmBarFill,
-                        Node {
-                            width: Val::Percent(25.0),
-                            height: Val::Percent(100.0),
-                            border_radius: BorderRadius::all(Val::Px(4.0)),
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgb(0.22, 0.88, 0.42)),
-                    ));
+                    for seg_idx in 0..RPM_LED_COUNT {
+                        track.spawn((
+                            RpmLedSegment(seg_idx as u8),
+                            Node {
+                                flex_grow: 1.0,
+                                height: Val::Px(9.0),
+                                border_radius: BorderRadius::all(Val::Px(2.0)),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.10)),
+                        ));
+                    }
                 });
 
             // Rear tire slip indicator bar (visual limit feedback)
@@ -348,6 +598,77 @@ pub fn spawn_hud(commands: &mut Commands) {
                                     ..default()
                                 },
                                 BackgroundColor(Color::srgb(0.95, 0.55, 0.15)),
+                            ));
+                        });
+                });
+
+            // Live Throttle & Brake pedal telemetry bars
+            box_col
+                .spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    align_items: AlignItems::Center,
+                    column_gap: Val::Px(8.0),
+                    ..default()
+                })
+                .with_children(|pedals| {
+                    pedals.spawn((
+                        Text::new("THR"),
+                        TextFont {
+                            font_size: FontSize::Px(10.0),
+                            ..default()
+                        },
+                        TextColor(subtle_text),
+                    ));
+                    pedals
+                        .spawn((
+                            Node {
+                                flex_grow: 1.0,
+                                height: Val::Px(4.0),
+                                border_radius: BorderRadius::all(Val::Px(2.0)),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.12)),
+                        ))
+                        .with_children(|track| {
+                            track.spawn((
+                                ThrottleBarFill,
+                                Node {
+                                    width: Val::Percent(0.0),
+                                    height: Val::Percent(100.0),
+                                    border_radius: BorderRadius::all(Val::Px(2.0)),
+                                    ..default()
+                                },
+                                BackgroundColor(Color::srgb(0.18, 0.90, 0.46)),
+                            ));
+                        });
+                    pedals.spawn((
+                        Text::new("BRK"),
+                        TextFont {
+                            font_size: FontSize::Px(10.0),
+                            ..default()
+                        },
+                        TextColor(subtle_text),
+                    ));
+                    pedals
+                        .spawn((
+                            Node {
+                                flex_grow: 1.0,
+                                height: Val::Px(4.0),
+                                border_radius: BorderRadius::all(Val::Px(2.0)),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.12)),
+                        ))
+                        .with_children(|track| {
+                            track.spawn((
+                                BrakeBarFill,
+                                Node {
+                                    width: Val::Percent(0.0),
+                                    height: Val::Percent(100.0),
+                                    border_radius: BorderRadius::all(Val::Px(2.0)),
+                                    ..default()
+                                },
+                                BackgroundColor(Color::srgb(0.96, 0.20, 0.18)),
                             ));
                         });
                 });
@@ -400,11 +721,12 @@ pub fn spawn_hud(commands: &mut Commands) {
         });
 }
 
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn update_hud(
     session: &GameSession,
     camera_preset: CameraPreset,
     muted: bool,
+    minimap_proj: Option<&MinimapProjection>,
     cache: &mut HudCache,
     mut texts: ParamSet<(
         Query<(&mut Text, &mut TextColor), With<LapTimeText>>,
@@ -416,14 +738,18 @@ pub fn update_hud(
         Query<&mut Text, With<CameraPresetText>>,
         Query<&mut Text, With<MuteHintText>>,
     )>,
-    mut bars: ParamSet<(
-        Query<(&mut Node, &mut BackgroundColor), With<RpmBarFill>>,
+    mut leds_and_bars: ParamSet<(
+        Query<(&RpmLedSegment, &mut BackgroundColor)>,
         Query<(&mut Node, &mut BackgroundColor), With<SlipBarFill>>,
+        Query<&mut Node, With<MinimapPlayerDot>>,
+        Query<(&mut Node, &mut Visibility), With<MinimapGhostDot>>,
+        Query<&mut Node, With<ThrottleBarFill>>,
+        Query<&mut Node, With<BrakeBarFill>>,
     )>,
     mut visibilities: ParamSet<(
-        Query<&mut Visibility, With<NewBestBanner>>,
-        Query<&mut Visibility, With<StartPromptOverlay>>,
-        Query<&mut Visibility, With<LapInvalidBanner>>,
+        Query<&mut Visibility, (With<NewBestBanner>, Without<MinimapGhostDot>)>,
+        Query<&mut Visibility, (With<StartPromptOverlay>, Without<MinimapGhostDot>)>,
+        Query<&mut Visibility, (With<LapInvalidBanner>, Without<MinimapGhostDot>)>,
     )>,
 ) {
     let lap_ms = to_ms(session.lap_time);
@@ -538,29 +864,25 @@ pub fn update_hud(
     }
 
     {
-        let pct = ((session.car.rpm - 1800.0) / (8600.0 - 1800.0)).clamp(0.05, 1.0);
-        let pct_half = (pct * 200.0).round() as u16;
-        let bucket = if pct > 0.86 {
-            2
-        } else if pct > 0.68 {
-            1
-        } else {
-            0
-        };
-        if cache.rpm_pct_half != Some(pct_half) || cache.rpm_bucket != Some(bucket) {
-            let mut p0 = bars.p0();
-            if let Ok((mut node, mut bg)) = p0.single_mut() {
-                if cache.rpm_pct_half != Some(pct_half) {
-                    cache.rpm_pct_half = Some(pct_half);
-                    node.width = Val::Percent(pct_half as f32 * 0.5);
-                }
-                if cache.rpm_bucket != Some(bucket) {
-                    cache.rpm_bucket = Some(bucket);
-                    bg.0 = match bucket {
-                        2 => Color::srgb(0.95, 0.20, 0.18),
-                        1 => Color::srgb(0.96, 0.78, 0.18),
-                        _ => Color::srgb(0.22, 0.88, 0.42),
+        let pct = ((session.car.rpm - 1800.0) / (8600.0 - 1800.0)).clamp(0.0, 1.0);
+        let lit_leds = ((pct * RPM_LED_COUNT as f32).ceil() as u8).clamp(1, RPM_LED_COUNT as u8);
+        let shift_flash = pct > 0.92 && (((session.lap_time * 11.0) as u32).is_multiple_of(2));
+        if cache.rpm_lit_leds != Some(lit_leds) || cache.rpm_shift_flash != Some(shift_flash) {
+            cache.rpm_lit_leds = Some(lit_leds);
+            cache.rpm_shift_flash = Some(shift_flash);
+            for (seg, mut bg) in leds_and_bars.p0().iter_mut() {
+                if seg.0 < lit_leds {
+                    bg.0 = if shift_flash && seg.0 >= 10 {
+                        Color::srgb(0.68, 0.95, 1.0)
+                    } else if seg.0 >= 11 {
+                        Color::srgb(0.98, 0.22, 0.20)
+                    } else if seg.0 >= 7 {
+                        Color::srgb(0.98, 0.76, 0.16)
+                    } else {
+                        Color::srgb(0.16, 0.90, 0.44)
                     };
+                } else {
+                    bg.0 = Color::srgba(1.0, 1.0, 1.0, 0.10);
                 }
             }
         }
@@ -571,7 +893,7 @@ pub fn update_hud(
         let slip_pct_half = (slip_pct * 200.0).round() as u16;
         let slip_hot = slip_pct > 0.65;
         if cache.slip_pct_half != Some(slip_pct_half) || cache.slip_hot != Some(slip_hot) {
-            let mut p1 = bars.p1();
+            let mut p1 = leds_and_bars.p1();
             if let Ok((mut node, mut bg)) = p1.single_mut() {
                 if cache.slip_pct_half != Some(slip_pct_half) {
                     cache.slip_pct_half = Some(slip_pct_half);
@@ -584,6 +906,51 @@ pub fn update_hud(
                     } else {
                         Color::srgb(0.96, 0.65, 0.18)
                     };
+                }
+            }
+        }
+    }
+
+    {
+        let throttle_half = (session.car.throttle.clamp(0.0, 1.0) * 200.0).round() as u16;
+        if cache.throttle_pct_half != Some(throttle_half) {
+            cache.throttle_pct_half = Some(throttle_half);
+            if let Ok(mut node) = leds_and_bars.p4().single_mut() {
+                node.width = Val::Percent(throttle_half as f32 * 0.5);
+            }
+        }
+        if cache.braking != Some(session.car.is_braking) {
+            cache.braking = Some(session.car.is_braking);
+            if let Ok(mut node) = leds_and_bars.p5().single_mut() {
+                node.width = Val::Percent(if session.car.is_braking { 100.0 } else { 0.0 });
+            }
+        }
+    }
+
+    if let Some(proj) = minimap_proj {
+        let p_px = proj.world_to_px(session.car.pos);
+        let p_key = ((p_px.x * 2.0).round() as i16, (p_px.y * 2.0).round() as i16);
+        if cache.player_dot_half_px != Some(p_key) {
+            cache.player_dot_half_px = Some(p_key);
+            if let Ok(mut node) = leds_and_bars.p2().single_mut() {
+                node.left = Val::Px(p_key.0 as f32 * 0.5 - 5.0);
+                node.top = Val::Px(p_key.1 as f32 * 0.5 - 5.0);
+            }
+        }
+
+        let ghost_key = session.ghost_pose().map(|g| {
+            let g_px = proj.world_to_px(Vec2::new(g.x, g.z));
+            ((g_px.x * 2.0).round() as i16, (g_px.y * 2.0).round() as i16)
+        });
+        if cache.ghost_dot_half_px != Some(ghost_key) {
+            cache.ghost_dot_half_px = Some(ghost_key);
+            if let Ok((mut node, mut vis)) = leds_and_bars.p3().single_mut() {
+                if let Some(gk) = ghost_key {
+                    node.left = Val::Px(gk.0 as f32 * 0.5 - 4.0);
+                    node.top = Val::Px(gk.1 as f32 * 0.5 - 4.0);
+                    *vis = Visibility::Inherited;
+                } else {
+                    *vis = Visibility::Hidden;
                 }
             }
         }
@@ -634,4 +1001,111 @@ fn format_ms(total_ms: u64) -> String {
     let secs = (total_ms / 1000) % 60;
     let ms = total_ms % 1000;
     format!("{mins:02}:{secs:02}.{ms:03}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn minimap_projection_keeps_all_track_samples_within_padded_bounds() {
+        let track = Track::stuttgart_cup_ring();
+        let proj = MinimapProjection::from_track(
+            &track,
+            MINIMAP_SIZE_PX as f32,
+            MINIMAP_PADDING_PX,
+        );
+        for s in &track.samples {
+            let px = proj.world_to_px(s.pos);
+            assert!(
+                px.x >= MINIMAP_PADDING_PX - 0.5
+                    && px.x <= MINIMAP_SIZE_PX as f32 - MINIMAP_PADDING_PX + 0.5,
+                "X out of bounds: {px:?}"
+            );
+            assert!(
+                px.y >= MINIMAP_PADDING_PX - 0.5
+                    && px.y <= MINIMAP_SIZE_PX as f32 - MINIMAP_PADDING_PX + 0.5,
+                "Y out of bounds: {px:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn minimap_image_contains_drawn_track_pixels() {
+        let track = Track::stuttgart_cup_ring();
+        let proj = MinimapProjection::from_track(
+            &track,
+            MINIMAP_SIZE_PX as f32,
+            MINIMAP_PADDING_PX,
+        );
+        let img = build_minimap_image(&track, &proj);
+        let bytes = img.data.as_ref().expect("minimap image bytes");
+        let opaque_count = bytes.as_chunks::<4>().0.iter().filter(|px| px[3] > 200).count();
+        assert!(
+            opaque_count > 300,
+            "Expected visible track ribbon on minimap, got {opaque_count} pixels"
+        );
+    }
+
+    #[test]
+    fn hud_spawn_and_update_schedule_runs_without_query_conflicts() {
+        let mut world = World::new();
+        world.insert_resource(Assets::<Image>::default());
+        let track = Track::stuttgart_cup_ring();
+        let session = GameSession::new(track.clone(), None);
+
+        let mut spawn_sched = Schedule::default();
+        spawn_sched.add_systems(move |mut commands: Commands, mut images: ResMut<Assets<Image>>| {
+            spawn_hud(&mut commands, &track, &mut images);
+        });
+        spawn_sched.run(&mut world);
+
+        #[derive(Resource)]
+        struct TestSession(GameSession);
+        world.insert_resource(TestSession(session));
+
+        let mut update_sched = Schedule::default();
+        #[allow(clippy::type_complexity)]
+        fn run_update(
+            session: Res<TestSession>,
+            proj: Option<Res<MinimapProjection>>,
+            mut cache: Local<HudCache>,
+            texts: ParamSet<(
+                Query<(&mut Text, &mut TextColor), With<LapTimeText>>,
+                Query<&mut Text, With<BestTimeText>>,
+                Query<(&mut Text, &mut TextColor), With<LastTimeText>>,
+                Query<(&mut Text, &mut TextColor), With<DeltaText>>,
+                Query<&mut Text, With<GearText>>,
+                Query<&mut Text, With<SpeedText>>,
+                Query<&mut Text, With<CameraPresetText>>,
+                Query<&mut Text, With<MuteHintText>>,
+            )>,
+            leds_and_bars: ParamSet<(
+                Query<(&RpmLedSegment, &mut BackgroundColor)>,
+                Query<(&mut Node, &mut BackgroundColor), With<SlipBarFill>>,
+                Query<&mut Node, With<MinimapPlayerDot>>,
+                Query<(&mut Node, &mut Visibility), With<MinimapGhostDot>>,
+                Query<&mut Node, With<ThrottleBarFill>>,
+                Query<&mut Node, With<BrakeBarFill>>,
+            )>,
+            visibilities: ParamSet<(
+                Query<&mut Visibility, (With<NewBestBanner>, Without<MinimapGhostDot>)>,
+                Query<&mut Visibility, (With<StartPromptOverlay>, Without<MinimapGhostDot>)>,
+                Query<&mut Visibility, (With<LapInvalidBanner>, Without<MinimapGhostDot>)>,
+            )>,
+        ) {
+            update_hud(
+                &session.0,
+                CameraPreset::Wide,
+                false,
+                proj.as_deref(),
+                &mut cache,
+                texts,
+                leds_and_bars,
+                visibilities,
+            );
+        }
+        update_sched.add_systems(run_update);
+        update_sched.run(&mut world);
+    }
 }

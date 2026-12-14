@@ -72,6 +72,7 @@ Record deterministic, headless H.264 MP4 proof clips of gameplay, physics, and v
   - `showcase`: 4-second close-up orbit around the Porsche GT Cup car on the grid (steering wheels & toggling brake lights) before pulling back into a bot-driven launch.
 - **Common flags**: `--duration <secs>`, `--skip <secs>`, `--width <px>` (max 1280), `--height <px>` (max 720), `--fps <n>` (default 30), `--out <path>` (defaults to `proofs/proof_<scenario>_<timestamp>.mp4`), `--poster <path>` (saves midpoint PNG; keep inside `proofs/`).
 - **In conversations**: After implementing visual, HUD, camera, track, or handling changes, run `./scripts/record-proof.sh` to generate a short proof clip in `proofs/` (gitignored) and optionally `--poster proofs/<name>.png` for quick frame inspection.
+- **Sandbox / macOS Metal GPU**: Headless offscreen rendering (`./scripts/record-proof.sh`) requires access to the macOS Metal GPU, which the terminal sandbox blocks (`Unable to find a GPU!`). Build/test checks (`./scripts/check.sh`) should still run sandboxed, while `./scripts/record-proof.sh` (or pre-built `record-proof`) should be run directly outside the sandbox (`BypassSandbox: true`) so it succeeds on the first attempt without running twice.
 
 ## Fast Car Design & Livery Iteration
 Car proportions, aero kit, wheels, lights, PBR materials, and procedural livery (stripes + SDF racing number `0–999`) are driven by **`assets/car_design.json`** (embedded at compile time for WASM/release and hot-reloaded on save in native runs):
@@ -80,7 +81,7 @@ Car proportions, aero kit, wheels, lights, PBR materials, and procedural livery 
   ```sh
   ./scripts/car-studio.sh [--spec <path.json>]
   ```
-- **Headless multi-angle PNG contact-sheet & single-angle snapshots** (fast visual diffing on the Stuttgart Cup Ring grid without `ffmpeg` or MP4 encoding):
+- **Headless multi-angle PNG contact-sheet & single-angle snapshots** (fast visual diffing on the Stuttgart Cup Ring grid without `ffmpeg` or MP4 encoding; also requires `BypassSandbox: true` on macOS for Metal GPU offscreen rendering):
   ```sh
   ./scripts/car-snapshot.sh                         # 3x2 contact sheet -> proofs/car_sheet_<ts>.png
   ./scripts/car-snapshot.sh --angle front34         # Single 1280x720 PNG

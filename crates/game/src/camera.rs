@@ -1,5 +1,13 @@
-use bevy::prelude::*;
+use bevy::{
+    core_pipeline::tonemapping::Tonemapping,
+    light::EnvironmentMapLight,
+    pbr::{DistanceFog, FogFalloff},
+    post_process::bloom::{Bloom, BloomCompositeMode, BloomPrefilter},
+    prelude::*,
+};
 use sim::{CarState, Track};
+
+use crate::textures;
 
 #[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CameraPreset {
@@ -243,12 +251,19 @@ pub fn compute_desired_framing(
 
 pub fn spawn_generally_camera(
     commands: &mut Commands,
+    images: &mut Assets<Image>,
     car: &CarState,
     track: &Track,
     preset: CameraPreset,
     offscreen_target: Option<Handle<Image>>,
 ) -> Entity {
     let framing = compute_desired_framing(car, track, preset, 16.0 / 9.0);
+    let (diffuse_map, specular_map) = textures::create_night_stadium_env_map(images);
+    let env_intensity = if cfg!(target_arch = "wasm32") {
+        900.0
+    } else {
+        340.0
+    };
     let mut entity = commands.spawn((
         Camera3d::default(),
         Projection::Perspective(PerspectiveProjection {
@@ -259,6 +274,34 @@ pub fn spawn_generally_camera(
         }),
         Transform::from_translation(framing.look_target + framing.offset)
             .looking_at(framing.look_target, Vec3::Y),
+        Tonemapping::TonyMcMapface,
+        Bloom {
+            intensity: 0.24,
+            low_frequency_boost: 0.65,
+            low_frequency_boost_curvature: 0.90,
+            high_pass_frequency: 1.0,
+            prefilter: BloomPrefilter {
+                threshold: 1.0,
+                threshold_softness: 0.35,
+            },
+            composite_mode: BloomCompositeMode::EnergyConserving,
+            ..default()
+        },
+        EnvironmentMapLight {
+            diffuse_map,
+            specular_map,
+            intensity: env_intensity,
+            ..default()
+        },
+        DistanceFog {
+            color: Color::srgba(0.022, 0.036, 0.088, 1.0),
+            directional_light_color: Color::srgba(0.18, 0.24, 0.42, 0.35),
+            directional_light_exponent: 8.0,
+            falloff: FogFalloff::Linear {
+                start: 185.0,
+                end: 500.0,
+            },
+        },
         ChaseCamera {
             look_target: framing.look_target,
             current_offset: framing.offset,
