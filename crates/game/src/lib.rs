@@ -5,7 +5,9 @@ pub mod hud;
 pub mod persistence;
 pub mod png;
 pub mod skidmarks;
+pub mod textures;
 pub mod track_mesh;
+pub mod wet_asphalt;
 
 use bevy::{
     light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap},
@@ -39,16 +41,16 @@ pub fn configure_scene_resources(app: &mut App, session: GameSession) {
     // WebGL2 renders to a linear canvas surface without hardware sRGB encoding, which naturally
     // produces the darker "Le Mans at night" look; scale native ambient/sunlight to match it.
     let (clear_color, ambient_brightness) = if cfg!(target_arch = "wasm32") {
-        (Color::srgb(0.04, 0.06, 0.11), 620.0)
+        (Color::srgb(0.020, 0.032, 0.075), 340.0)
     } else {
-        (Color::srgb(0.03, 0.04, 0.08), 105.0)
+        (Color::srgb(0.018, 0.028, 0.068), 65.0)
     };
     app.insert_resource(ClearColor(clear_color))
         .insert_resource(DirectionalLightShadowMap {
             size: shadow_map_size,
         })
         .insert_resource(GlobalAmbientLight {
-            color: Color::srgb(0.92, 0.95, 1.0),
+            color: Color::srgb(0.55, 0.68, 0.96),
             brightness: ambient_brightness,
             ..default()
         })
@@ -64,7 +66,8 @@ pub fn configure_scene_resources(app: &mut App, session: GameSession) {
 
 /// Registers world spawning and visual/HUD synchronization systems.
 pub fn add_world_and_sync_systems(app: &mut App) {
-    app.add_systems(Startup, (setup_world, skidmarks::setup_effects_pool))
+    app.add_plugins(wet_asphalt::WetAsphaltPlugin)
+        .add_systems(Startup, (setup_world, skidmarks::setup_effects_pool))
         .add_systems(
             Update,
             (
@@ -72,6 +75,7 @@ pub fn add_world_and_sync_systems(app: &mut App) {
                 car_mesh::poll_car_design_hot_reload_system,
                 sync_player_car_system,
                 sync_ghost_car_system,
+                sync_wet_asphalt_system,
                 tick_impact_feedback_system,
                 sync_camera_system,
                 sync_effects_system,
@@ -86,6 +90,7 @@ pub fn setup_world(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut wet_materials: ResMut<Assets<wet_asphalt::WetAsphaltMaterial>>,
     mut images: ResMut<Assets<Image>>,
     session: Res<SimSessionResource>,
     preset: Res<camera::CameraPreset>,
@@ -112,35 +117,42 @@ pub fn setup_world(
     .build();
 
     let (primary_illuminance, secondary_illuminance) = if cfg!(target_arch = "wasm32") {
-        (18_000.0, 4_500.0)
+        (9_500.0, 2_800.0)
     } else {
-        (3_000.0, 750.0)
+        (1_750.0, 520.0)
     };
 
-    // Primary directional light with crisp shadows around the circuit.
+    // Cool moonlight key directional light casting crisp long twilight shadows across the circuit.
     commands.spawn((
         DirectionalLight {
             illuminance: primary_illuminance,
-            color: Color::srgb(1.0, 0.97, 0.92),
+            color: Color::srgb(0.76, 0.86, 1.0),
             shadow_maps_enabled: true,
             ..default()
         },
-        Transform::from_xyz(120.0, 180.0, 80.0).looking_at(Vec3::ZERO, Vec3::Y),
+        Transform::from_xyz(110.0, 125.0, 95.0).looking_at(Vec3::ZERO, Vec3::Y),
         cascade_config,
     ));
 
-    // Secondary cool sky fill light so metallic clearcoat paint gleams on shaded sides.
+    // Secondary twilight-horizon warm/violet rim fill so metallic clearcoat paint & wet puddles gleam.
     commands.spawn((
         DirectionalLight {
             illuminance: secondary_illuminance,
-            color: Color::srgb(0.75, 0.86, 1.0),
+            color: Color::srgb(0.96, 0.72, 0.84),
             shadow_maps_enabled: false,
             ..default()
         },
-        Transform::from_xyz(-100.0, 90.0, -120.0).looking_at(Vec3::ZERO, Vec3::Y),
+        Transform::from_xyz(-120.0, 65.0, -135.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 
-    track_mesh::spawn_track_scene(&mut commands, &mut meshes, &mut materials, &session.0.track);
+    track_mesh::spawn_track_scene(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        &mut wet_materials,
+        &mut images,
+        &session.0.track,
+    );
     car_mesh::spawn_player_car_with_design(
         &mut commands,
         &mut meshes,
@@ -153,17 +165,19 @@ pub fn setup_world(
         &mut commands,
         &mut meshes,
         &mut materials,
+        &mut images,
         &session.0.params,
         &car_design.design,
     );
     camera::spawn_generally_camera(
         &mut commands,
+        &mut images,
         &session.0.car,
         &session.0.track,
         *preset,
         offscreen.map(|t| t.0.clone()),
     );
-    hud::spawn_hud(&mut commands);
+    hud::spawn_hud(&mut commands, &session.0.track, &mut images);
 }
 
 pub fn prepare_visual_sync_system(
@@ -202,6 +216,7 @@ pub fn sync_player_car_system(
         Query<(&mut Transform, &mut car_mesh::WheelSpin)>,
         Query<&mut PointLight, With<car_mesh::BrakeGlowLight>>,
         Query<&mut Transform, With<car_mesh::BrakeGlowDecal>>,
+        Query<&mut Transform, With<car_mesh::ExhaustFlame>>,
     )>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
@@ -214,6 +229,8 @@ pub fn sync_ghost_car_system(
     fixed_time: Res<Time<Fixed>>,
     session: Res<SimSessionResource>,
     visual: Res<VisualSyncState>,
+    mut pool: ResMut<skidmarks::EffectsPool>,
+    mut meshes: ResMut<Assets<Mesh>>,
     queries: ParamSet<(
         Query<(&mut Transform, &mut Visibility), With<car_mesh::GhostCarRoot>>,
         Query<&mut Transform, With<car_mesh::GhostCarTilt>>,
@@ -245,6 +262,25 @@ pub fn sync_ghost_car_system(
         (_, curr) => curr,
     };
     car_mesh::sync_ghost_car(pose, queries);
+    skidmarks::update_ghost_trail(pose, &mut pool, &mut meshes);
+}
+
+pub fn sync_wet_asphalt_system(
+    time: Res<Time>,
+    session: Res<SimSessionResource>,
+    visual: Res<VisualSyncState>,
+    handle: Option<Res<wet_asphalt::WetAsphaltMaterialHandle>>,
+    mut wet_materials: ResMut<Assets<wet_asphalt::WetAsphaltMaterial>>,
+) {
+    let Some(handle) = handle else {
+        return;
+    };
+    let Some(mut mat) = wet_materials.get_mut(&handle.0) else {
+        return;
+    };
+    let car = visual.display_car.as_ref().unwrap_or(&session.0.car);
+    mat.extension
+        .update(car, session.0.ghost_pose(), time.elapsed_secs());
 }
 
 pub fn sync_camera_system(
@@ -275,6 +311,17 @@ pub fn register_wall_impact(shake: &mut camera::ImpactShake, session: &GameSessi
     shake.register_impact(impact, wall_dir);
 }
 
+/// Queues barrier impact sparks for the latest simulation step when a collision occurs.
+pub fn register_wall_sparks(pool: &mut skidmarks::EffectsPool, session: &GameSession) {
+    let impact = session.car.wall_impact;
+    if impact <= camera::MIN_IMPACT_SPEED {
+        return;
+    }
+    let proj = session.track.project_point(session.car.pos);
+    let wall_dir = proj.normal * proj.lateral.signum();
+    pool.queue_impact_sparks(session.car.pos, session.car.vel, wall_dir, impact);
+}
+
 /// Advances camera shake / kick / flash and updates the red impact vignette.
 pub fn tick_impact_feedback_system(
     time: Res<Time>,
@@ -287,18 +334,26 @@ pub fn tick_impact_feedback_system(
     hud::update_impact_vignette(shake.flash, &mut vignette);
 }
 
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn sync_effects_system(
     time: Res<Time>,
     session: Res<SimSessionResource>,
     visual: Res<VisualSyncState>,
     mut pool: ResMut<skidmarks::EffectsPool>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut smoke_query: Query<(
-        &mut Transform,
-        &mut Visibility,
-        &mut skidmarks::SmokePuff,
-        &mut MeshMaterial3d<StandardMaterial>,
-    )>,
+    mut smoke_query: Query<
+        (
+            &mut Transform,
+            &mut Visibility,
+            &mut skidmarks::SmokePuff,
+            &mut MeshMaterial3d<StandardMaterial>,
+        ),
+        Without<skidmarks::ImpactSpark>,
+    >,
+    mut spark_query: Query<
+        (&mut Transform, &mut Visibility, &mut skidmarks::ImpactSpark),
+        Without<skidmarks::SmokePuff>,
+    >,
 ) {
     let car = visual.display_car.as_ref().unwrap_or(&session.0.car);
     skidmarks::update_effects(
@@ -309,14 +364,16 @@ pub fn sync_effects_system(
         &mut pool,
         &mut meshes,
         &mut smoke_query,
+        &mut spark_query,
     );
 }
 
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn sync_hud_system(
     session: Res<SimSessionResource>,
     preset: Res<camera::CameraPreset>,
     muted: Res<audio::AudioMuted>,
+    minimap_proj: Option<Res<hud::MinimapProjection>>,
     mut cache: Local<hud::HudCache>,
     texts: ParamSet<(
         Query<(&mut Text, &mut TextColor), With<hud::LapTimeText>>,
@@ -328,15 +385,28 @@ pub fn sync_hud_system(
         Query<&mut Text, With<hud::CameraPresetText>>,
         Query<&mut Text, With<hud::MuteHintText>>,
     )>,
-    bars: ParamSet<(
-        Query<(&mut Node, &mut BackgroundColor), With<hud::RpmBarFill>>,
+    leds_and_bars: ParamSet<(
+        Query<(&hud::RpmLedSegment, &mut BackgroundColor)>,
         Query<(&mut Node, &mut BackgroundColor), With<hud::SlipBarFill>>,
+        Query<&mut Node, With<hud::MinimapPlayerDot>>,
+        Query<(&mut Node, &mut Visibility), With<hud::MinimapGhostDot>>,
+        Query<&mut Node, With<hud::ThrottleBarFill>>,
+        Query<&mut Node, With<hud::BrakeBarFill>>,
     )>,
     visibilities: ParamSet<(
-        Query<&mut Visibility, With<hud::NewBestBanner>>,
-        Query<&mut Visibility, With<hud::StartPromptOverlay>>,
-        Query<&mut Visibility, With<hud::LapInvalidBanner>>,
+        Query<&mut Visibility, (With<hud::NewBestBanner>, Without<hud::MinimapGhostDot>)>,
+        Query<&mut Visibility, (With<hud::StartPromptOverlay>, Without<hud::MinimapGhostDot>)>,
+        Query<&mut Visibility, (With<hud::LapInvalidBanner>, Without<hud::MinimapGhostDot>)>,
     )>,
 ) {
-    hud::update_hud(&session.0, *preset, muted.0, &mut cache, texts, bars, visibilities);
+    hud::update_hud(
+        &session.0,
+        *preset,
+        muted.0,
+        minimap_proj.as_deref(),
+        &mut cache,
+        texts,
+        leds_and_bars,
+        visibilities,
+    );
 }

@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use game::{
     SimSessionResource, VisualSyncState, add_world_and_sync_systems, audio,
     camera::{CameraPreset, ImpactShake},
-    configure_scene_resources, persistence, register_wall_impact, skidmarks,
+    configure_scene_resources, persistence, register_wall_impact, register_wall_sparks, skidmarks,
 };
 use sim::{CarInput, GameSession, SessionEvent, Track};
 
@@ -81,14 +81,21 @@ fn handle_camera_toggle(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn handle_restart(
     keys: Res<ButtonInput<KeyCode>>,
     mut session: ResMut<SimSessionResource>,
     mut visual: ResMut<VisualSyncState>,
     mut pool: ResMut<skidmarks::EffectsPool>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut smoke_query: Query<(&mut Visibility, &mut skidmarks::SmokePuff)>,
+    mut smoke_query: Query<
+        (&mut Visibility, &mut skidmarks::SmokePuff),
+        Without<skidmarks::ImpactSpark>,
+    >,
+    mut spark_query: Query<
+        (&mut Visibility, &mut skidmarks::ImpactSpark),
+        Without<skidmarks::SmokePuff>,
+    >,
     audio_ctrl: Res<audio::AudioControl>,
     mut shake: ResMut<ImpactShake>,
 ) {
@@ -97,7 +104,7 @@ fn handle_restart(
         visual.prev_car = None;
         visual.prev_ghost = None;
         visual.display_car = None;
-        skidmarks::clear_skidmarks(&mut pool, &mut meshes, &mut smoke_query);
+        skidmarks::clear_skidmarks(&mut pool, &mut meshes, &mut smoke_query, &mut spark_query);
         audio_ctrl.trigger_reset();
         shake.reset();
     }
@@ -110,6 +117,7 @@ fn step_simulation(
     mut visual: ResMut<VisualSyncState>,
     audio_ctrl: Res<audio::AudioControl>,
     mut shake: ResMut<ImpactShake>,
+    mut pool: ResMut<skidmarks::EffectsPool>,
 ) {
     let input = read_car_input(&keys);
     let dt = time.delta_secs();
@@ -120,6 +128,7 @@ fn step_simulation(
         audio_ctrl.trigger_wall_impact(session.0.car.wall_impact);
     }
     register_wall_impact(&mut shake, &session.0);
+    register_wall_sparks(&mut pool, &session.0);
     match event {
         Some(SessionEvent::NewBestLap(_)) => {
             audio_ctrl.trigger_lap_complete(true);

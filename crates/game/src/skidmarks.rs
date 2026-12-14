@@ -9,7 +9,9 @@ use sim::{CarParams, CarState, SurfaceType, Track};
 
 const MAX_SKIDMARKS: usize = 360;
 const MAX_TERRAIN_TRACK_QUADS: usize = 8192;
-const MAX_SMOKE_PUFFS: usize = 32;
+const MAX_SMOKE_PUFFS: usize = 64;
+const MAX_IMPACT_SPARKS: usize = 36;
+const MAX_GHOST_TRAIL_QUADS: usize = 240;
 const SMOKE_OPACITY_LEVELS: usize = 8;
 
 const GRASS_TRACK_Y: f32 = -0.038;
@@ -19,12 +21,37 @@ const MAX_TRACK_SEGMENT_LEN: f32 = 4.0;
 const GRASS_TRACK_WIDTHS: (f32, f32) = (0.28, 0.32);
 const GRAVEL_TRACK_WIDTHS: (f32, f32) = (0.32, 0.36);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ParticleKind {
+    Smoke,
+    Spray,
+    Dirt,
+}
+
 #[derive(Component)]
 pub struct SmokePuff {
     pub age: f32,
     pub max_age: f32,
     pub velocity: Vec3,
+    pub start_scale: f32,
+    pub end_scale: f32,
     pub opacity_bucket: u8,
+    pub kind: ParticleKind,
+}
+
+#[derive(Component)]
+pub struct ImpactSpark {
+    pub age: f32,
+    pub max_age: f32,
+    pub velocity: Vec3,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct PendingSparkBurst {
+    pub origin: Vec2,
+    pub car_vel: Vec2,
+    pub wall_dir: Vec2,
+    pub speed_mps: f32,
 }
 
 #[derive(Clone)]
@@ -50,8 +77,54 @@ pub struct EffectsPool {
     wheel_anchors: [Option<WheelTrackAnchor>; 4],
     smoke_entities: Vec<Entity>,
     smoke_palette: Vec<Handle<StandardMaterial>>,
+    spray_palette: Vec<Handle<StandardMaterial>>,
+    dirt_palette: Vec<Handle<StandardMaterial>>,
     smoke_cursor: usize,
     smoke_cooldown: f32,
+    spray_cooldown: f32,
+    dirt_cooldown: f32,
+    spark_entities: Vec<Entity>,
+    spark_cursor: usize,
+    spark_seed: u32,
+    pending_sparks: Option<PendingSparkBurst>,
+    ghost_trail_mesh: Handle<Mesh>,
+    ghost_trail_cursor: usize,
+    ghost_last_pos: Option<Vec2>,
+    ghost_last_right: Option<Vec2>,
+}
+
+impl EffectsPool {
+    /// Queues a barrier impact spark burst to be spawned on the next visual frame.
+    pub fn queue_impact_sparks(
+        &mut self,
+        origin: Vec2,
+        car_vel: Vec2,
+        wall_dir: Vec2,
+        speed_mps: f32,
+    ) {
+        if speed_mps <= 1.0 {
+            return;
+        }
+        let replace = self
+            .pending_sparks
+            .is_none_or(|prev| speed_mps > prev.speed_mps);
+        if replace {
+            self.pending_sparks = Some(PendingSparkBurst {
+                origin,
+                car_vel,
+                wall_dir,
+                speed_mps,
+            });
+        }
+    }
+
+    fn palette_for(&self, kind: ParticleKind) -> &[Handle<StandardMaterial>] {
+        match kind {
+            ParticleKind::Smoke => &self.smoke_palette,
+            ParticleKind::Spray => &self.spray_palette,
+            ParticleKind::Dirt => &self.dirt_palette,
+        }
+    }
 }
 
 /// Builds a pre-allocated ring-buffer mesh of `max_quads` degenerate horizontal quads.
@@ -108,7 +181,9 @@ pub fn setup_effects_pool(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
 ) {
+    let puff_tex = images.add(crate::textures::generate_soft_puff_texture(64));
     let skid_mesh = meshes.add(build_quad_ring_mesh(MAX_SKIDMARKS));
     let skid_mat = materials.add(StandardMaterial {
         base_color: Color::srgba(0.04, 0.04, 0.05, 0.62),
@@ -145,10 +220,42 @@ pub fn setup_effects_pool(
 
     let smoke_palette: Vec<Handle<StandardMaterial>> = (0..SMOKE_OPACITY_LEVELS)
         .map(|b| {
-            let alpha = ((b as f32 + 1.0) / SMOKE_OPACITY_LEVELS as f32) * 0.42;
+            let alpha = ((b as f32 + 1.0) / SMOKE_OPACITY_LEVELS as f32) * 0.52;
             materials.add(StandardMaterial {
-                base_color: Color::srgba(0.86, 0.88, 0.91, alpha),
+                base_color: Color::srgba(0.86, 0.89, 0.94, alpha),
+                base_color_texture: Some(puff_tex.clone()),
                 alpha_mode: AlphaMode::Blend,
+                double_sided: true,
+                cull_mode: None,
+                perceptual_roughness: 1.0,
+                ..default()
+            })
+        })
+        .collect();
+    let spray_palette: Vec<Handle<StandardMaterial>> = (0..SMOKE_OPACITY_LEVELS)
+        .map(|b| {
+            let alpha = ((b as f32 + 1.0) / SMOKE_OPACITY_LEVELS as f32) * 0.24;
+            materials.add(StandardMaterial {
+                base_color: Color::srgba(0.76, 0.88, 1.0, alpha),
+                base_color_texture: Some(puff_tex.clone()),
+                emissive: LinearRgba::rgb(0.06, 0.11, 0.20),
+                alpha_mode: AlphaMode::Blend,
+                double_sided: true,
+                cull_mode: None,
+                unlit: true,
+                ..default()
+            })
+        })
+        .collect();
+    let dirt_palette: Vec<Handle<StandardMaterial>> = (0..SMOKE_OPACITY_LEVELS)
+        .map(|b| {
+            let alpha = ((b as f32 + 1.0) / SMOKE_OPACITY_LEVELS as f32) * 0.54;
+            materials.add(StandardMaterial {
+                base_color: Color::srgba(0.62, 0.50, 0.35, alpha),
+                base_color_texture: Some(puff_tex.clone()),
+                alpha_mode: AlphaMode::Blend,
+                double_sided: true,
+                cull_mode: None,
                 perceptual_roughness: 1.0,
                 ..default()
             })
@@ -156,10 +263,25 @@ pub fn setup_effects_pool(
         .collect();
 
     let smoke_mesh = meshes.add(
-        Sphere::new(0.45)
-            .mesh()
-            .ico(1)
-            .expect("ico(1) sphere mesh should succeed"),
+        Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::RENDER_WORLD,
+        )
+        .with_inserted_attribute(
+            Mesh::ATTRIBUTE_POSITION,
+            vec![
+                [-0.75, 0.0, -0.75],
+                [0.75, 0.0, -0.75],
+                [-0.75, 0.0, 0.75],
+                [0.75, 0.0, 0.75],
+            ],
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; 4])
+        .with_inserted_attribute(
+            Mesh::ATTRIBUTE_UV_0,
+            vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]],
+        )
+        .with_inserted_indices(Indices::U32(vec![0, 2, 1, 1, 2, 3])),
     );
     let default_smoke_mat = smoke_palette[SMOKE_OPACITY_LEVELS - 1].clone();
     let mut smoke_entities = Vec::with_capacity(MAX_SMOKE_PUFFS);
@@ -170,7 +292,10 @@ pub fn setup_effects_pool(
                     age: 1.0,
                     max_age: 0.65,
                     velocity: Vec3::ZERO,
+                    start_scale: 0.75,
+                    end_scale: 2.8,
                     opacity_bucket: (SMOKE_OPACITY_LEVELS - 1) as u8,
+                    kind: ParticleKind::Smoke,
                 },
                 Mesh3d(smoke_mesh.clone()),
                 MeshMaterial3d(default_smoke_mat.clone()),
@@ -183,6 +308,50 @@ pub fn setup_effects_pool(
         smoke_entities.push(e);
     }
 
+    let spark_mesh = meshes.add(Cuboid::new(0.62, 0.055, 0.055));
+    let spark_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(1.0, 0.90, 0.45),
+        emissive: LinearRgba::rgb(32.0, 14.5, 3.0),
+        ..default()
+    });
+    let mut spark_entities = Vec::with_capacity(MAX_IMPACT_SPARKS);
+    for _ in 0..MAX_IMPACT_SPARKS {
+        let e = commands
+            .spawn((
+                ImpactSpark {
+                    age: 1.0,
+                    max_age: 0.4,
+                    velocity: Vec3::ZERO,
+                },
+                Mesh3d(spark_mesh.clone()),
+                MeshMaterial3d(spark_mat.clone()),
+                Transform::default(),
+                Visibility::Hidden,
+                NotShadowCaster,
+                NotShadowReceiver,
+            ))
+            .id();
+        spark_entities.push(e);
+    }
+
+    let ghost_trail_mesh = meshes.add(build_quad_ring_mesh(MAX_GHOST_TRAIL_QUADS));
+    let ghost_trail_mat = materials.add(StandardMaterial {
+        base_color: Color::srgba(0.14, 0.90, 1.0, 0.30),
+        emissive: LinearRgba::rgb(0.45, 3.8, 5.5),
+        alpha_mode: AlphaMode::Blend,
+        unlit: true,
+        ..default()
+    });
+    commands.spawn((
+        Mesh3d(ghost_trail_mesh.clone()),
+        MeshMaterial3d(ghost_trail_mat),
+        Transform::default(),
+        Visibility::Inherited,
+        NotShadowCaster,
+        NotShadowReceiver,
+        NoFrustumCulling,
+    ));
+
     commands.insert_resource(EffectsPool {
         skid_mesh,
         skid_cursor: 0,
@@ -192,23 +361,49 @@ pub fn setup_effects_pool(
         wheel_anchors: [None; 4],
         smoke_entities,
         smoke_palette,
+        spray_palette,
+        dirt_palette,
         smoke_cursor: 0,
         smoke_cooldown: 0.0,
+        spray_cooldown: 0.0,
+        dirt_cooldown: 0.0,
+        spark_entities,
+        spark_cursor: 0,
+        spark_seed: 0x9E37_79B9,
+        pending_sparks: None,
+        ghost_trail_mesh,
+        ghost_trail_cursor: 0,
+        ghost_last_pos: None,
+        ghost_last_right: None,
     });
 }
 
 pub fn clear_skidmarks(
     pool: &mut EffectsPool,
     meshes: &mut Assets<Mesh>,
-    smoke_query: &mut Query<(&mut Visibility, &mut SmokePuff)>,
+    smoke_query: &mut Query<(&mut Visibility, &mut SmokePuff), Without<ImpactSpark>>,
+    spark_query: &mut Query<(&mut Visibility, &mut ImpactSpark), Without<SmokePuff>>,
 ) {
     pool.skid_cursor = 0;
     pool.skid_cooldown = 0.0;
     pool.wheel_anchors = [None; 4];
     pool.smoke_cursor = 0;
     pool.smoke_cooldown = 0.0;
+    pool.spray_cooldown = 0.0;
+    pool.dirt_cooldown = 0.0;
+    pool.spark_cursor = 0;
+    pool.pending_sparks = None;
+    pool.ghost_trail_cursor = 0;
+    pool.ghost_last_pos = None;
+    pool.ghost_last_right = None;
 
     if let Some(mut mesh) = meshes.get_mut(&pool.skid_mesh)
+        && let Some(VertexAttributeValues::Float32x3(positions)) =
+            mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)
+    {
+        positions.fill([0.0, -10.0, 0.0]);
+    }
+    if let Some(mut mesh) = meshes.get_mut(&pool.ghost_trail_mesh)
         && let Some(VertexAttributeValues::Float32x3(positions)) =
             mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)
     {
@@ -219,6 +414,12 @@ pub fn clear_skidmarks(
         if let Ok((mut v, mut p)) = smoke_query.get_mut(e) {
             *v = Visibility::Hidden;
             p.age = p.max_age;
+        }
+    }
+    for &e in &pool.spark_entities {
+        if let Ok((mut v, mut s)) = spark_query.get_mut(e) {
+            *v = Visibility::Hidden;
+            s.age = s.max_age;
         }
     }
 }
@@ -302,6 +503,114 @@ fn update_terrain_tracks(
     }
 }
 
+#[inline]
+fn next_rand_unit(seed: &mut u32) -> f32 {
+    *seed ^= *seed << 13;
+    *seed ^= *seed >> 17;
+    *seed ^= *seed << 5;
+    (*seed & 0x00FF_FFFF) as f32 / 16_777_215.0
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_particle(
+    pool: &mut EffectsPool,
+    smoke_query: &mut Query<
+        (
+            &mut Transform,
+            &mut Visibility,
+            &mut SmokePuff,
+            &mut MeshMaterial3d<StandardMaterial>,
+        ),
+        Without<ImpactSpark>,
+    >,
+    pos: Vec3,
+    yaw: f32,
+    velocity: Vec3,
+    max_age: f32,
+    start_scale: f32,
+    end_scale: f32,
+    kind: ParticleKind,
+) {
+    let e = pool.smoke_entities[pool.smoke_cursor];
+    pool.smoke_cursor = (pool.smoke_cursor + 1) % MAX_SMOKE_PUFFS;
+    let initial_bucket = (SMOKE_OPACITY_LEVELS - 1) as u8;
+    let initial_mat = pool.palette_for(kind)[initial_bucket as usize].clone();
+    if let Ok((mut tf, mut vis, mut puff, mut mat_handle)) = smoke_query.get_mut(e) {
+        tf.translation = pos;
+        tf.rotation = Quat::from_rotation_y(yaw);
+        tf.scale = match kind {
+            ParticleKind::Spray => Vec3::new(start_scale * 2.2, 1.0, start_scale * 0.72),
+            _ => Vec3::splat(start_scale),
+        };
+        puff.age = 0.0;
+        puff.max_age = max_age;
+        puff.velocity = velocity;
+        puff.start_scale = start_scale;
+        puff.end_scale = end_scale;
+        puff.opacity_bucket = initial_bucket;
+        puff.kind = kind;
+        mat_handle.0 = initial_mat;
+        *vis = Visibility::Inherited;
+    }
+}
+
+/// Updates the luminous cyan holographic ghost ribbon trail behind the ghost car.
+pub fn update_ghost_trail(
+    pose: Option<sim::GhostSample>,
+    pool: &mut EffectsPool,
+    meshes: &mut Assets<Mesh>,
+) {
+    let Some(sample) = pose else {
+        pool.ghost_last_pos = None;
+        pool.ghost_last_right = None;
+        return;
+    };
+
+    let (s, c) = sample.heading.sin_cos();
+    let fwd = Vec2::new(c, -s);
+    let right = Vec2::new(-fwd.y, fwd.x);
+    let tail_pos = Vec2::new(sample.x, sample.z) - fwd * 1.9;
+
+    match pool.ghost_last_pos {
+        Some(prev_pos) => {
+            let dist = (tail_pos - prev_pos).length();
+            if dist > 8.0 {
+                pool.ghost_last_pos = Some(tail_pos);
+                pool.ghost_last_right = Some(right);
+            } else if dist >= 0.55 {
+                let right0 = pool
+                    .ghost_last_right
+                    .filter(|r| r.dot(right) >= 0.3)
+                    .unwrap_or(right);
+                if let Some(mut mesh) = meshes.get_mut(&pool.ghost_trail_mesh)
+                    && let Some(VertexAttributeValues::Float32x3(positions)) =
+                        mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)
+                {
+                    for side_offset in [-0.66f32, 0.66f32] {
+                        let p0 = prev_pos + right0 * side_offset;
+                        let p1 = tail_pos + right * side_offset;
+                        let quad_idx = pool.ghost_trail_cursor;
+                        pool.ghost_trail_cursor =
+                            (pool.ghost_trail_cursor + 1) % MAX_GHOST_TRAIL_QUADS;
+                        let base = quad_idx * 4;
+                        if base + 3 < positions.len() {
+                            let corners = ribbon_quad_corners(p0, p1, right0, right, 0.085, 0.06);
+                            positions[base..base + 4].copy_from_slice(&corners);
+                        }
+                    }
+                }
+                pool.ghost_last_pos = Some(tail_pos);
+                pool.ghost_last_right = Some(right);
+            }
+        }
+        None => {
+            pool.ghost_last_pos = Some(tail_pos);
+            pool.ghost_last_right = Some(right);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn update_effects(
     dt: f32,
     car: &CarState,
@@ -309,14 +618,18 @@ pub fn update_effects(
     track: &Track,
     pool: &mut EffectsPool,
     meshes: &mut Assets<Mesh>,
-    smoke_query: &mut Query<(
-        &mut Transform,
-        &mut Visibility,
-        &mut SmokePuff,
-        &mut MeshMaterial3d<StandardMaterial>,
-    )>,
+    smoke_query: &mut Query<
+        (
+            &mut Transform,
+            &mut Visibility,
+            &mut SmokePuff,
+            &mut MeshMaterial3d<StandardMaterial>,
+        ),
+        Without<ImpactSpark>,
+    >,
+    spark_query: &mut Query<(&mut Transform, &mut Visibility, &mut ImpactSpark), Without<SmokePuff>>,
 ) {
-    // Animate active tire smoke puffs using the shared opacity palette.
+    // 1. Animate active tire smoke / wet spray / dirt puffs.
     for (mut tf, mut vis, mut puff, mut mat_handle) in smoke_query.iter_mut() {
         if puff.age < puff.max_age {
             puff.age += dt;
@@ -326,12 +639,87 @@ pub fn update_effects(
                 continue;
             }
             tf.translation += puff.velocity * dt;
-            tf.scale = Vec3::splat(0.75 + progress * 2.1);
+            let s = puff.start_scale + (puff.end_scale - puff.start_scale) * progress;
+            tf.scale = match puff.kind {
+                ParticleKind::Spray => Vec3::new(s * 2.4, 1.0, s * 0.72),
+                _ => {
+                    tf.rotate_y(dt * 0.85);
+                    Vec3::splat(s)
+                }
+            };
             let bucket = ((1.0 - progress) * (SMOKE_OPACITY_LEVELS as f32 - 0.001))
                 .clamp(0.0, (SMOKE_OPACITY_LEVELS - 1) as f32) as u8;
             if bucket != puff.opacity_bucket {
                 puff.opacity_bucket = bucket;
-                mat_handle.0 = pool.smoke_palette[bucket as usize].clone();
+                mat_handle.0 = pool.palette_for(puff.kind)[bucket as usize].clone();
+            }
+        }
+    }
+
+    // 2. Animate barrier impact sparks with gravity & ground bounce.
+    for (mut tf, mut vis, mut spark) in spark_query.iter_mut() {
+        if spark.age < spark.max_age {
+            spark.age += dt;
+            let progress = (spark.age / spark.max_age).clamp(0.0, 1.0);
+            if progress >= 1.0 {
+                *vis = Visibility::Hidden;
+                continue;
+            }
+            spark.velocity.y -= 18.0 * dt;
+            tf.translation += spark.velocity * dt;
+            if tf.translation.y < 0.03 {
+                tf.translation.y = 0.03;
+                spark.velocity.y = spark.velocity.y.abs() * 0.42;
+                spark.velocity.x *= 0.85;
+                spark.velocity.z *= 0.85;
+            }
+            let dir = spark.velocity.normalize_or_zero();
+            if dir.length_squared() > 1e-4 {
+                tf.rotation = Quat::from_rotation_arc(Vec3::X, dir);
+            }
+            let len_scale = (1.0 - progress * 0.65).max(0.2);
+            tf.scale = Vec3::new(len_scale, 1.0 - progress * 0.5, 1.0 - progress * 0.5);
+        }
+    }
+
+    // Spawn queued barrier impact sparks (or fallback if car.wall_impact > 1.0 directly).
+    if pool.pending_sparks.is_none() && car.wall_impact > 1.0 {
+        let proj = track.project_point(car.pos);
+        let wall_dir = proj.normal * proj.lateral.signum();
+        pool.queue_impact_sparks(car.pos, car.vel, wall_dir, car.wall_impact);
+    }
+    if let Some(burst) = pool.pending_sparks.take() {
+        let strength = ((burst.speed_mps - 1.0) / 14.0).clamp(0.15, 1.0);
+        let count = (8.0 + strength * 10.0).round() as usize;
+        let wall_n = burst.wall_dir.normalize_or_zero();
+        let tangent = Vec2::new(-wall_n.y, wall_n.x);
+        let tangent_dir = if burst.car_vel.dot(tangent) >= 0.0 {
+            tangent
+        } else {
+            -tangent
+        };
+        let contact = burst.origin + wall_n * 0.95;
+
+        for _ in 0..count {
+            let e = pool.spark_entities[pool.spark_cursor];
+            pool.spark_cursor = (pool.spark_cursor + 1) % MAX_IMPACT_SPARKS;
+            let r1 = next_rand_unit(&mut pool.spark_seed);
+            let r2 = next_rand_unit(&mut pool.spark_seed);
+            let r3 = next_rand_unit(&mut pool.spark_seed);
+            if let Ok((mut tf, mut vis, mut spark)) = spark_query.get_mut(e) {
+                let speed_fwd = burst.car_vel.length().max(6.0) * (0.35 + r1 * 0.55);
+                let bounce_in = -wall_n * (2.5 + r2 * 6.5);
+                let spray_xz = tangent_dir * speed_fwd + bounce_in;
+                spark.age = 0.0;
+                spark.max_age = 0.24 + r3 * 0.28;
+                spark.velocity = Vec3::new(spray_xz.x, 2.2 + r2 * 5.8, spray_xz.y);
+                tf.translation = Vec3::new(contact.x, 0.35 + r3 * 0.25, contact.y);
+                tf.scale = Vec3::ONE;
+                let dir = spark.velocity.normalize_or_zero();
+                if dir.length_squared() > 1e-4 {
+                    tf.rotation = Quat::from_rotation_arc(Vec3::X, dir);
+                }
+                *vis = Visibility::Inherited;
             }
         }
     }
@@ -346,8 +734,9 @@ pub fn update_effects(
     }
 
     let move_angle = (-car.vel.y).atan2(car.vel.x);
+    let car_fwd = car.forward();
 
-    // Stamp asphalt skidmarks into the single ring-buffer mesh under slipping legal-surface wheels.
+    // 3. Stamp asphalt skidmarks into the single ring-buffer mesh under slipping legal-surface wheels.
     pool.skid_cooldown -= dt;
     if pool.skid_cooldown <= 0.0 && (car.rear_slip > 0.55 || car.front_slip > 0.62) {
         pool.skid_cooldown = 0.025;
@@ -378,25 +767,70 @@ pub fn update_effects(
         }
     }
 
-    // Spawn tire smoke when rear tires break loose significantly.
+    // 4. Spawn tire drift smoke, off-track dirt/gravel kickup, or high-speed wet roostertail mist.
     pool.smoke_cooldown -= dt;
-    if pool.smoke_cooldown <= 0.0 && car.rear_slip > 0.95 {
-        pool.smoke_cooldown = 0.045;
-        let initial_bucket = (SMOKE_OPACITY_LEVELS - 1) as u8;
-        let initial_mat = pool.smoke_palette[initial_bucket as usize].clone();
+    pool.spray_cooldown -= dt;
+    pool.dirt_cooldown -= dt;
+
+    let any_rear_offtrack = !wheel_surfaces[2].is_legal_track() || !wheel_surfaces[3].is_legal_track();
+    if pool.dirt_cooldown <= 0.0 && any_rear_offtrack && speed > 5.0 {
+        pool.dirt_cooldown = 0.055;
         for wi in [2usize, 3] {
-            let e = pool.smoke_entities[pool.smoke_cursor];
-            pool.smoke_cursor = (pool.smoke_cursor + 1) % MAX_SMOKE_PUFFS;
-            if let Ok((mut tf, mut vis, mut puff, mut mat_handle)) = smoke_query.get_mut(e) {
+            if !wheel_surfaces[wi].is_legal_track() {
                 let wpos = wheels[wi];
-                tf.translation = Vec3::new(wpos.x, 0.25, wpos.y);
-                tf.scale = Vec3::splat(0.75);
-                puff.age = 0.0;
-                puff.max_age = 0.65;
-                puff.velocity = Vec3::new(0.0, 1.35, 0.0);
-                puff.opacity_bucket = initial_bucket;
-                mat_handle.0 = initial_mat.clone();
-                *vis = Visibility::Inherited;
+                let vel = Vec3::new(-car_fwd.x * 2.5, 1.4, -car_fwd.y * 2.5);
+                let yaw = next_rand_unit(&mut pool.spark_seed) * std::f32::consts::TAU;
+                emit_particle(
+                    pool,
+                    smoke_query,
+                    Vec3::new(wpos.x, 0.24, wpos.y),
+                    yaw,
+                    vel,
+                    0.55,
+                    0.72,
+                    2.2,
+                    ParticleKind::Dirt,
+                );
+            }
+        }
+    } else if pool.smoke_cooldown <= 0.0 && car.rear_slip > 0.95 {
+        pool.smoke_cooldown = 0.042;
+        for wi in [2usize, 3] {
+            if wheel_surfaces[wi].is_legal_track() {
+                let wpos = wheels[wi];
+                let yaw = next_rand_unit(&mut pool.spark_seed) * std::f32::consts::TAU;
+                emit_particle(
+                    pool,
+                    smoke_query,
+                    Vec3::new(wpos.x, 0.28, wpos.y),
+                    yaw,
+                    Vec3::new(0.0, 1.25, 0.0),
+                    0.68,
+                    0.85,
+                    2.95,
+                    ParticleKind::Smoke,
+                );
+            }
+        }
+    } else if pool.spray_cooldown <= 0.0 && car.speed_kmh > 92.0 {
+        pool.spray_cooldown = 0.024;
+        for wi in [2usize, 3] {
+            if wheel_surfaces[wi].is_legal_track() {
+                let wpos = wheels[wi] - car_fwd * 0.7;
+                let jitter_x = (next_rand_unit(&mut pool.spark_seed) - 0.5) * 1.1;
+                let jitter_z = (next_rand_unit(&mut pool.spark_seed) - 0.5) * 1.1;
+                let vel = Vec3::new(-car_fwd.x * 3.8 + jitter_x, 0.75, -car_fwd.y * 3.8 + jitter_z);
+                emit_particle(
+                    pool,
+                    smoke_query,
+                    Vec3::new(wpos.x, 0.24, wpos.y),
+                    car.heading,
+                    vel,
+                    0.38,
+                    0.82,
+                    2.1,
+                    ParticleKind::Spray,
+                );
             }
         }
     }
@@ -486,6 +920,7 @@ mod tests {
         let mut world = World::new();
         world.insert_resource(Assets::<Mesh>::default());
         world.insert_resource(Assets::<StandardMaterial>::default());
+        world.insert_resource(Assets::<Image>::default());
         world
             .run_system_once(setup_effects_pool)
             .expect("setup_effects_pool should run");
@@ -514,14 +949,18 @@ mod tests {
         let mut state = SystemState::<(
             ResMut<EffectsPool>,
             ResMut<Assets<Mesh>>,
-            Query<(
-                &mut Transform,
-                &mut Visibility,
-                &mut SmokePuff,
-                &mut MeshMaterial3d<StandardMaterial>,
-            )>,
+            Query<
+                (
+                    &mut Transform,
+                    &mut Visibility,
+                    &mut SmokePuff,
+                    &mut MeshMaterial3d<StandardMaterial>,
+                ),
+                Without<ImpactSpark>,
+            >,
+            Query<(&mut Transform, &mut Visibility, &mut ImpactSpark), Without<SmokePuff>>,
         )>::new(world);
-        let (mut pool, mut meshes, mut smoke_query) = state
+        let (mut pool, mut meshes, mut smoke_query, mut spark_query) = state
             .get_mut(world)
             .expect("SystemState::get_mut should succeed");
         update_effects(
@@ -532,6 +971,7 @@ mod tests {
             &mut pool,
             &mut meshes,
             &mut smoke_query,
+            &mut spark_query,
         );
     }
 
@@ -596,12 +1036,13 @@ mod tests {
             let mut state = SystemState::<(
                 ResMut<EffectsPool>,
                 ResMut<Assets<Mesh>>,
-                Query<(&mut Visibility, &mut SmokePuff)>,
+                Query<(&mut Visibility, &mut SmokePuff), Without<ImpactSpark>>,
+                Query<(&mut Visibility, &mut ImpactSpark), Without<SmokePuff>>,
             )>::new(&mut world);
-            let (mut pool, mut meshes, mut smoke_query) = state
+            let (mut pool, mut meshes, mut smoke_query, mut spark_query) = state
                 .get_mut(&mut world)
                 .expect("SystemState::get_mut should succeed");
-            clear_skidmarks(&mut pool, &mut meshes, &mut smoke_query);
+            clear_skidmarks(&mut pool, &mut meshes, &mut smoke_query, &mut spark_query);
         }
 
         assert_eq!(
@@ -656,5 +1097,42 @@ mod tests {
             0,
             "Asphalt skidmarks should not be stamped when all wheels are off-track"
         );
+    }
+
+    #[test]
+    fn wall_impact_spawns_visible_sparks_and_clear_hides_them() {
+        let (mut world, track) = setup_test_world();
+        let params = CarParams::default();
+        let mut car = CarState::at_start(&track);
+        car.vel = Vec2::new(22.0, 4.0);
+        car.wall_impact = 9.5;
+
+        run_effects_step(&mut world, &track, &car, &params);
+
+        let visible_sparks = world
+            .query::<(&Visibility, &ImpactSpark)>()
+            .iter(&world)
+            .filter(|(vis, _)| **vis != Visibility::Hidden)
+            .count();
+        assert!(
+            visible_sparks >= 8,
+            "Expected >=8 visible sparks after wall impact, got {visible_sparks}"
+        );
+
+        let mut state = SystemState::<(
+            ResMut<EffectsPool>,
+            ResMut<Assets<Mesh>>,
+            Query<(&mut Visibility, &mut SmokePuff), Without<ImpactSpark>>,
+            Query<(&mut Visibility, &mut ImpactSpark), Without<SmokePuff>>,
+        )>::new(&mut world);
+        let (mut pool, mut meshes, mut smoke_query, mut spark_query) = state.get_mut(&mut world).unwrap();
+        clear_skidmarks(&mut pool, &mut meshes, &mut smoke_query, &mut spark_query);
+
+        let visible_after_clear = world
+            .query::<(&Visibility, &ImpactSpark)>()
+            .iter(&world)
+            .filter(|(vis, _)| **vis != Visibility::Hidden)
+            .count();
+        assert_eq!(visible_after_clear, 0);
     }
 }
