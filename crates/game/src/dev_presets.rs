@@ -67,7 +67,7 @@ impl DevHandlingPresets {
         session.params = self.active().params.clone();
         if !HandlingPresetCollection::is_stock_id(&self.active().id) {
             self.lap_used_non_stock = true;
-        } else if session.run_state == RunState::Ready {
+        } else if session.run_state != RunState::Racing {
             self.lap_used_non_stock = false;
         }
     }

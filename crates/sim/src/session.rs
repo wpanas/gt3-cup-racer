@@ -2,10 +2,17 @@ use crate::car::{CarInput, CarParams, CarState, step_car};
 use crate::ghost::{GHOST_SAMPLE_INTERVAL, GhostRecording, GhostSample};
 use crate::track::Track;
 
+/// Distance (meters) before Start/Finish where a flying-start run-up begins.
+pub const FLYING_START_BACKOFF_M: f32 = 90.0;
+/// Initial rolling speed (m/s, ~155 km/h) at the start of the flying run-up.
+pub const FLYING_START_SPEED_MPS: f32 = 43.0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunState {
-    /// Car sits cleanly on the grid waiting for the player to press accelerate.
+    /// Car sits at the run-up position waiting for the player to press accelerate on initial launch.
     Ready,
+    /// Rolling approach to Start/Finish before the timed lap begins.
+    RunUp,
     /// Active timed lap(s).
     Racing,
 }
@@ -64,10 +71,16 @@ pub struct GameSession {
 }
 
 impl GameSession {
+    /// Arc-length `s` along `track` where the flying-start run-up begins.
+    pub fn flying_start_s(track: &Track) -> f32 {
+        (track.total_length - FLYING_START_BACKOFF_M).rem_euclid(track.total_length)
+    }
+
     pub fn new(track: Track, best_ghost: Option<GhostRecording>) -> Self {
         let best_ghost = best_ghost
             .filter(|g| g.is_current_rules() && g.track_id == track.id && !g.samples.is_empty());
-        let car = CarState::at_start(&track);
+        let start_s = Self::flying_start_s(&track);
+        let car = CarState::at_track_s(&track, start_s, 0.0);
         let current_recording = GhostRecording::new(track.id.clone());
         Self {
             track,
@@ -77,7 +90,7 @@ impl GameSession {
             lap_time: 0.0,
             lap_number: 1,
             next_checkpoint: 0,
-            last_s: 0.0,
+            last_s: start_s,
             last_lap_time: None,
             lap_invalidated: false,
             last_lap_invalidated: false,
@@ -99,14 +112,15 @@ impl GameSession {
         }
     }
 
-    /// Resets the car to the start grid and preserves the best ghost.
+    /// Resets the car to the flying-start run-up position waiting for throttle, preserving the best ghost.
     pub fn restart(&mut self) {
-        self.car = CarState::at_start(&self.track);
+        let start_s = Self::flying_start_s(&self.track);
+        self.car = CarState::at_track_s(&self.track, start_s, 0.0);
         self.run_state = RunState::Ready;
         self.lap_time = 0.0;
         self.lap_number = 1;
         self.next_checkpoint = 0;
-        self.last_s = 0.0;
+        self.last_s = start_s;
         self.lap_invalidated = false;
         self.lap_invalid_flash_timer = 0.0;
         self.ghost_delta = None;
@@ -135,14 +149,13 @@ impl GameSession {
         self.best_ghost.as_ref().map(|g| g.lap_time)
     }
 
-    /// Ghost pose at the current lap time, if a best ghost exists.
+    /// Ghost pose at the current lap time, if a best ghost exists and the lap is actively racing.
     pub fn ghost_pose(&self) -> Option<GhostSample> {
         let ghost = self.best_ghost.as_ref()?;
-        let t = match self.run_state {
-            RunState::Ready => 0.0,
-            RunState::Racing => self.lap_time,
-        };
-        ghost.sample_at_time(t)
+        match self.run_state {
+            RunState::Ready | RunState::RunUp => None,
+            RunState::Racing => ghost.sample_at_time(self.lap_time),
+        }
     }
 
     /// Advances the session by `dt` seconds and returns any notable lap/start event.
@@ -159,13 +172,10 @@ impl GameSession {
 
         if self.run_state == RunState::Ready {
             if input.throttle > 0.05 {
-                self.run_state = RunState::Racing;
-                self.current_recording = GhostRecording::new(self.track.id.clone());
-                self.current_recording
-                    .samples
-                    .push(GhostSample::from_car(0.0, 0.0, &self.car));
-                self.next_sample_t = GHOST_SAMPLE_INTERVAL;
-                event = Some(SessionEvent::Started);
+                let start_s = Self::flying_start_s(&self.track);
+                self.car = CarState::at_track_s(&self.track, start_s, FLYING_START_SPEED_MPS);
+                self.run_state = RunState::RunUp;
+                self.last_s = start_s;
             } else {
                 return None;
             }
@@ -176,11 +186,48 @@ impl GameSession {
         let prev_pos = self.car.pos;
 
         step_car(&mut self.car, input, &self.track, &self.params, dt);
-        self.lap_time += dt;
 
         let proj = self.track.project_point(self.car.pos);
         let curr_s = proj.s;
         let len = self.track.total_length;
+
+        if self.run_state == RunState::RunUp {
+            let crossed_start = prev_s > len * 0.80 && curr_s < len * 0.20;
+            if crossed_start {
+                let d_before = (len - prev_s).max(0.0);
+                let d_after = curr_s.max(0.0);
+                let frac = if (d_before + d_after) > 1e-4 {
+                    (d_before / (d_before + d_after)).clamp(0.0, 1.0)
+                } else {
+                    0.5
+                };
+                let remainder_t = (1.0 - frac) * dt;
+
+                self.run_state = RunState::Racing;
+                self.lap_time = remainder_t;
+                self.next_checkpoint = 0;
+                self.lap_invalidated = false;
+                self.reset_excursion_state(true);
+                self.current_recording = GhostRecording::new(self.track.id.clone());
+                self.current_recording
+                    .samples
+                    .push(GhostSample::from_car(0.0, 0.0, &self.car));
+                self.next_sample_t = GHOST_SAMPLE_INTERVAL;
+                event = Some(SessionEvent::Started);
+                self.ghost_delta = self
+                    .best_ghost
+                    .as_ref()
+                    .and_then(|g| g.time_at_progress(curr_s))
+                    .map(|ghost_t| self.lap_time - ghost_t);
+            } else {
+                self.lap_time = 0.0;
+                self.ghost_delta = None;
+            }
+            self.last_s = curr_s;
+            return event;
+        }
+
+        self.lap_time += dt;
 
         // Track-limit / corner-cutting detection: asphalt and curbs are legal track.
         // Straddling a curb (<=2 wheels off) is legal; 3+ wheels off on the inside of
@@ -343,12 +390,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn session_waits_for_throttle_and_restart_preserves_best() {
+    fn session_waits_for_throttle_launches_run_up_and_restart_preserves_best() {
         let track = Track::stuttgart_cup_ring();
         let mut session = GameSession::new(track.clone(), None);
         let dt = 1.0 / 120.0;
 
-        // Steering or braking while Ready does not start the timer.
+        // Inject a best ghost to verify it stays hidden during Ready and RunUp.
+        let mut pb = GhostRecording::new(track.id);
+        pb.lap_time = 31.5;
+        pb.samples.push(GhostSample::from_car(0.0, 0.0, &session.car));
+        session.best_ghost = Some(pb);
+
+        // Steering or braking while Ready does not start the run-up.
         assert_eq!(
             session.step(
                 CarInput {
@@ -362,8 +415,9 @@ mod tests {
         );
         assert_eq!(session.run_state, RunState::Ready);
         assert_eq!(session.lap_time, 0.0);
+        assert!(session.ghost_pose().is_none());
 
-        // Pressing throttle starts immediately.
+        // Pressing throttle launches into rolling RunUp (untimed, ghost still hidden).
         let ev = session.step(
             CarInput {
                 throttle: 1.0,
@@ -372,18 +426,85 @@ mod tests {
             },
             dt,
         );
-        assert_eq!(ev, Some(SessionEvent::Started));
-        assert_eq!(session.run_state, RunState::Racing);
+        assert_eq!(ev, None);
+        assert_eq!(session.run_state, RunState::RunUp);
+        assert_eq!(session.lap_time, 0.0);
+        assert!(session.car.vel.length() > FLYING_START_SPEED_MPS * 0.9);
+        assert!(session.ghost_pose().is_none());
 
-        // Inject a best ghost, then restart and verify it is preserved.
-        let mut pb = GhostRecording::new(track.id);
-        pb.lap_time = 31.5;
-        pb.samples.push(GhostSample::from_car(0.0, 0.0, &session.car));
-        session.best_ghost = Some(pb);
+        // Drive across Start/Finish to trigger Racing and Started event.
+        let mut started = false;
+        for _ in 0..400 {
+            if session.step(
+                CarInput {
+                    throttle: 1.0,
+                    brake: 0.0,
+                    steer: 0.0,
+                },
+                dt,
+            ) == Some(SessionEvent::Started)
+            {
+                started = true;
+                break;
+            }
+        }
+        assert!(started, "Crossing Start/Finish from RunUp should emit Started");
+        assert_eq!(session.run_state, RunState::Racing);
+        assert!(session.lap_time > 0.0 && session.lap_time <= dt);
+        assert!(session.ghost_pose().is_some());
+
+        // Restarting waits in Ready at the run-up position and preserves best_ghost.
         session.restart();
         assert_eq!(session.run_state, RunState::Ready);
         assert_eq!(session.lap_time, 0.0);
+        assert_eq!(session.car.vel.length(), 0.0);
         assert_eq!(session.best_lap_time(), Some(31.5));
+        assert!(session.ghost_pose().is_none());
+        assert!(!session.lap_invalidated);
+
+        // Pressing throttle after restart launches back into rolling RunUp.
+        let ev = session.step(
+            CarInput {
+                throttle: 1.0,
+                brake: 0.0,
+                steer: 0.0,
+            },
+            dt,
+        );
+        assert_eq!(ev, None);
+        assert_eq!(session.run_state, RunState::RunUp);
+        assert!(session.car.vel.length() > FLYING_START_SPEED_MPS * 0.9);
+    }
+
+    #[test]
+    fn run_up_does_not_invalidate_lap_before_start_line() {
+        let track = Track::stuttgart_cup_ring();
+        let mut session = GameSession::new(track.clone(), None);
+        session.restart();
+        assert_eq!(session.run_state, RunState::Ready);
+        let dt = 1.0 / 120.0;
+        session.step(
+            CarInput {
+                throttle: 1.0,
+                brake: 0.0,
+                steer: 0.0,
+            },
+            dt,
+        );
+        assert_eq!(session.run_state, RunState::RunUp);
+
+        // Drive off-track during RunUp; corner-cut detection should stay inactive until Racing.
+        for _ in 0..60 {
+            let ev = session.step(
+                CarInput {
+                    throttle: 1.0,
+                    brake: 0.0,
+                    steer: 0.6,
+                },
+                dt,
+            );
+            assert_ne!(ev, Some(SessionEvent::CornerCut));
+        }
         assert!(!session.lap_invalidated);
     }
 

@@ -213,20 +213,27 @@ pub struct CarState {
 
 impl CarState {
     pub fn at_start(track: &Track) -> Self {
-        let start = &track.samples[0];
-        let proj = track.project_point(start.pos);
-        let fwd = Vec2::new(track.start_heading().cos(), -track.start_heading().sin());
-        let left = Vec2::new(-track.start_heading().sin(), -track.start_heading().cos());
+        Self::at_track_s(track, 0.0, 0.0)
+    }
+
+    /// Spawns the car on the track centerline at arc-length `s` with forward rolling `speed_mps`.
+    pub fn at_track_s(track: &Track, s: f32, speed_mps: f32) -> Self {
+        let sample = track.sample_at_s(s);
+        let proj = track.project_point(sample.pos);
+        let heading = (-sample.tangent.y).atan2(sample.tangent.x);
+        let fwd = Vec2::new(heading.cos(), -heading.sin());
+        let left = Vec2::new(-heading.sin(), -heading.cos());
         let dh_n = if proj.lateral.abs() <= proj.half_width + track.curb_width {
             -proj.bank.tan()
         } else {
             0.0
         };
         let grad_h = proj.tangent * proj.grade + proj.normal * dh_n;
-        Self {
-            pos: start.pos,
-            vel: Vec2::ZERO,
-            heading: track.start_heading(),
+        let speed = speed_mps.max(0.0);
+        let mut state = Self {
+            pos: sample.pos,
+            vel: sample.tangent * speed,
+            heading,
             angular_vel: 0.0,
             steer_angle: 0.0,
             long_accel: 0.0,
@@ -235,20 +242,24 @@ impl CarState {
             roll: 0.0,
             gear: 1,
             rpm: 2100.0,
-            speed_kmh: 0.0,
+            speed_kmh: speed * 3.6,
             front_slip: 0.0,
             rear_slip: 0.0,
             rear_slip_angle: 0.0,
             is_braking: false,
             throttle: 0.0,
             wall_impact: 0.0,
-            wheel_surfaces: [SurfaceType::Asphalt; 4],
+            wheel_surfaces: [proj.surface; 4],
             surface: proj.surface,
             elevation: proj.elevation,
             road_pitch: grad_h.dot(fwd).atan(),
             road_roll: grad_h.dot(left).atan(),
             vertical_load_factor: 1.0,
+        };
+        if speed > 0.0 {
+            update_gearbox(&mut state, speed);
         }
+        state
     }
 
     /// Forward unit vector in `(x, z)` matching `Quat::from_rotation_y(heading) * Vec3::X`.

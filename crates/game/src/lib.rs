@@ -469,6 +469,7 @@ pub fn sync_hud_system(
         Query<&mut Visibility, (With<hud::NewBestBanner>, Without<hud::MinimapGhostDot>)>,
         Query<&mut Visibility, (With<hud::StartPromptOverlay>, Without<hud::MinimapGhostDot>)>,
         Query<&mut Visibility, (With<hud::LapInvalidBanner>, Without<hud::MinimapGhostDot>)>,
+        Query<&mut Visibility, (With<hud::FlyingStartBanner>, Without<hud::MinimapGhostDot>)>,
     )>,
 ) {
     hud::update_hud(

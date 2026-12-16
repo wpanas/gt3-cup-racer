@@ -108,7 +108,7 @@ impl AudioTelemetry {
             gravel_ratio: gravel,
             crowd_proximity: crate::grandstands::crowd_proximity_at(&session.track, session.car.pos),
             finish_hype: crate::grandstands::finish_approach_hype(session),
-            is_racing: session.run_state == RunState::Racing,
+            is_racing: session.run_state != RunState::Ready,
             muted,
         }
     }

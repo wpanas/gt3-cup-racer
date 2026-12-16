@@ -105,6 +105,9 @@ impl MinimapProjection {
 pub struct StartPromptOverlay;
 
 #[derive(Component)]
+pub struct FlyingStartBanner;
+
+#[derive(Component)]
 pub struct CameraPresetText;
 
 #[derive(Component)]
@@ -130,6 +133,8 @@ pub struct HudCache {
     lap_invalidated: Option<bool>,
     last_lap_invalidated: Option<bool>,
     start_prompt_visible: Option<bool>,
+    flying_start_visible: Option<bool>,
+    run_state: Option<RunState>,
     player_dot_half_px: Option<(i16, i16)>,
     ghost_dot_half_px: Option<Option<(i16, i16)>>,
 }
@@ -397,6 +402,16 @@ pub fn spawn_hud(commands: &mut Commands, track: &Track, images: &mut Assets<Ima
                     ..default()
                 },
                 TextColor(Color::srgb(0.98, 0.28, 0.24)),
+                Visibility::Hidden,
+            ));
+            banners.spawn((
+                FlyingStartBanner,
+                Text::new("FLYING START"),
+                TextFont {
+                    font_size: FontSize::Px(14.0),
+                    ..default()
+                },
+                TextColor(Color::srgb(0.32, 0.86, 0.98)),
                 Visibility::Hidden,
             ));
         });
@@ -765,6 +780,7 @@ pub fn update_hud(
         Query<&mut Visibility, (With<NewBestBanner>, Without<MinimapGhostDot>)>,
         Query<&mut Visibility, (With<StartPromptOverlay>, Without<MinimapGhostDot>)>,
         Query<&mut Visibility, (With<LapInvalidBanner>, Without<MinimapGhostDot>)>,
+        Query<&mut Visibility, (With<FlyingStartBanner>, Without<MinimapGhostDot>)>,
     )>,
 ) {
     let lap_ms = to_ms(session.lap_time);
@@ -775,14 +791,21 @@ pub fn update_hud(
     };
     if cache.lap_time_bucket != Some(lap_bucket)
         || cache.lap_invalidated != Some(session.lap_invalidated)
+        || cache.run_state != Some(session.run_state)
     {
         let prev_invalid = cache.lap_invalidated;
+        let prev_run_state = cache.run_state;
         cache.lap_time_bucket = Some(lap_bucket);
+        cache.run_state = Some(session.run_state);
         if let Ok((mut txt, mut color)) = texts.p0().single_mut() {
             txt.0 = format_ms(lap_ms);
-            if prev_invalid != Some(session.lap_invalidated) {
+            if prev_invalid != Some(session.lap_invalidated)
+                || prev_run_state != Some(session.run_state)
+            {
                 color.0 = if session.lap_invalidated {
                     Color::srgb(0.98, 0.28, 0.24)
+                } else if session.run_state != RunState::Racing {
+                    Color::srgb(0.62, 0.68, 0.76)
                 } else {
                     Color::WHITE
                 };
@@ -1005,6 +1028,18 @@ pub fn update_hud(
             };
         }
     }
+
+    let flying_start_vis = session.run_state == RunState::RunUp;
+    if cache.flying_start_visible != Some(flying_start_vis) {
+        cache.flying_start_visible = Some(flying_start_vis);
+        if let Ok(mut vis) = visibilities.p3().single_mut() {
+            *vis = if flying_start_vis {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            };
+        }
+    }
 }
 
 fn to_ms(seconds: f32) -> u64 {
@@ -1107,6 +1142,7 @@ mod tests {
                 Query<&mut Visibility, (With<NewBestBanner>, Without<MinimapGhostDot>)>,
                 Query<&mut Visibility, (With<StartPromptOverlay>, Without<MinimapGhostDot>)>,
                 Query<&mut Visibility, (With<LapInvalidBanner>, Without<MinimapGhostDot>)>,
+                Query<&mut Visibility, (With<FlyingStartBanner>, Without<MinimapGhostDot>)>,
             )>,
         ) {
             update_hud(
