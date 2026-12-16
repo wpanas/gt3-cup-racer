@@ -2,6 +2,7 @@ pub mod audio;
 pub mod camera;
 pub mod car_mesh;
 pub mod hud;
+pub mod loading;
 pub mod persistence;
 pub mod png;
 pub mod skidmarks;
@@ -67,22 +68,36 @@ pub fn configure_scene_resources(app: &mut App, session: GameSession) {
 /// Registers world spawning and visual/HUD synchronization systems.
 pub fn add_world_and_sync_systems(app: &mut App) {
     app.add_plugins(wet_asphalt::WetAsphaltPlugin)
-        .add_systems(Startup, (setup_world, skidmarks::setup_effects_pool))
-        .add_systems(
-            Update,
-            (
-                prepare_visual_sync_system,
-                car_mesh::poll_car_design_hot_reload_system,
-                sync_player_car_system,
-                sync_ghost_car_system,
-                sync_wet_asphalt_system,
-                tick_impact_feedback_system,
-                sync_camera_system,
-                sync_effects_system,
-                sync_hud_system,
-            )
-                .chain(),
-        );
+        .add_systems(Startup, (setup_world, skidmarks::setup_effects_pool));
+    add_sync_systems(app, false);
+}
+
+/// Registers staged world loading and gameplay-gated visual/HUD synchronization systems.
+pub fn add_staged_world_and_sync_systems(app: &mut App) {
+    app.add_plugins(wet_asphalt::WetAsphaltPlugin)
+        .init_state::<loading::AppState>()
+        .add_plugins(loading::LoadingPlugin);
+    add_sync_systems(app, true);
+}
+
+fn add_sync_systems(app: &mut App, gate_on_playing: bool) {
+    let systems = (
+        prepare_visual_sync_system,
+        car_mesh::poll_car_design_hot_reload_system,
+        sync_player_car_system,
+        sync_ghost_car_system,
+        sync_wet_asphalt_system,
+        tick_impact_feedback_system,
+        sync_camera_system,
+        sync_effects_system,
+        sync_hud_system,
+    )
+        .chain();
+    if gate_on_playing {
+        app.add_systems(Update, systems.run_if(in_state(loading::AppState::Playing)));
+    } else {
+        app.add_systems(Update, systems);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -96,6 +111,48 @@ pub fn setup_world(
     preset: Res<camera::CameraPreset>,
     offscreen: Option<Res<OffscreenRenderTarget>>,
     car_design: Res<car_mesh::CarDesignHotReload>,
+) {
+    spawn_lighting_and_camera(
+        &mut commands,
+        &mut images,
+        &session.0,
+        *preset,
+        offscreen.map(|t| t.0.clone()),
+    );
+    track_mesh::spawn_track_scene(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        &mut wet_materials,
+        &mut images,
+        &session.0.track,
+    );
+    car_mesh::spawn_player_car_with_design(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        &mut images,
+        &session.0.params,
+        &car_design.design,
+    );
+    car_mesh::spawn_ghost_car_with_design(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        &mut images,
+        &session.0.params,
+        &car_design.design,
+    );
+    hud::spawn_hud(&mut commands, &session.0.track, &mut images);
+}
+
+/// Spawns the primary and fill directional lights plus the main 3D camera.
+pub fn spawn_lighting_and_camera(
+    commands: &mut Commands,
+    images: &mut Assets<Image>,
+    session: &GameSession,
+    preset: camera::CameraPreset,
+    offscreen: Option<Handle<Image>>,
 ) {
     #[cfg(target_arch = "wasm32")]
     let cascade_config = CascadeShadowConfigBuilder {
@@ -145,39 +202,14 @@ pub fn setup_world(
         Transform::from_xyz(-120.0, 65.0, -135.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 
-    track_mesh::spawn_track_scene(
-        &mut commands,
-        &mut meshes,
-        &mut materials,
-        &mut wet_materials,
-        &mut images,
-        &session.0.track,
-    );
-    car_mesh::spawn_player_car_with_design(
-        &mut commands,
-        &mut meshes,
-        &mut materials,
-        &mut images,
-        &session.0.params,
-        &car_design.design,
-    );
-    car_mesh::spawn_ghost_car_with_design(
-        &mut commands,
-        &mut meshes,
-        &mut materials,
-        &mut images,
-        &session.0.params,
-        &car_design.design,
-    );
     camera::spawn_generally_camera(
-        &mut commands,
-        &mut images,
-        &session.0.car,
-        &session.0.track,
-        *preset,
-        offscreen.map(|t| t.0.clone()),
+        commands,
+        images,
+        &session.car,
+        &session.track,
+        preset,
+        offscreen,
     );
-    hud::spawn_hud(&mut commands, &session.0.track, &mut images);
 }
 
 pub fn prepare_visual_sync_system(

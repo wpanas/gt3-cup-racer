@@ -1,8 +1,9 @@
 use bevy::prelude::*;
 use game::{
-    SimSessionResource, VisualSyncState, add_world_and_sync_systems, audio,
+    SimSessionResource, VisualSyncState, add_staged_world_and_sync_systems, audio,
     camera::{CameraPreset, ImpactShake},
-    configure_scene_resources, persistence, register_wall_impact, register_wall_sparks, skidmarks,
+    configure_scene_resources, loading::AppState, persistence, register_wall_impact,
+    register_wall_sparks, skidmarks,
 };
 use sim::{CarInput, GameSession, SessionEvent, Track};
 
@@ -33,10 +34,16 @@ fn main() {
     });
     app.add_plugins(plugins);
     audio::add_audio_systems(&mut app);
-    add_world_and_sync_systems(&mut app);
+    add_staged_world_and_sync_systems(&mut app);
     app.add_systems(Startup, configure_virtual_time_clamp)
-        .add_systems(FixedUpdate, step_simulation)
-        .add_systems(Update, (handle_restart, handle_camera_toggle))
+        .add_systems(
+            FixedUpdate,
+            step_simulation.run_if(in_state(AppState::Playing)),
+        )
+        .add_systems(
+            Update,
+            (handle_restart, handle_camera_toggle).run_if(in_state(AppState::Playing)),
+        )
         .run();
 }
 
