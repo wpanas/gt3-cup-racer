@@ -35,6 +35,8 @@ pub struct AudioTelemetry {
     pub curb_right_ratio: f32,
     pub grass_ratio: f32,
     pub gravel_ratio: f32,
+    pub crowd_proximity: f32,
+    pub finish_hype: f32,
     pub is_racing: bool,
     pub muted: bool,
 }
@@ -56,6 +58,8 @@ impl Default for AudioTelemetry {
             curb_right_ratio: 0.0,
             grass_ratio: 0.0,
             gravel_ratio: 0.0,
+            crowd_proximity: 0.0,
+            finish_hype: 0.0,
             is_racing: false,
             muted: false,
         }
@@ -102,6 +106,8 @@ impl AudioTelemetry {
             curb_right_ratio: curb_right,
             grass_ratio: grass,
             gravel_ratio: gravel,
+            crowd_proximity: crate::grandstands::crowd_proximity_at(&session.track, session.car.pos),
+            finish_hype: crate::grandstands::finish_approach_hype(session),
             is_racing: session.run_state == RunState::Racing,
             muted,
         }
@@ -124,6 +130,8 @@ pub struct SharedAudioState {
     curb_right_ratio: AtomicU32,
     grass_ratio: AtomicU32,
     gravel_ratio: AtomicU32,
+    crowd_proximity: AtomicU32,
+    finish_hype: AtomicU32,
     is_racing: AtomicBool,
     muted: AtomicBool,
     wall_impact_seq: AtomicU32,
@@ -151,6 +159,8 @@ impl Default for SharedAudioState {
             curb_right_ratio: AtomicU32::new(def.curb_right_ratio.to_bits()),
             grass_ratio: AtomicU32::new(def.grass_ratio.to_bits()),
             gravel_ratio: AtomicU32::new(def.gravel_ratio.to_bits()),
+            crowd_proximity: AtomicU32::new(def.crowd_proximity.to_bits()),
+            finish_hype: AtomicU32::new(def.finish_hype.to_bits()),
             is_racing: AtomicBool::new(def.is_racing),
             muted: AtomicBool::new(def.muted),
             wall_impact_seq: AtomicU32::new(0),
@@ -187,6 +197,10 @@ impl SharedAudioState {
             .store(t.grass_ratio.to_bits(), Ordering::Relaxed);
         self.gravel_ratio
             .store(t.gravel_ratio.to_bits(), Ordering::Relaxed);
+        self.crowd_proximity
+            .store(t.crowd_proximity.to_bits(), Ordering::Relaxed);
+        self.finish_hype
+            .store(t.finish_hype.to_bits(), Ordering::Relaxed);
         self.is_racing.store(t.is_racing, Ordering::Relaxed);
         self.muted.store(t.muted, Ordering::Relaxed);
     }
@@ -207,6 +221,8 @@ impl SharedAudioState {
             curb_right_ratio: f32::from_bits(self.curb_right_ratio.load(Ordering::Relaxed)),
             grass_ratio: f32::from_bits(self.grass_ratio.load(Ordering::Relaxed)),
             gravel_ratio: f32::from_bits(self.gravel_ratio.load(Ordering::Relaxed)),
+            crowd_proximity: f32::from_bits(self.crowd_proximity.load(Ordering::Relaxed)),
+            finish_hype: f32::from_bits(self.finish_hype.load(Ordering::Relaxed)),
             is_racing: self.is_racing.load(Ordering::Relaxed),
             muted: self.muted.load(Ordering::Relaxed),
         }
@@ -427,6 +443,22 @@ pub struct RaceAudioSynth {
     chime_is_new_best: bool,
     chime_phase: f32,
 
+    // Grandstand crowd ambience, vocal cheers & applause
+    crowd_prox_smooth: f32,
+    finish_hype_smooth: f32,
+    crowd_cheer_env: f32,
+    crowd_cheer_timer: f32,
+    crowd_cheer_is_best: bool,
+    crowd_lfo_phase: f32,
+    crowd_clap_env: f32,
+    crowd_clap_cooldown: f32,
+    crowd_f1_bp: Biquad,
+    crowd_f2_bp: Biquad,
+    crowd_f3_bp: Biquad,
+    crowd_clap_bp: Biquad,
+    crowd_lp_l: Biquad,
+    crowd_lp_r: Biquad,
+
     // Control block counter & master DC blocker
     control_counter: usize,
     dc_prev_in: [f32; 2],
@@ -502,6 +534,20 @@ impl RaceAudioSynth {
             chime_duration: 0.0,
             chime_is_new_best: false,
             chime_phase: 0.0,
+            crowd_prox_smooth: 0.0,
+            finish_hype_smooth: 0.0,
+            crowd_cheer_env: 0.0,
+            crowd_cheer_timer: 0.0,
+            crowd_cheer_is_best: false,
+            crowd_lfo_phase: 0.0,
+            crowd_clap_env: 0.0,
+            crowd_clap_cooldown: 0.0,
+            crowd_f1_bp: Biquad::default(),
+            crowd_f2_bp: Biquad::default(),
+            crowd_f3_bp: Biquad::default(),
+            crowd_clap_bp: Biquad::default(),
+            crowd_lp_l: Biquad::default(),
+            crowd_lp_r: Biquad::default(),
             control_counter: 0,
             dc_prev_in: [0.0; 2],
             dc_prev_out: [0.0; 2],
@@ -522,6 +568,12 @@ impl RaceAudioSynth {
         self.wind_lp.set_lowpass(self.sample_rate, 260.0, 0.7);
         self.wind_bp.set_bandpass(self.sample_rate, 580.0, 0.9);
         self.impact_lp.set_lowpass(self.sample_rate, 340.0, 0.8);
+        self.crowd_f1_bp.set_bandpass(self.sample_rate, 720.0, 2.2);
+        self.crowd_f2_bp.set_bandpass(self.sample_rate, 1480.0, 2.6);
+        self.crowd_f3_bp.set_bandpass(self.sample_rate, 2650.0, 2.4);
+        self.crowd_clap_bp.set_bandpass(self.sample_rate, 2750.0, 1.4);
+        self.crowd_lp_l.set_lowpass(self.sample_rate, 4200.0, 0.7);
+        self.crowd_lp_r.set_lowpass(self.sample_rate, 4200.0, 0.7);
     }
 
     /// Updates target telemetry and detects sequential gearbox shift events.
@@ -557,6 +609,9 @@ impl RaceAudioSynth {
         self.chime_duration = if is_new_best { 0.30 } else { 0.14 };
         self.chime_timer = self.chime_duration;
         self.chime_phase = 0.0;
+        self.crowd_cheer_is_best = is_new_best;
+        self.crowd_cheer_timer = if is_new_best { 2.4 } else { 1.4 };
+        self.crowd_cheer_env = 0.0;
     }
 
     /// Clears transient states and snaps smoothing back to grid idle on race restart.
@@ -592,6 +647,14 @@ impl RaceAudioSynth {
         self.impact_env = 0.0;
         self.impact_cooldown = 0.0;
         self.chime_timer = 0.0;
+        self.crowd_prox_smooth = 0.0;
+        self.finish_hype_smooth = 0.0;
+        self.crowd_cheer_env = 0.0;
+        self.crowd_cheer_timer = 0.0;
+        self.crowd_cheer_is_best = false;
+        self.crowd_lfo_phase = 0.0;
+        self.crowd_clap_env = 0.0;
+        self.crowd_clap_cooldown = 0.0;
 
         self.engine_body_lp.reset();
         self.engine_intake_bp.reset();
@@ -614,6 +677,12 @@ impl RaceAudioSynth {
         self.wind_lp.reset();
         self.wind_bp.reset();
         self.impact_lp.reset();
+        self.crowd_f1_bp.reset();
+        self.crowd_f2_bp.reset();
+        self.crowd_f3_bp.reset();
+        self.crowd_clap_bp.reset();
+        self.crowd_lp_l.reset();
+        self.crowd_lp_r.reset();
         self.dc_prev_in = [0.0; 2];
         self.dc_prev_out = [0.0; 2];
 
@@ -654,6 +723,13 @@ impl RaceAudioSynth {
         let curb_speed_norm = (self.speed_smooth / 160.0).clamp(0.0, 1.0);
         self.curb_body_bp
             .set_bandpass(self.sample_rate, 380.0 + 260.0 * curb_speed_norm, 3.2);
+
+        let cheer_intensity = self.crowd_cheer_env.max(self.finish_hype_smooth * 0.85);
+        self.crowd_f2_bp.set_bandpass(
+            self.sample_rate,
+            1480.0 + 340.0 * cheer_intensity,
+            2.6,
+        );
     }
 
     /// Synthesizes one stereo `[left, right]` frame at `sample_rate`.
@@ -686,6 +762,28 @@ impl RaceAudioSynth {
             (self.telemetry.curb_right_ratio - self.curb_right_smooth) * fast_alpha;
         self.grass_smooth += (self.telemetry.grass_ratio - self.grass_smooth) * med_alpha;
         self.gravel_smooth += (self.telemetry.gravel_ratio - self.gravel_smooth) * med_alpha;
+        let crowd_alpha = 1.0 - (-dt * 3.0).exp();
+        self.crowd_prox_smooth += (self.telemetry.crowd_proximity - self.crowd_prox_smooth) * crowd_alpha;
+        let hype_alpha = 1.0 - (-dt * 5.5).exp();
+        self.finish_hype_smooth += (self.telemetry.finish_hype - self.finish_hype_smooth) * hype_alpha;
+        if self.crowd_cheer_timer > 0.0 {
+            let dur = if self.crowd_cheer_is_best { 2.4 } else { 1.4 };
+            let hold = if self.crowd_cheer_is_best { 0.85 } else { 0.45 };
+            let elapsed = dur - self.crowd_cheer_timer;
+            let attack = (elapsed / 0.06).clamp(0.0, 1.0);
+            let decay = if elapsed <= hold {
+                1.0
+            } else {
+                let rem = ((dur - elapsed) / (dur - hold)).clamp(0.0, 1.0);
+                rem * rem
+            };
+            self.crowd_cheer_env = attack * decay;
+            self.crowd_cheer_timer = (self.crowd_cheer_timer - dt).max(0.0);
+        } else {
+            self.crowd_cheer_env = 0.0;
+        }
+        self.crowd_clap_env *= (-dt / 0.012).exp();
+        self.crowd_clap_cooldown = (self.crowd_clap_cooldown - dt).max(0.0);
 
         let target_mute = if self.telemetry.muted { 0.0 } else { 1.0 };
         self.mute_gain += (target_mute - self.mute_gain) * mute_alpha;
@@ -958,14 +1056,48 @@ impl RaceAudioSynth {
         };
 
         // ---------------------------------------------------------------------
-        // 5. Stereo Mix, DC Blocker & Soft Limiter
+        // 5. Grandstand Crowd Ambience, Vocal Cheer & Applause
+        // ---------------------------------------------------------------------
+        self.crowd_lfo_phase = (self.crowd_lfo_phase + 0.65 * dt).fract();
+        let crowd_mod = 0.85 + 0.15 * (TAU * self.crowd_lfo_phase).sin();
+        let pass_level = self.crowd_prox_smooth * (0.28 + 0.72 * (self.speed_smooth / 150.0).clamp(0.0, 1.0));
+        let cheer_gain = if self.crowd_cheer_is_best { 0.54 } else { 0.34 };
+        let cheer_intensity = self.crowd_cheer_env.max(self.finish_hype_smooth * 0.85);
+        let crowd_gain = (pass_level * 0.26 + self.finish_hype_smooth * 0.56 + self.crowd_cheer_env * cheer_gain).clamp(0.0, 0.66);
+        let crowd_level = (pass_level * 0.5 + cheer_intensity).clamp(0.0, 1.0);
+
+        if crowd_level > 0.25
+            && self.crowd_clap_cooldown <= 0.0
+            && self.rng.next_unit() < (0.008 + 0.024 * cheer_intensity)
+        {
+            self.crowd_clap_env = 0.6 + 0.4 * self.rng.next_unit();
+            self.crowd_clap_cooldown = 0.008 + 0.017 * self.rng.next_unit();
+        }
+
+        let f1 = self.crowd_f1_bp.process(noise_a * 0.7 + noise_b * 0.3);
+        let f2 = self.crowd_f2_bp.process(noise_b * 0.7 + noise_a * 0.3);
+        let f3 = self.crowd_f3_bp.process(noise_a * 0.5 - noise_b * 0.5);
+        let claps = self.crowd_clap_bp.process(noise_b)
+            * self.crowd_clap_env
+            * (0.45 + 0.95 * cheer_intensity);
+        let crowd_raw_l = (f1 * 1.15 + f2 * 1.35 + f3 * 0.95 + claps * 0.85) * crowd_mod;
+        let crowd_raw_r = (f1 * 1.15 + f2 * 1.15 - f3 * 0.95 + claps * 0.70) * crowd_mod;
+        let crowd_left = self.crowd_lp_l.process((crowd_raw_l * 2.6).tanh()) * crowd_gain;
+        let crowd_right = self.crowd_lp_r.process((crowd_raw_r * 2.6).tanh()) * crowd_gain;
+
+        // ---------------------------------------------------------------------
+        // 6. Stereo Mix, DC Blocker & Soft Limiter
         // ---------------------------------------------------------------------
         let engine_curb_duck = 1.0 - 0.22 * curb_presence * curb_speed_gate;
-        let mono_center =
-            engine_total * engine_curb_duck + grass_out + gravel_out + impact_out + chime_out;
+        let engine_cheer_duck = 1.0 - 0.18 * cheer_intensity;
+        let mono_center = engine_total * engine_curb_duck * engine_cheer_duck
+            + grass_out
+            + gravel_out
+            + impact_out
+            + chime_out;
         let raw_pair = [
-            mono_center + tire_left + curb_left + wind_left,
-            mono_center + tire_right + curb_right + wind_right,
+            mono_center + tire_left + curb_left + wind_left + crowd_left,
+            mono_center + tire_right + curb_right + wind_right + crowd_right,
         ];
 
         let mut out = [0.0f32; 2];
@@ -1456,7 +1588,7 @@ mod tests {
             chime_rms > base_rms * 1.1 && chime_hf > base_hf * 1.5,
             "New best lap chime should produce clear tone (rms {chime_rms} vs {base_rms}, hf {chime_hf} vs {base_hf})"
         );
-        let _ = render_mono(&mut synth, 22050);
+        let _ = render_mono(&mut synth, 120_000);
         let settled_rms = rms(&render_mono(&mut synth, 4410));
         assert!(
             (settled_rms - base_rms).abs() < base_rms * 0.35,
@@ -1695,6 +1827,71 @@ mod tests {
         assert!(
             curb_spread > asphalt_spread * 2.0,
             "Curb should create strong rhythmic modulation over full-throttle engine ({curb_spread} vs {asphalt_spread})"
+        );
+    }
+
+    #[test]
+    fn crowd_ambience_and_lap_cheer_increase_energy() {
+        let mut synth = RaceAudioSynth::new(SAMPLE_RATE);
+        let full_throttle = AudioTelemetry {
+            rpm: 7500.0,
+            throttle: 1.0,
+            speed_kmh: 190.0,
+            gear: 5,
+            is_racing: true,
+            crowd_proximity: 0.0,
+            ..AudioTelemetry::default()
+        };
+        synth.update_telemetry(full_throttle);
+        let _ = render_mono(&mut synth, 22050);
+        let base_buf = render_mono(&mut synth, 8820);
+        let base_hf = high_freq_diff_rms(&base_buf);
+
+        synth.update_telemetry(AudioTelemetry {
+            crowd_proximity: 1.0,
+            ..full_throttle
+        });
+        synth.trigger_lap_complete(true);
+        let _ = render_mono(&mut synth, 4410);
+        let cheer_buf = render_mono(&mut synth, 8820);
+        let cheer_hf = high_freq_diff_rms(&cheer_buf);
+
+        assert!(
+            cheer_buf.iter().all(|x| x.is_finite()),
+            "crowd audio output must stay finite"
+        );
+        assert!(
+            cheer_hf > base_hf * 1.15,
+            "crowd cheer + applause should cut through full-throttle engine ({cheer_hf} vs {base_hf})"
+        );
+    }
+
+    #[test]
+    fn finish_hype_builds_crowd_roar_before_crossing_line() {
+        let mut synth = RaceAudioSynth::new(SAMPLE_RATE);
+        let full_throttle = AudioTelemetry {
+            rpm: 7500.0,
+            throttle: 1.0,
+            speed_kmh: 190.0,
+            gear: 5,
+            is_racing: true,
+            crowd_proximity: 0.2,
+            finish_hype: 0.0,
+            ..AudioTelemetry::default()
+        };
+        synth.update_telemetry(full_throttle);
+        let _ = render_mono(&mut synth, 22050);
+        let base_hf = high_freq_diff_rms(&render_mono(&mut synth, 8820));
+
+        synth.update_telemetry(AudioTelemetry {
+            finish_hype: 0.9,
+            ..full_throttle
+        });
+        let _ = render_mono(&mut synth, 13230);
+        let hype_hf = high_freq_diff_rms(&render_mono(&mut synth, 8820));
+        assert!(
+            hype_hf > base_hf * 1.10,
+            "finish_hype should build crowd roar before crossing S/F ({hype_hf} vs {base_hf})"
         );
     }
 }

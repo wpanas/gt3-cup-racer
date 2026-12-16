@@ -1,6 +1,7 @@
 pub mod audio;
 pub mod camera;
 pub mod car_mesh;
+pub mod grandstands;
 pub mod hud;
 pub mod loading;
 pub mod persistence;
@@ -83,6 +84,7 @@ pub fn add_staged_world_and_sync_systems(app: &mut App) {
 fn add_sync_systems(app: &mut App, gate_on_playing: bool) {
     let systems = (
         prepare_visual_sync_system,
+        grandstands::sync_grandstands_system,
         car_mesh::poll_car_design_hot_reload_system,
         sync_player_car_system,
         sync_ghost_car_system,
