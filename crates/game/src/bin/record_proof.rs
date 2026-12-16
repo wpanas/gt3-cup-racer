@@ -34,11 +34,11 @@ mod native {
     };
     use game::{
         AutoChaseCamera, OffscreenRenderTarget, SimSessionResource, VisualSyncState,
-        add_world_and_sync_systems,
+        add_staged_world_and_sync_systems, add_world_and_sync_systems,
         audio::{AudioTelemetry, RaceAudioSynth, SAMPLE_RATE},
         camera::{CameraPreset, ChaseCamera, ImpactShake},
-        configure_scene_resources, hud::StartPromptOverlay, register_wall_impact,
-        register_wall_sparks, skidmarks::EffectsPool, sync_hud_system,
+        configure_scene_resources, hud::StartPromptOverlay, loading::AppState,
+        register_wall_impact, register_wall_sparks, skidmarks::EffectsPool, sync_hud_system,
     };
     use sim::{BotDriver, CarInput, GameSession, GhostRecording, SessionEvent, Track};
 
@@ -53,6 +53,7 @@ mod native {
         Showcase,
         WallImpact,
         OffTrack,
+        Loading,
     }
 
     impl Scenario {
@@ -64,8 +65,9 @@ mod native {
                 "showcase" => Ok(Self::Showcase),
                 "wall-impact" => Ok(Self::WallImpact),
                 "off-track" => Ok(Self::OffTrack),
+                "loading" => Ok(Self::Loading),
                 other => Err(format!(
-                    "Unknown scenario '{other}'. Expected one of: race, oversteer, ghost-finish, showcase, wall-impact, off-track"
+                    "Unknown scenario '{other}'. Expected one of: race, oversteer, ghost-finish, showcase, wall-impact, off-track, loading"
                 )),
             }
         }
@@ -78,6 +80,7 @@ mod native {
                 Self::Showcase => "showcase",
                 Self::WallImpact => "wall-impact",
                 Self::OffTrack => "off-track",
+                Self::Loading => "loading",
             }
         }
     }
@@ -294,6 +297,7 @@ Options:
                 Scenario::Race | Scenario::GhostFinish | Scenario::Showcase => {
                     self.bot.compute_input(session)
                 }
+                Scenario::Loading => CarInput::default(),
                 Scenario::Oversteer => {
                     if self.sim_time < 2.4 {
                         CarInput {
@@ -391,8 +395,8 @@ Options:
     fn build_initial_session_and_driver(cfg: &CliConfig) -> (GameSession, ProofDriver) {
         let track = Track::stuttgart_cup_ring();
         match cfg.scenario {
-            Scenario::Race => {
-                let best_ghost = if cfg.no_ghost {
+            Scenario::Race | Scenario::Loading => {
+                let best_ghost = if cfg.no_ghost || cfg.scenario == Scenario::Loading {
                     None
                 } else {
                     record_bot_ghost(&track, 0.99)
@@ -628,11 +632,20 @@ Options:
                 .resource_mut::<Assets<Image>>()
                 .add(target_image);
 
+            let is_loading = driver.scenario == Scenario::Loading;
             app.insert_resource(OffscreenRenderTarget(target_handle.clone()));
             app.insert_resource(driver);
 
-            add_world_and_sync_systems(&mut app);
-            app.add_systems(FixedUpdate, step_proof_simulation);
+            if is_loading {
+                add_staged_world_and_sync_systems(&mut app);
+                app.add_systems(
+                    FixedUpdate,
+                    step_proof_simulation.run_if(in_state(AppState::Playing)),
+                );
+            } else {
+                add_world_and_sync_systems(&mut app);
+                app.add_systems(FixedUpdate, step_proof_simulation);
+            }
             app.add_systems(
                 Update,
                 update_showcase_sequence.after(sync_hud_system),

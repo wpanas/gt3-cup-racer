@@ -183,6 +183,15 @@ pub fn setup_effects_pool(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
 ) {
+    spawn_effects_pool(&mut commands, &mut meshes, &mut materials, &mut images);
+}
+
+pub fn spawn_effects_pool(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
+) {
     let puff_tex = images.add(crate::textures::generate_soft_puff_texture(64));
     let skid_mesh = meshes.add(build_quad_ring_mesh(MAX_SKIDMARKS));
     let skid_mat = materials.add(StandardMaterial {
@@ -202,17 +211,17 @@ pub fn setup_effects_pool(
     ));
 
     let grass_tracks = spawn_terrain_track_layer(
-        &mut commands,
-        &mut meshes,
-        &mut materials,
+        commands,
+        meshes,
+        materials,
         Color::srgba(0.20, 0.17, 0.09, 0.72),
         0.98,
         0.04,
     );
     let gravel_tracks = spawn_terrain_track_layer(
-        &mut commands,
-        &mut meshes,
-        &mut materials,
+        commands,
+        meshes,
+        materials,
         Color::srgba(0.36, 0.30, 0.20, 0.72),
         0.99,
         0.03,
