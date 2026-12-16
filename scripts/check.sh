@@ -28,11 +28,20 @@ run_native() {
     cargo test --workspace ${feature_args[@]+"${feature_args[@]}"}
     echo "==> [workspace] native${feature_args:+ dev-fast} clippy"
     cargo clippy --workspace ${feature_args[@]+"${feature_args[@]}"} --all-targets -- -D warnings
+
+    local dev_tools_features="game/dev-tools"
+    if [[ -z "${CI:-}" ]]; then
+        dev_tools_features="game/dev-fast,game/dev-tools"
+    fi
+    echo "==> [game] native dev-tools clippy"
+    cargo clippy -p game --features "$dev_tools_features" --all-targets -- -D warnings
 }
 
 run_wasm() {
     echo "==> [game] wasm32 check"
     cargo check -p game --target wasm32-unknown-unknown
+    echo "==> [game] wasm32 dev-tools check"
+    cargo check -p game --features dev-tools --target wasm32-unknown-unknown
 }
 
 run_full() {

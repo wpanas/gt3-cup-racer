@@ -40,7 +40,10 @@ mod native {
         configure_scene_resources, hud::StartPromptOverlay, loading::AppState,
         register_wall_impact, register_wall_sparks, skidmarks::EffectsPool, sync_hud_system,
     };
-    use sim::{BotDriver, CarInput, GameSession, GhostRecording, SessionEvent, Track};
+    use sim::{
+        BotDriver, CarInput, CarParams, GameSession, GhostRecording, HandlingPresetCollection,
+        SessionEvent, Track,
+    };
 
     const SIM_DT: f32 = 1.0 / 120.0;
     const SHOWCASE_ORBIT_SECS: f32 = 4.0;
@@ -98,6 +101,9 @@ mod native {
         no_ghost: bool,
         audio: bool,
         camera_preset: CameraPreset,
+        #[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]
+        preset_id: String,
+        preset_params: CarParams,
     }
 
     fn print_help() {
@@ -116,6 +122,7 @@ Options:
   --out <path>        Output MP4 path (default: proofs/proof_<scenario>.mp4)
   --poster <path>     Optional PNG path to save midpoint frame
   --camera <preset>   wide | overview | close (default: wide)
+  --preset <id|name>  Handling preset id or name (default: stock)
   --no-ghost          Disable pre-seeded ghost car in 'race' scenario
   --no-audio          Disable offline procedural audio track in MP4
   -h, --help          Show this help message"
@@ -134,6 +141,7 @@ Options:
         let mut no_ghost = false;
         let mut audio = true;
         let mut camera_preset = CameraPreset::Wide;
+        let mut preset_query = "stock".to_string();
 
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
@@ -195,6 +203,9 @@ Options:
                     let val = args.next().ok_or("Missing value for --camera")?;
                     camera_preset = CameraPreset::parse(&val)?;
                 }
+                "--preset" => {
+                    preset_query = args.next().ok_or("Missing value for --preset")?;
+                }
                 "--no-ghost" => {
                     no_ghost = true;
                 }
@@ -206,6 +217,15 @@ Options:
                 }
             }
         }
+
+        let collection = HandlingPresetCollection::load_default_or_disk();
+        let (_, preset) = collection.find(&preset_query).ok_or_else(|| {
+            let available: Vec<&str> = collection.presets.iter().map(|p| p.id.as_str()).collect();
+            format!(
+                "Unknown --preset '{preset_query}'. Available: {}",
+                available.join(", ")
+            )
+        })?;
 
         let out = out.unwrap_or_else(|| {
             PathBuf::from(format!("proofs/proof_{}.mp4", scenario.as_str()))
@@ -223,6 +243,8 @@ Options:
             no_ghost,
             audio,
             camera_preset,
+            preset_id: preset.id.clone(),
+            preset_params: preset.params.clone(),
         }))
     }
 
@@ -402,6 +424,7 @@ Options:
                     record_bot_ghost(&track, 0.99)
                 };
                 let mut session = GameSession::new(track, best_ghost);
+                session.params = cfg.preset_params.clone();
                 let mut driver = ProofDriver {
                     scenario: cfg.scenario,
                     sim_active: false,
@@ -417,6 +440,7 @@ Options:
             }
             Scenario::Oversteer | Scenario::WallImpact | Scenario::OffTrack => {
                 let mut session = GameSession::new(track, None);
+                session.params = cfg.preset_params.clone();
                 let mut driver = ProofDriver {
                     scenario: cfg.scenario,
                     sim_active: false,
@@ -437,6 +461,7 @@ Options:
                     measure_bot_lap_time(&track, baseline_ghost.clone(), faster_grip);
                 let pre_roll = (lap_time - 4.0).max(0.0) + cfg.skip;
                 let mut session = GameSession::new(track, baseline_ghost);
+                session.params = cfg.preset_params.clone();
                 let mut driver = ProofDriver {
                     scenario: cfg.scenario,
                     sim_active: false,
@@ -454,10 +479,10 @@ Options:
                 (session, driver)
             }
             Scenario::Showcase => {
-                let session = GameSession::new(track, None);
+                let mut session = GameSession::new(track, None);
+                session.params = cfg.preset_params.clone();
                 let showcase_time = cfg.skip.min(SHOWCASE_ORBIT_SECS);
                 let released = showcase_time >= SHOWCASE_ORBIT_SECS;
-                let mut session = session;
                 let mut driver = ProofDriver {
                     scenario: cfg.scenario,
                     sim_active: false,
@@ -616,6 +641,15 @@ Options:
 
             let audio_rec = ProofAudioRecorder::new(cfg.audio, &session);
             configure_scene_resources(&mut app, session);
+            #[cfg(feature = "dev-tools")]
+            {
+                let mut presets = game::dev_presets::DevHandlingPresets::load_default();
+                if let Some((idx, _)) = presets.collection.find(&cfg.preset_id) {
+                    presets.active_index = idx;
+                    presets.on_lap_reset();
+                }
+                app.insert_resource(presets);
+            }
             app.insert_resource(cfg.camera_preset);
             app.insert_resource(audio_rec);
 

@@ -1,4 +1,6 @@
 use bevy::prelude::*;
+#[cfg(feature = "dev-tools")]
+use game::dev_presets;
 use game::{
     SimSessionResource, VisualSyncState, add_staged_world_and_sync_systems, audio,
     camera::{CameraPreset, ImpactShake},
@@ -43,8 +45,13 @@ fn main() {
         .add_systems(
             Update,
             (handle_restart, handle_camera_toggle).run_if(in_state(AppState::Playing)),
-        )
-        .run();
+        );
+    #[cfg(feature = "dev-tools")]
+    app.add_systems(
+        Update,
+        dev_presets::handle_dev_preset_input_system.run_if(in_state(AppState::Playing)),
+    );
+    app.run();
 }
 
 fn configure_virtual_time_clamp(mut time: ResMut<Time<Virtual>>) {
@@ -105,9 +112,12 @@ fn handle_restart(
     >,
     audio_ctrl: Res<audio::AudioControl>,
     mut shake: ResMut<ImpactShake>,
+    #[cfg(feature = "dev-tools")] mut dev_presets: ResMut<dev_presets::DevHandlingPresets>,
 ) {
     if keys.just_pressed(KeyCode::KeyR) {
         session.0.restart();
+        #[cfg(feature = "dev-tools")]
+        dev_presets.on_lap_reset();
         visual.prev_car = None;
         visual.prev_ghost = None;
         visual.display_car = None;
@@ -117,6 +127,7 @@ fn handle_restart(
     }
 }
 
+#[cfg_attr(feature = "dev-tools", allow(clippy::too_many_arguments))]
 fn step_simulation(
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time<Fixed>>,
@@ -125,6 +136,7 @@ fn step_simulation(
     audio_ctrl: Res<audio::AudioControl>,
     mut shake: ResMut<ImpactShake>,
     mut pool: ResMut<skidmarks::EffectsPool>,
+    #[cfg(feature = "dev-tools")] mut dev_presets: ResMut<dev_presets::DevHandlingPresets>,
 ) {
     let input = read_car_input(&keys);
     let dt = time.delta_secs();
@@ -136,17 +148,34 @@ fn step_simulation(
     }
     register_wall_impact(&mut shake, &session.0);
     register_wall_sparks(&mut pool, &session.0);
+    #[cfg(feature = "dev-tools")]
+    let pb_save_allowed = dev_presets.is_pb_save_allowed();
+    #[cfg(not(feature = "dev-tools"))]
+    let pb_save_allowed = true;
+
     match event {
         Some(SessionEvent::NewBestLap(_)) => {
             audio_ctrl.trigger_lap_complete(true);
-            if let Some(ref ghost) = session.0.best_ghost {
-                persistence::save_best_ghost(ghost);
+            if pb_save_allowed {
+                if let Some(ref ghost) = session.0.best_ghost {
+                    persistence::save_best_ghost(ghost);
+                }
+            } else {
+                // Non-stock dev preset laps must not overwrite the player's real PB ghost.
+                session.0.best_ghost = persistence::load_best_ghost();
             }
+            #[cfg(feature = "dev-tools")]
+            dev_presets.on_lap_reset();
         }
         Some(SessionEvent::CompletedLap(_)) => {
             audio_ctrl.trigger_lap_complete(false);
+            #[cfg(feature = "dev-tools")]
+            dev_presets.on_lap_reset();
         }
-        Some(SessionEvent::Started | SessionEvent::CornerCut | SessionEvent::InvalidatedLap(_))
-        | None => {}
+        Some(SessionEvent::InvalidatedLap(_)) => {
+            #[cfg(feature = "dev-tools")]
+            dev_presets.on_lap_reset();
+        }
+        Some(SessionEvent::Started | SessionEvent::CornerCut) | None => {}
     }
 }

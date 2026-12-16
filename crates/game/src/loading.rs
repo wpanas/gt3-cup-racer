@@ -1,5 +1,7 @@
 use bevy::prelude::*;
 
+#[cfg(feature = "dev-tools")]
+use crate::dev_presets;
 use crate::{
     OffscreenRenderTarget, SimSessionResource, camera, car_mesh, hud, skidmarks,
     spawn_lighting_and_camera, track_mesh, wet_asphalt,
@@ -253,6 +255,7 @@ fn advance_loading_system(
     preset: Res<camera::CameraPreset>,
     offscreen: Option<Res<OffscreenRenderTarget>>,
     car_design: Res<car_mesh::CarDesignHotReload>,
+    #[cfg(feature = "dev-tools")] dev_presets: Res<dev_presets::DevHandlingPresets>,
 ) {
     progress.elapsed_secs += time.delta_secs();
 
@@ -305,6 +308,8 @@ fn advance_loading_system(
         LoadingStage::EffectsAndHud => {
             skidmarks::spawn_effects_pool(&mut commands, &mut meshes, &mut materials, &mut images);
             hud::spawn_hud(&mut commands, &session.0.track, &mut images);
+            #[cfg(feature = "dev-tools")]
+            dev_presets::spawn_dev_preset_hud(&mut commands, &dev_presets);
             progress.stage = LoadingStage::Warmup;
             progress.warmup_frames = 0;
         }

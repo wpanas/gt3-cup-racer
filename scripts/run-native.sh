@@ -6,4 +6,4 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 source "$SCRIPT_DIR/env.sh"
 
 cd "$REPO_ROOT"
-exec cargo run --profile dev-play -p game --features dev-fast "$@"
+exec cargo run --profile dev-play -p game --features dev-fast,dev-tools "$@"
