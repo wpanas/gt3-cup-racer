@@ -3,7 +3,7 @@ use bevy::prelude::*;
 use game::dev_presets;
 use game::{
     SimSessionResource, VisualSyncState, add_staged_world_and_sync_systems, audio,
-    camera::{CameraPreset, ImpactShake},
+    camera::{self, CameraPreset, ChaseCamera, ImpactShake},
     configure_scene_resources, loading::AppState, persistence, register_wall_impact,
     register_wall_sparks, skidmarks,
 };
@@ -100,6 +100,8 @@ fn handle_restart(
     keys: Res<ButtonInput<KeyCode>>,
     mut session: ResMut<SimSessionResource>,
     mut visual: ResMut<VisualSyncState>,
+    preset: Res<CameraPreset>,
+    cam_query: Query<(&mut Transform, &mut Projection, &Camera, &mut ChaseCamera)>,
     mut pool: ResMut<skidmarks::EffectsPool>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut smoke_query: Query<
@@ -121,6 +123,7 @@ fn handle_restart(
         visual.prev_car = None;
         visual.prev_ghost = None;
         visual.display_car = None;
+        camera::snap_generally_camera(&session.0.car, &session.0.track, *preset, cam_query);
         skidmarks::clear_skidmarks(&mut pool, &mut meshes, &mut smoke_query, &mut spark_query);
         audio_ctrl.trigger_reset();
         shake.reset();

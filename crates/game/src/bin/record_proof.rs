@@ -387,14 +387,27 @@ Options:
         ghost_session.best_ghost
     }
 
-    fn measure_bot_lap_time(track: &Track, ghost: Option<GhostRecording>, grip: f32) -> f32 {
+    fn measure_bot_time_to_finish_lap1(
+        track: &Track,
+        ghost: Option<GhostRecording>,
+        grip: f32,
+    ) -> f32 {
         let mut dry = GameSession::new(track.clone(), ghost);
         let bot = BotDriver {
             target_lateral_grip: grip,
             ..Default::default()
         };
-        let telemetry = bot.run_laps(&mut dry, 1, 100.0);
-        telemetry.lap_times.first().copied().unwrap_or(48.0)
+        let max_steps = (100.0 / SIM_DT) as usize;
+        for step_idx in 0..max_steps {
+            let input = bot.compute_input(&dry);
+            if matches!(
+                dry.step(input, SIM_DT),
+                Some(SessionEvent::CompletedLap(_) | SessionEvent::NewBestLap(_))
+            ) {
+                return (step_idx + 1) as f32 * SIM_DT;
+            }
+        }
+        50.0
     }
 
     fn fast_forward_session(
@@ -458,7 +471,7 @@ Options:
                 let baseline_ghost = record_bot_ghost(&track, 0.99);
                 let faster_grip = 1.05;
                 let lap_time =
-                    measure_bot_lap_time(&track, baseline_ghost.clone(), faster_grip);
+                    measure_bot_time_to_finish_lap1(&track, baseline_ghost.clone(), faster_grip);
                 let pre_roll = (lap_time - 4.0).max(0.0) + cfg.skip;
                 let mut session = GameSession::new(track, baseline_ghost);
                 session.params = cfg.preset_params.clone();

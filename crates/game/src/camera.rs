@@ -323,6 +323,33 @@ pub fn spawn_generally_camera(
     entity.id()
 }
 
+pub fn snap_generally_camera(
+    car: &CarState,
+    track: &Track,
+    preset: CameraPreset,
+    mut query: Query<(&mut Transform, &mut Projection, &Camera, &mut ChaseCamera)>,
+) {
+    for (mut transform, mut projection, camera, mut cam) in query.iter_mut() {
+        let aspect = camera
+            .logical_viewport_size()
+            .filter(|s| s.y > 0.0)
+            .map(|s| s.x / s.y)
+            .unwrap_or(16.0 / 9.0);
+        let desired = compute_desired_framing(car, track, preset, aspect);
+
+        cam.look_target = desired.look_target;
+        cam.current_offset = desired.offset;
+        cam.applied_shake = Vec3::ZERO;
+
+        if let Projection::Perspective(ref mut persp) = *projection {
+            persp.fov = desired.fov;
+        }
+
+        transform.translation = desired.look_target + desired.offset;
+        transform.look_at(desired.look_target, Vec3::Y);
+    }
+}
+
 pub fn update_generally_camera(
     time: Res<Time>,
     car: &CarState,
@@ -350,10 +377,7 @@ pub fn update_generally_camera(
             persp.fov = persp.fov + (desired.fov - persp.fov) * offset_blend;
         }
 
-        // Strip last frame's shake so smoothing operates on the clean chase pose.
-        let smoothed_prev = transform.translation - cam.applied_shake;
-        let desired_pos = cam.look_target + cam.current_offset;
-        let clean_pos = smoothed_prev.lerp(desired_pos, target_blend);
+        let clean_pos = cam.look_target + cam.current_offset;
         transform.translation = clean_pos;
         transform.look_at(cam.look_target, Vec3::Y);
 
@@ -513,6 +537,64 @@ mod tests {
             south_dz <= s_z_far * 0.36 + 1e-4 && south_dz > 0.0,
             "Southward lookahead should stay within far-edge bound, got {south_dz:.2} (limit {:.2})",
             s_z_far * 0.36
+        );
+    }
+
+    #[test]
+    fn velocity_step_does_not_introduce_spurious_camera_yaw() {
+        let track = Track::stuttgart_cup_ring();
+        let start_s = sim::GameSession::flying_start_s(&track);
+        let car = CarState::at_track_s(&track, start_s, 43.0);
+
+        let mut world = World::new();
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_secs_f32(1.0 / 60.0));
+        world.insert_resource(time);
+
+        let initial_car = CarState::at_track_s(&track, start_s, 0.0);
+        let framing0 = compute_desired_framing(&initial_car, &track, CameraPreset::Wide, 16.0 / 9.0);
+        world.spawn((
+            Camera3d::default(),
+            Projection::Perspective(PerspectiveProjection {
+                fov: framing0.fov,
+                ..default()
+            }),
+            Transform::from_translation(framing0.look_target + framing0.offset)
+                .looking_at(framing0.look_target, Vec3::Y),
+            ChaseCamera {
+                look_target: framing0.look_target,
+                current_offset: framing0.offset,
+                applied_shake: Vec3::ZERO,
+            },
+        ));
+
+        #[derive(Resource)]
+        struct TestInput(CarState, Track);
+        world.insert_resource(TestInput(car, track));
+
+        let mut sched = Schedule::default();
+        sched.add_systems(
+            |time: Res<Time>,
+             input: Res<TestInput>,
+             query: Query<(&mut Transform, &mut Projection, &Camera, &mut ChaseCamera)>| {
+                update_generally_camera(
+                    time,
+                    &input.0,
+                    &input.1,
+                    CameraPreset::Wide,
+                    &ImpactShake::default(),
+                    query,
+                );
+            },
+        );
+        sched.run(&mut world);
+
+        let (tf, cam) = world.query::<(&Transform, &ChaseCamera)>().single(&world).unwrap();
+        assert!(
+            (tf.translation.x - cam.look_target.x).abs() < 1e-4,
+            "Camera X should stay aligned with look_target.x (tf.x={}, look_x={})",
+            tf.translation.x,
+            cam.look_target.x
         );
     }
 }

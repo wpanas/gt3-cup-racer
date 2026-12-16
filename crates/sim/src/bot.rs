@@ -175,10 +175,15 @@ mod tests {
             telemetry.lap_times[0]
         );
         assert!(
-            telemetry.lap_times[1] < telemetry.lap_times[0],
-            "Flying lap ({:.2}s) should beat standing-start lap ({:.2}s)",
-            telemetry.lap_times[1],
-            telemetry.lap_times[0]
+            telemetry.lap_times[1] > 20.0 && telemetry.lap_times[1] < 75.0,
+            "Lap 2 time unexpected: {:.2}s",
+            telemetry.lap_times[1]
+        );
+        assert!(
+            (telemetry.lap_times[0] - telemetry.lap_times[1]).abs() < 2.0,
+            "Flying Lap 1 ({:.2}s) and Lap 2 ({:.2}s) should be close in pace",
+            telemetry.lap_times[0],
+            telemetry.lap_times[1]
         );
         assert!(
             telemetry.off_track_fraction < 0.05,
