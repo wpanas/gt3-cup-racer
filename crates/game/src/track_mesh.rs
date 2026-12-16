@@ -113,12 +113,12 @@ pub fn spawn_track_scene(
         8.0,
         |s| s.left_gravel,
         |s| {
-            let inner = if s.left_curb {
+            let outer_base = if s.left_curb {
                 s.half_width + track.curb_width
             } else {
                 s.half_width
             };
-            (inner, inner + track.gravel_width)
+            (s.half_width, outer_base + track.gravel_width)
         },
     ) {
         commands.spawn((
@@ -133,12 +133,12 @@ pub fn spawn_track_scene(
         8.0,
         |s| s.right_gravel,
         |s| {
-            let inner = if s.right_curb {
+            let outer_base = if s.right_curb {
                 s.half_width + track.curb_width
             } else {
                 s.half_width
             };
-            (-(inner + track.gravel_width), -inner)
+            (-(outer_base + track.gravel_width), -s.half_width)
         },
     ) {
         commands.spawn((
@@ -297,12 +297,12 @@ fn spawn_fia_runoff_aprons(
             },
             |s| {
                 let has_curb = if want_left { s.left_curb } else { s.right_curb };
-                let inner = s.half_width + if has_curb { track.curb_width } else { 0.0 };
-                let outer = (inner + 3.4).min(s.barrier_offset_for_side(sign) - 0.3);
+                let outer_base = s.half_width + if has_curb { track.curb_width } else { 0.0 };
+                let outer = (outer_base + 3.4).min(s.barrier_offset_for_side(sign) - 0.3);
                 if want_left {
-                    (inner, outer)
+                    (s.half_width, outer)
                 } else {
-                    (-outer, -inner)
+                    (-outer, -s.half_width)
                 }
             },
         ) {
@@ -1372,21 +1372,37 @@ fn build_curb_mesh(samples: &[TrackSample], curb_width: f32, want_red: bool) -> 
     let mut normals = Vec::new();
     let mut uvs = Vec::new();
     let mut indices = Vec::new();
-    let y = 0.035;
+    let y_full = 0.035;
+    let y_taper = 0.008;
 
     for i in 0..n {
         if i.is_multiple_of(2) != want_red {
             continue;
         }
+        let prev = &samples[(i + n - 1) % n];
         let a = &samples[i];
         let b = &samples[(i + 1) % n];
 
-        for (enabled, sign) in [(a.left_curb, 1.0f32), (a.right_curb, -1.0f32)] {
+        for (enabled, prev_enabled, next_enabled, sign) in [
+            (a.left_curb, prev.left_curb, b.left_curb, 1.0f32),
+            (a.right_curb, prev.right_curb, b.right_curb, -1.0f32),
+        ] {
             if !enabled {
                 continue;
             }
-            let (inner_a, outer_a) = (a.half_width * sign, (a.half_width + curb_width) * sign);
-            let (inner_b, outer_b) = (b.half_width * sign, (b.half_width + curb_width) * sign);
+            let (width_a, y_a) = if !prev_enabled && next_enabled {
+                (0.0, y_taper)
+            } else {
+                (curb_width, y_full)
+            };
+            let (width_b, y_b) = if prev_enabled && !next_enabled {
+                (0.0, y_taper)
+            } else {
+                (curb_width, y_full)
+            };
+
+            let (inner_a, outer_a) = (a.half_width * sign, (a.half_width + width_a) * sign);
+            let (inner_b, outer_b) = (b.half_width * sign, (b.half_width + width_b) * sign);
             let (l_a, r_a) = if sign > 0.0 {
                 (outer_a, inner_a)
             } else {
@@ -1404,10 +1420,10 @@ fn build_curb_mesh(samples: &[TrackSample], curb_width: f32, want_red: bool) -> 
             let r1 = b.pos + b.normal * r_b;
 
             let base = positions.len() as u32;
-            positions.push([l0.x, y, l0.y]);
-            positions.push([r0.x, y, r0.y]);
-            positions.push([l1.x, y, l1.y]);
-            positions.push([r1.x, y, r1.y]);
+            positions.push([l0.x, y_a, l0.y]);
+            positions.push([r0.x, y_a, r0.y]);
+            positions.push([l1.x, y_b, l1.y]);
+            positions.push([r1.x, y_b, r1.y]);
             normals.extend([[0.0, 1.0, 0.0]; 4]);
             uvs.extend([[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]]);
             indices.extend([base, base + 1, base + 2, base + 2, base + 1, base + 3]);
