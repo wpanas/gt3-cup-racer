@@ -263,6 +263,9 @@ pub fn prepare_visual_sync_system(
         car.roll = prev.roll + (curr.roll - prev.roll) * alpha;
         car.steer_angle = prev.steer_angle + (curr.steer_angle - prev.steer_angle) * alpha;
         car.speed_kmh = prev.speed_kmh + (curr.speed_kmh - prev.speed_kmh) * alpha;
+        car.elevation = prev.elevation + (curr.elevation - prev.elevation) * alpha;
+        car.road_pitch = prev.road_pitch + (curr.road_pitch - prev.road_pitch) * alpha;
+        car.road_roll = prev.road_roll + (curr.road_roll - prev.road_roll) * alpha;
         car
     } else {
         curr.clone()
@@ -316,10 +319,13 @@ pub fn sync_ghost_car_system(
                     t: prev.t + (curr.t - prev.t) * alpha,
                     s: prev.s + (curr.s - prev.s) * alpha,
                     x: prev.x + dx * alpha,
+                    y: prev.y + (curr.y - prev.y) * alpha,
                     z: prev.z + dz * alpha,
                     heading: sim::car::wrap_angle(prev.heading + dh * alpha),
                     pitch: prev.pitch + (curr.pitch - prev.pitch) * alpha,
                     roll: prev.roll + (curr.roll - prev.roll) * alpha,
+                    road_pitch: prev.road_pitch + (curr.road_pitch - prev.road_pitch) * alpha,
+                    road_roll: prev.road_roll + (curr.road_roll - prev.road_roll) * alpha,
                     steer: prev.steer + (curr.steer - prev.steer) * alpha,
                     braking: curr.braking,
                 })
@@ -328,7 +334,7 @@ pub fn sync_ghost_car_system(
         (_, curr) => curr,
     };
     car_mesh::sync_ghost_car(pose, queries);
-    skidmarks::update_ghost_trail(pose, &mut pool, &mut meshes);
+    skidmarks::update_ghost_trail(pose, &session.0.track, &mut pool, &mut meshes);
 }
 
 pub fn sync_wet_asphalt_system(

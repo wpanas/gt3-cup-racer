@@ -201,11 +201,28 @@ pub struct CarState {
     pub wheel_surfaces: [SurfaceType; 4],
     /// Surface beneath the car center.
     pub surface: SurfaceType,
+    /// World vertical height `y` (meters) of the road surface under the car.
+    pub elevation: f32,
+    /// Road longitudinal pitch angle in radians (positive = uphill / nose up).
+    pub road_pitch: f32,
+    /// Road lateral roll angle in radians (positive = left side higher / leans right).
+    pub road_roll: f32,
+    /// Effective vertical load multiplier from road slope + crest/dip vertical curvature (`1.0` = flat).
+    pub vertical_load_factor: f32,
 }
 
 impl CarState {
     pub fn at_start(track: &Track) -> Self {
         let start = &track.samples[0];
+        let proj = track.project_point(start.pos);
+        let fwd = Vec2::new(track.start_heading().cos(), -track.start_heading().sin());
+        let left = Vec2::new(-track.start_heading().sin(), -track.start_heading().cos());
+        let dh_n = if proj.lateral.abs() <= proj.half_width + track.curb_width {
+            -proj.bank.tan()
+        } else {
+            0.0
+        };
+        let grad_h = proj.tangent * proj.grade + proj.normal * dh_n;
         Self {
             pos: start.pos,
             vel: Vec2::ZERO,
@@ -226,7 +243,11 @@ impl CarState {
             throttle: 0.0,
             wall_impact: 0.0,
             wheel_surfaces: [SurfaceType::Asphalt; 4],
-            surface: SurfaceType::Asphalt,
+            surface: proj.surface,
+            elevation: proj.elevation,
+            road_pitch: grad_h.dot(fwd).atan(),
+            road_roll: grad_h.dot(left).atan(),
+            vertical_load_factor: 1.0,
         }
     }
 
@@ -364,10 +385,30 @@ pub fn step_car(
     let lf = params.wheelbase * params.rear_weight_bias;
     let lr = params.wheelbase * (1.0 - params.rear_weight_bias);
 
-    // Dynamic vertical axle loads (N) including aero downforce and longitudinal weight transfer.
+    // Dynamic vertical axle loads (N) including road slope, crest/dip vertical curvature,
+    // aero downforce, and longitudinal weight transfer.
     let g = 9.81;
-    let total_weight = params.mass * g + params.aero_downforce * v_long.max(0.0).powi(2);
-    let transfer = (params.mass * state.long_accel * params.cg_height) / params.wheelbase;
+    let dh_n = if center_proj.lateral.abs() <= center_proj.half_width + track.curb_width {
+        -center_proj.bank.tan()
+    } else {
+        0.0
+    };
+    let grad_h = center_proj.tangent * center_proj.grade + center_proj.normal * dh_n;
+    let slope_fwd = grad_h.dot(fwd);
+    let slope_left = grad_h.dot(left);
+    let sin_pitch = slope_fwd / (1.0 + slope_fwd * slope_fwd).sqrt();
+    let sin_roll = slope_left / (1.0 + slope_left * slope_left).sqrt();
+    let cos_slope = (1.0 / (1.0 + grad_h.length_squared())).sqrt();
+
+    let v_along_track = state.vel.dot(center_proj.tangent);
+    let a_vert = v_along_track * v_along_track * center_proj.vertical_curvature;
+    let g_eff = (g * cos_slope + a_vert).clamp(0.45 * g, 1.55 * g);
+    state.vertical_load_factor = g_eff / g;
+
+    let total_weight = params.mass * g_eff + params.aero_downforce * v_long.max(0.0).powi(2);
+    let slope_transfer = (params.mass * g * sin_pitch * params.cg_height) / params.wheelbase;
+    let transfer =
+        (params.mass * state.long_accel * params.cg_height) / params.wheelbase + slope_transfer;
     let fz_front = (total_weight * (1.0 - params.rear_weight_bias) - transfer).max(1200.0);
     let fz_rear = (total_weight * params.rear_weight_bias + transfer).max(1200.0);
 
@@ -478,8 +519,11 @@ pub fn step_car(
     let steer_cos = state.steer_angle.cos();
     let steer_sin = state.steer_angle.sin();
 
-    let total_fx_local = fx_rear + fx_front * steer_cos - fy_front * steer_sin + aero_drag_force + rolling_force;
-    let total_fy_local = fy_rear + fy_front * steer_cos + fx_front * steer_sin;
+    let grav_fx = -params.mass * g * sin_pitch;
+    let grav_fy = -params.mass * g * sin_roll;
+    let total_fx_local =
+        fx_rear + fx_front * steer_cos - fy_front * steer_sin + aero_drag_force + rolling_force + grav_fx;
+    let total_fy_local = fy_rear + fy_front * steer_cos + fx_front * steer_sin + grav_fy;
 
     // Total yaw torque (positive = CCW / turning left).
     let front_lat_in_car = fy_front * steer_cos + fx_front * steer_sin;
@@ -539,10 +583,22 @@ pub fn step_car(
     state.pos += state.vel * dt;
 
     // Outer tire-wall / barrier collision using the car's oriented bounding box.
-    let post_proj = track.project_point(state.pos);
+    let mut post_proj = track.project_point(state.pos);
     if post_proj.barrier_offset - post_proj.lateral.abs() < CAR_BOUNDING_RADIUS {
         resolve_barrier_collision(state, &post_proj, dt);
+        post_proj = track.project_point(state.pos);
     }
+    let post_fwd = state.forward();
+    let post_left = state.left();
+    let post_dh_n = if post_proj.lateral.abs() <= post_proj.half_width + track.curb_width {
+        -post_proj.bank.tan()
+    } else {
+        0.0
+    };
+    let post_grad_h = post_proj.tangent * post_proj.grade + post_proj.normal * post_dh_n;
+    state.elevation = post_proj.elevation;
+    state.road_pitch = post_grad_h.dot(post_fwd).atan();
+    state.road_roll = post_grad_h.dot(post_left).atan();
 
     // Telemetry & visual suspension dynamics.
     state.long_accel = state.long_accel + (accel_long - state.long_accel) * (10.0 * dt).min(1.0);
@@ -1227,6 +1283,77 @@ mod tests {
         assert!(
             escaped_lat < impact_lat - 2.0,
             "Expected reversing to pull >2.0m clear of wall (impact_lat={impact_lat:.2}, escaped_lat={escaped_lat:.2})"
+        );
+    }
+
+    #[test]
+    fn uphill_slows_acceleration_and_crest_unloads_car() {
+        let track = Track::stuttgart_cup_ring();
+        let params = CarParams::default();
+        let dt = 1.0 / 120.0;
+
+        // Find steepest uphill sample and steepest downhill sample.
+        let uphill_s = track
+            .samples
+            .iter()
+            .max_by(|a, b| a.grade.partial_cmp(&b.grade).unwrap())
+            .unwrap();
+        let downhill_s = track
+            .samples
+            .iter()
+            .min_by(|a, b| a.grade.partial_cmp(&b.grade).unwrap())
+            .unwrap();
+        assert!(uphill_s.grade > 0.04);
+        assert!(downhill_s.grade < -0.04);
+
+        let run_half_sec = |s: &crate::track::TrackSample| -> CarState {
+            let mut car = CarState::at_start(&track);
+            car.pos = s.pos;
+            car.heading = (-s.tangent.y).atan2(s.tangent.x);
+            car.vel = s.tangent * 25.0;
+            for _ in 0..60 {
+                step_car(
+                    &mut car,
+                    CarInput {
+                        throttle: 1.0,
+                        brake: 0.0,
+                        steer: 0.0,
+                    },
+                    &track,
+                    &params,
+                    dt,
+                );
+            }
+            car
+        };
+
+        let car_up = run_half_sec(uphill_s);
+        let car_down = run_half_sec(downhill_s);
+        assert!(
+            car_down.speed_kmh > car_up.speed_kmh + 1.5,
+            "Downhill ({:.1} km/h) should accelerate faster than uphill ({:.1} km/h)",
+            car_down.speed_kmh,
+            car_up.speed_kmh
+        );
+        assert!(car_up.road_pitch > 0.02, "Expected positive road_pitch uphill");
+        assert!(car_down.road_pitch < -0.02, "Expected negative road_pitch downhill");
+
+        // Crest sample (minimum vertical_curvature < 0) should unload vertical_load_factor < 1.0 at speed.
+        let crest_s = track
+            .samples
+            .iter()
+            .min_by(|a, b| a.vertical_curvature.partial_cmp(&b.vertical_curvature).unwrap())
+            .unwrap();
+        assert!(crest_s.vertical_curvature < -0.001);
+        let mut car_crest = CarState::at_start(&track);
+        car_crest.pos = crest_s.pos;
+        car_crest.heading = (-crest_s.tangent.y).atan2(crest_s.tangent.x);
+        car_crest.vel = crest_s.tangent * 42.0;
+        step_car(&mut car_crest, CarInput::default(), &track, &params, dt);
+        assert!(
+            car_crest.vertical_load_factor < 0.96,
+            "Expected crest unloading (<0.96), got {:.3}",
+            car_crest.vertical_load_factor
         );
     }
 }

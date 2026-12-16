@@ -22,7 +22,7 @@ pub fn spawn_track_scene(
 ) {
     let pbr = textures::create_track_pbr_textures(images);
 
-    // 1. Expansive night-lit mowed stadium grass ground plane.
+    // 1. Sculpted night-lit mowed stadium grass terrain conforming to track elevation.
     let grass_mat = materials.add(StandardMaterial {
         base_color: Color::srgb(0.68, 0.78, 0.70),
         base_color_texture: Some(pbr.grass_albedo),
@@ -31,21 +31,20 @@ pub fn spawn_track_scene(
         reflectance: 0.10,
         ..default()
     });
-    let mut grass_mesh = Plane3d::default().mesh().size(2200.0, 2200.0).build();
-    if let Some(VertexAttributeValues::Float32x2(uvs)) = grass_mesh.attribute_mut(Mesh::ATTRIBUTE_UV_0)
-    {
-        for uv in uvs.iter_mut() {
-            uv[0] *= 85.0;
-            uv[1] *= 85.0;
-        }
-    }
-    let _ = grass_mesh.generate_tangents();
+    let grass_mesh = build_terrain_mesh(track);
     commands.spawn((
         Mesh3d(meshes.add(grass_mesh)),
-        MeshMaterial3d(grass_mat),
-        Transform::from_xyz(0.0, -0.05, 0.0),
+        MeshMaterial3d(grass_mat.clone()),
         NotShadowCaster,
     ));
+    for side in [-1.0f32, 1.0f32] {
+        let shoulder = build_grass_shoulder_mesh(track, side);
+        commands.spawn((
+            Mesh3d(meshes.add(shoulder)),
+            MeshMaterial3d(grass_mat.clone()),
+            NotShadowCaster,
+        ));
+    }
 
     // 2. Post-rain wet racing asphalt ribbon with custom WESL puddle reflection shader.
     let asphalt_mat = wet_materials.add(ExtendedMaterial {
@@ -64,6 +63,7 @@ pub fn spawn_track_scene(
     commands.insert_resource(WetAsphaltMaterialHandle(asphalt_mat.clone()));
     let asphalt_mesh = build_closed_ribbon_mesh(
         &track.samples,
+        track.curb_width,
         0.0,
         24.0,
         |s| (-s.half_width, s.half_width),
@@ -81,10 +81,10 @@ pub fn spawn_track_scene(
         reflectance: 0.45,
         ..default()
     });
-    let left_line = build_closed_ribbon_mesh(&track.samples, 0.008, 12.0, |s| {
+    let left_line = build_closed_ribbon_mesh(&track.samples, track.curb_width, 0.008, 12.0, |s| {
         (s.half_width - 0.32, s.half_width - 0.06)
     });
-    let right_line = build_closed_ribbon_mesh(&track.samples, 0.008, 12.0, |s| {
+    let right_line = build_closed_ribbon_mesh(&track.samples, track.curb_width, 0.008, 12.0, |s| {
         (-s.half_width + 0.06, -s.half_width + 0.32)
     });
     commands.spawn((
@@ -109,6 +109,7 @@ pub fn spawn_track_scene(
     });
     if let Some(left_gravel) = build_conditional_ribbon_mesh(
         &track.samples,
+        track.curb_width,
         -0.015,
         8.0,
         |s| s.left_gravel,
@@ -129,6 +130,7 @@ pub fn spawn_track_scene(
     }
     if let Some(right_gravel) = build_conditional_ribbon_mesh(
         &track.samples,
+        track.curb_width,
         -0.015,
         8.0,
         |s| s.right_gravel,
@@ -195,12 +197,25 @@ pub fn spawn_track_scene(
         ..default()
     });
 
+    let retaining_wall_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.32, 0.34, 0.38),
+        perceptual_roughness: 0.88,
+        reflectance: 0.20,
+        ..default()
+    });
+
     for side in [-1.0f32, 1.0f32] {
-        let wall = build_barrier_wall_mesh(&track.samples, side);
+        let wall = build_barrier_wall_mesh(&track.samples, track.curb_width, side);
         commands.spawn((
             Mesh3d(meshes.add(wall)),
             MeshMaterial3d(barrier_silver.clone()),
         ));
+        if let Some(retaining) = build_retaining_wall_mesh(track, side) {
+            commands.spawn((
+                Mesh3d(meshes.add(retaining)),
+                MeshMaterial3d(retaining_wall_mat.clone()),
+            ));
+        }
     }
 
     // Tire-stack accent blocks at sharp corner outer barriers (merged per material).
@@ -224,8 +239,9 @@ pub fn spawn_track_scene(
         }
         let b_inward = Vec2::new(b_tan.y, -b_tan.x) * (-side);
         let pos = p_curr + b_inward * 0.65;
+        let y_base = s.surface_height_at_lateral(side * s.barrier_offset_for_side(side), track.curb_width);
         let angle = (-b_tan.y).atan2(b_tan.x);
-        let tf = Transform::from_xyz(pos.x, 0.42, pos.y)
+        let tf = Transform::from_xyz(pos.x, y_base + 0.42, pos.y)
             .with_rotation(Quat::from_rotation_y(angle));
         if (idx / 3).is_multiple_of(2) {
             red_blocks.push((&tire_block_proto, tf));
@@ -289,6 +305,7 @@ fn spawn_fia_runoff_aprons(
     for (want_left, sign) in [(true, 1.0f32), (false, -1.0f32)] {
         if let Some(apron) = build_conditional_ribbon_mesh(
             &track.samples,
+            track.curb_width,
             -0.024,
             12.0,
             |s| {
@@ -338,9 +355,12 @@ fn spawn_fia_runoff_aprons(
                 continue;
             }
             let pos = s.pos + s.normal * (sign * mid);
-            let angle = (-s.tangent.y).atan2(s.tangent.x) + sign * 0.42;
-            let tf = Transform::from_xyz(pos.x, -0.014, pos.y)
-                .with_rotation(Quat::from_rotation_y(angle));
+            let y_stripe = s.surface_height_at_lateral(sign * mid, track.curb_width) - 0.010;
+            let track_angle = (-s.tangent.y).atan2(s.tangent.x);
+            let rot = Quat::from_rotation_y(track_angle)
+                * Quat::from_rotation_z(s.grade.atan())
+                * Quat::from_rotation_y(sign * 0.42);
+            let tf = Transform::from_xyz(pos.x, y_stripe, pos.y).with_rotation(rot);
             if (idx / 2).is_multiple_of(2) {
                 red_parts.push((&stripe_proto, tf));
             } else {
@@ -413,17 +433,17 @@ fn spawn_sector_gantries(
 
         commands
             .spawn((
-                Transform::from_xyz(s.pos.x, 0.0, s.pos.y)
+                Transform::from_xyz(s.pos.x, s.elevation, s.pos.y)
                     .with_rotation(Quat::from_rotation_y(angle)),
                 Visibility::default(),
             ))
             .with_children(|parent| {
-                let pillar = meshes.add(Cuboid::new(0.55, 5.2, 0.55));
+                let pillar = meshes.add(Cuboid::new(0.55, 6.2, 0.55));
                 for z_sign in [-1.0f32, 1.0f32] {
                     parent.spawn((
                         Mesh3d(pillar.clone()),
                         MeshMaterial3d(steel_mat.clone()),
-                        Transform::from_xyz(0.0, 2.6, z_sign * span_half),
+                        Transform::from_xyz(0.0, 2.1, z_sign * span_half),
                     ));
                 }
                 parent.spawn((
@@ -468,9 +488,12 @@ fn spawn_track_markings(
         let sample = track.sample_at_s(s_pos);
         let lat = if slot % 2 == 0 { 2.6 } else { -2.6 };
         let center = sample.pos + sample.normal * lat;
+        let y_box = sample.surface_height_at_lateral(lat, track.curb_width) + 0.01;
         let angle = (-sample.tangent.y).atan2(sample.tangent.x);
-        let rot = Quat::from_rotation_y(angle);
-        let base_tf = Transform::from_xyz(center.x, 0.01, center.y).with_rotation(rot);
+        let rot = Quat::from_rotation_y(angle)
+            * Quat::from_rotation_z(sample.grade.atan())
+            * Quat::from_rotation_x(-sample.bank);
+        let base_tf = Transform::from_xyz(center.x, y_box, center.y).with_rotation(rot);
 
         grid_parts.push((&front_bar, base_tf * Transform::from_xyz(1.1, 0.0, 0.0)));
         grid_parts.push((&side_bar, base_tf * Transform::from_xyz(0.0, 0.0, 0.93)));
@@ -551,7 +574,7 @@ fn spawn_start_gantry(
 
     commands
         .spawn((
-            Transform::from_xyz(s0.pos.x, 0.0, s0.pos.y).with_rotation(rot),
+            Transform::from_xyz(s0.pos.x, s0.elevation, s0.pos.y).with_rotation(rot),
             Visibility::default(),
         ))
         .with_children(|parent| {
@@ -637,7 +660,6 @@ fn spawn_floodlight_towers(
         cull_mode: None,
         ..default()
     });
-    let pool_quad = meshes.add(Plane3d::default().mesh().size(38.0, 38.0));
 
     let steel_mat = materials.add(StandardMaterial {
         base_color: Color::srgb(0.18, 0.20, 0.25),
@@ -687,7 +709,8 @@ fn spawn_floodlight_towers(
         let angle = (-sample.tangent.y).atan2(sample.tangent.x);
         // Local +Z points toward sample.normal (left); inward toward track is -side * Z.
         let inward_z = -side;
-        let base_tf = Transform::from_xyz(tower_pos.x, 0.0, tower_pos.y)
+        let tower_y = track.terrain_height_at(tower_pos) - 0.3;
+        let base_tf = Transform::from_xyz(tower_pos.x, tower_y, tower_pos.y)
             .with_rotation(Quat::from_rotation_y(angle));
 
         steel_parts.push((&mast_proto, base_tf * Transform::from_xyz(0.0, 6.1, 0.0)));
@@ -714,7 +737,9 @@ fn spawn_floodlight_towers(
                     .with_rotation(Quat::from_rotation_x(inward_z * 0.48)),
         ));
 
-        let light_pos = sample.pos + sample.normal * (side * (sample.half_width * 0.45));
+        let light_lat = side * (sample.half_width * 0.45);
+        let light_pos = sample.pos + sample.normal * light_lat;
+        let light_ground_y = sample.surface_height_at_lateral(light_lat, track.curb_width);
         commands.spawn((
             PointLight {
                 color: Color::srgb(1.0, 0.94, 0.84),
@@ -724,12 +749,12 @@ fn spawn_floodlight_towers(
                 shadow_maps_enabled: false,
                 ..default()
             },
-            Transform::from_xyz(light_pos.x, 10.5, light_pos.y),
+            Transform::from_xyz(light_pos.x, light_ground_y + 10.5, light_pos.y),
         ));
+        let pool_mesh = meshes.add(build_conforming_light_pool_mesh(track, light_pos));
         commands.spawn((
-            Mesh3d(pool_quad.clone()),
+            Mesh3d(pool_mesh),
             MeshMaterial3d(pool_mat.clone()),
-            Transform::from_xyz(light_pos.x, 0.015, light_pos.y),
             NotShadowCaster,
         ));
     }
@@ -805,8 +830,9 @@ fn spawn_scenic_props(
             }
 
             let scale = 0.82 + (((idx + cluster_i * 5) * 7) % 6) as f32 * 0.11;
-            let tree_tf =
-                Transform::from_xyz(tree_pos.x, 0.0, tree_pos.y).with_scale(Vec3::splat(scale));
+            let tree_y = track.terrain_height_at(tree_pos) - 0.25;
+            let tree_tf = Transform::from_xyz(tree_pos.x, tree_y, tree_pos.y)
+                .with_scale(Vec3::splat(scale));
 
             trunk_parts.push((&trunk_proto, tree_tf * Transform::from_xyz(0.0, 0.9, 0.0)));
             let target_foliage = match (idx / 11 + cluster_i) % 3 {
@@ -890,9 +916,10 @@ fn spawn_scenic_props(
             ..default()
         });
 
+        let pit_y = track.terrain_height_at(Vec2::new(8.0, -96.5));
         commands
             .spawn((
-                Transform::from_xyz(8.0, 0.0, -96.5),
+                Transform::from_xyz(8.0, pit_y, -96.5),
                 Visibility::default(),
             ))
             .with_children(|parent| {
@@ -1040,7 +1067,9 @@ fn spawn_trackside_boards_and_marshals(
             continue;
         }
         let angle = (-sample.tangent.y).atan2(sample.tangent.x);
-        let tf = Transform::from_xyz(pos.x, 0.0, pos.y).with_rotation(Quat::from_rotation_y(angle));
+        let y_pos = track.terrain_height_at(pos) - 0.20;
+        let tf =
+            Transform::from_xyz(pos.x, y_pos, pos.y).with_rotation(Quat::from_rotation_y(angle));
         post_parts.push((&post_proto, tf * Transform::from_xyz(0.0, 1.1, 0.0)));
         marshal_parts.push((&led_panel_proto, tf * Transform::from_xyz(0.0, 2.05, 0.0)));
     }
@@ -1060,7 +1089,8 @@ fn spawn_trackside_boards_and_marshals(
                     continue;
                 }
                 let angle = (-s.tangent.y).atan2(s.tangent.x);
-                let tf = Transform::from_xyz(pos.x, 0.0, pos.y)
+                let y_board = s.surface_height_at_lateral(side * (s.half_width + 2.2), track.curb_width) - 0.20;
+                let tf = Transform::from_xyz(pos.x, y_board, pos.y)
                     .with_rotation(Quat::from_rotation_y(angle));
                 post_parts.push((&post_proto, tf * Transform::from_xyz(0.0, 0.75, 0.0)));
                 board_parts.push((&board_proto, tf * Transform::from_xyz(0.0, 1.35, 0.0)));
@@ -1116,7 +1146,11 @@ fn spawn_trackside_boards_and_marshals(
             continue;
         }
         let angle = (-s.tangent.y).atan2(s.tangent.x);
-        let tf = Transform::from_xyz(pos.x, 1.25, pos.y).with_rotation(Quat::from_rotation_y(angle));
+        let y_chev =
+            s.surface_height_at_lateral(side * (s.barrier_offset_for_side(side) + 0.45), track.curb_width)
+                + 1.25;
+        let tf = Transform::from_xyz(pos.x, y_chev, pos.y)
+            .with_rotation(Quat::from_rotation_y(angle));
         chev_board_parts.push((&chev_board_proto, tf));
         chev_led_parts.push((
             &chev_led_proto,
@@ -1152,8 +1186,10 @@ fn spawn_trackside_boards_and_marshals(
     for s in track.samples.iter().step_by(5) {
         let angle = (-s.tangent.y).atan2(s.tangent.x);
         for side in [-1.0f32, 1.0f32] {
-            let pos = s.pos + s.normal * (side * (s.barrier_offset_for_side(side) - 0.12));
-            let tf = Transform::from_xyz(pos.x, 0.92, pos.y)
+            let lat = side * (s.barrier_offset_for_side(side) - 0.12);
+            let pos = s.pos + s.normal * lat;
+            let y_ref = s.surface_height_at_lateral(lat, track.curb_width) + 0.92;
+            let tf = Transform::from_xyz(pos.x, y_ref, pos.y)
                 .with_rotation(Quat::from_rotation_y(angle));
             reflector_parts.push((&reflector_proto, tf));
         }
@@ -1167,11 +1203,302 @@ fn spawn_trackside_boards_and_marshals(
     }
 }
 
-/// Builds a closed continuous horizontal ribbon mesh from sample lateral offsets `(right, left)`
-/// with seamless world-space XZ UVs and precomputed tangents for normal mapping.
+#[inline]
+fn terrain_vertex_color(h: f32, normal_y: f32, min_e: f32, elev_span: f32) -> [f32; 4] {
+    let h_norm = ((h - min_e) / elev_span).clamp(0.0, 1.0);
+    let slope_ao = (0.86 + 0.14 * normal_y).clamp(0.84, 1.0);
+    let r = (0.84 + 0.24 * h_norm) * slope_ao;
+    let g = (0.90 + 0.22 * h_norm) * slope_ao;
+    let b = (0.92 + 0.12 * h_norm) * slope_ao;
+    [r, g, b, 1.0]
+}
+
+/// Builds a sculpted terrain mesh covering the circuit and surrounding stadium hills,
+/// with finite-difference normals, subtle elevation/slope vertex shading, and a deep
+/// recess underneath the track corridor so coarse terrain triangles never poke through.
+fn build_terrain_mesh(track: &Track) -> Mesh {
+    let grid_n = 160usize;
+    let verts_per_row = grid_n + 1;
+    let mut positions = Vec::with_capacity(verts_per_row * verts_per_row);
+    let mut normals = Vec::with_capacity(verts_per_row * verts_per_row);
+    let mut uvs = Vec::with_capacity(verts_per_row * verts_per_row);
+    let mut colors = Vec::with_capacity(verts_per_row * verts_per_row);
+    let mut indices = Vec::with_capacity(grid_n * grid_n * 6);
+
+    let (min_e, max_e) = track.elevation_bounds();
+    let elev_span = (max_e - min_e).max(1.0);
+    let inv_tile = 1.0 / 26.0;
+    let eps = 2.5f32;
+
+    let axis_coord = |idx: usize| -> f32 {
+        let u = (idx as f32 / grid_n as f32) * 2.0 - 1.0;
+        let u2 = u * u;
+        360.0 * u + 780.0 * u * u2 * u2
+    };
+
+    for gz in 0..=grid_n {
+        let z = axis_coord(gz);
+        for gx in 0..=grid_n {
+            let x = axis_coord(gx);
+            let p = Vec2::new(x, z);
+            let h_raw = track.terrain_height_at(p);
+            let hx0 = track.terrain_height_at(Vec2::new(x - eps, z));
+            let hx1 = track.terrain_height_at(Vec2::new(x + eps, z));
+            let hz0 = track.terrain_height_at(Vec2::new(x, z - eps));
+            let hz1 = track.terrain_height_at(Vec2::new(x, z + eps));
+            let n = Vec3::new(hx0 - hx1, 2.0 * eps, hz0 - hz1).normalize_or_zero();
+
+            // Deeply recess vertices inside the track + barrier corridor so coarse terrain
+            // triangles never poke through curved/banked gravel or wet asphalt.
+            let proj = track.project_point(p);
+            let margin = proj.lateral.abs() - proj.barrier_offset;
+            let t = ((margin - 1.2) / (4.5 - 1.2)).clamp(0.0, 1.0);
+            let smooth = t * t * (3.0 - 2.0 * t);
+            let recess = -0.85 + (-0.055 - (-0.85)) * smooth;
+            let h = h_raw + recess;
+
+            positions.push([x, h, z]);
+            normals.push([n.x, n.y, n.z]);
+            uvs.push([x * inv_tile, z * inv_tile]);
+            colors.push(terrain_vertex_color(h_raw, n.y, min_e, elev_span));
+        }
+    }
+
+    for gz in 0..grid_n {
+        for gx in 0..grid_n {
+            let i00 = (gz * verts_per_row + gx) as u32;
+            let i10 = i00 + 1;
+            let i01 = i00 + verts_per_row as u32;
+            let i11 = i01 + 1;
+            indices.extend([i00, i01, i10, i10, i01, i11]);
+        }
+    }
+
+    let mut mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+    .with_inserted_indices(Indices::U32(indices));
+    let _ = mesh.generate_tangents();
+    mesh
+}
+
+/// Builds a track-aligned grass shoulder ribbon along one side (`side = +1.0` left, `-1.0` right),
+/// split at the banking crease (`half_width + curb_width`) so it conforms exactly to the track
+/// corridor and meets the sculpted terrain seamlessly outside the barriers.
+fn build_grass_shoulder_mesh(track: &Track, side: f32) -> Mesh {
+    let samples = &track.samples;
+    let n = samples.len();
+    let curb_w = track.curb_width;
+    let (min_e, max_e) = track.elevation_bounds();
+    let elev_span = (max_e - min_e).max(1.0);
+    let inv_tile = 1.0 / 26.0;
+    let y_offset = -0.045;
+
+    let mut positions = Vec::with_capacity(n * 8);
+    let mut normals = Vec::with_capacity(n * 8);
+    let mut uvs = Vec::with_capacity(n * 8);
+    let mut colors = Vec::with_capacity(n * 8);
+    let mut indices = Vec::with_capacity(n * 12);
+
+    let emit_strip = |a: &TrackSample,
+                      b: &TrackSample,
+                      a_r: f32,
+                      a_l: f32,
+                      b_r: f32,
+                      b_l: f32,
+                      positions: &mut Vec<[f32; 3]>,
+                      normals: &mut Vec<[f32; 3]>,
+                      uvs: &mut Vec<[f32; 2]>,
+                      colors: &mut Vec<[f32; 4]>,
+                      indices: &mut Vec<u32>| {
+        let l0 = a.pos + a.normal * a_l;
+        let r0 = a.pos + a.normal * a_r;
+        let l1 = b.pos + b.normal * b_l;
+        let r1 = b.pos + b.normal * b_r;
+
+        let yl0 = a.surface_height_at_lateral(a_l, curb_w);
+        let yr0 = a.surface_height_at_lateral(a_r, curb_w);
+        let yl1 = b.surface_height_at_lateral(b_l, curb_w);
+        let yr1 = b.surface_height_at_lateral(b_r, curb_w);
+
+        let nl0 = a.surface_normal_3d(a_l, curb_w);
+        let nr0 = a.surface_normal_3d(a_r, curb_w);
+        let nl1 = b.surface_normal_3d(b_l, curb_w);
+        let nr1 = b.surface_normal_3d(b_r, curb_w);
+
+        let base = positions.len() as u32;
+        positions.push([l0.x, yl0 + y_offset, l0.y]);
+        positions.push([r0.x, yr0 + y_offset, r0.y]);
+        positions.push([l1.x, yl1 + y_offset, l1.y]);
+        positions.push([r1.x, yr1 + y_offset, r1.y]);
+
+        normals.extend([
+            [nl0.x, nl0.y, nl0.z],
+            [nr0.x, nr0.y, nr0.z],
+            [nl1.x, nl1.y, nl1.z],
+            [nr1.x, nr1.y, nr1.z],
+        ]);
+        uvs.extend([
+            [l0.x * inv_tile, l0.y * inv_tile],
+            [r0.x * inv_tile, r0.y * inv_tile],
+            [l1.x * inv_tile, l1.y * inv_tile],
+            [r1.x * inv_tile, r1.y * inv_tile],
+        ]);
+        colors.extend([
+            terrain_vertex_color(yl0, nl0.y, min_e, elev_span),
+            terrain_vertex_color(yr0, nr0.y, min_e, elev_span),
+            terrain_vertex_color(yl1, nl1.y, min_e, elev_span),
+            terrain_vertex_color(yr1, nr1.y, min_e, elev_span),
+        ]);
+        indices.extend([base, base + 1, base + 2, base + 2, base + 1, base + 3]);
+    };
+
+    for i in 0..n {
+        let a = &samples[i];
+        let b = &samples[(i + 1) % n];
+        if side > 0.0 {
+            let a_inner = a.half_width - 0.15;
+            let a_crease = a.half_width + curb_w;
+            let a_outer = a.left_barrier_offset + 3.8;
+            let b_inner = b.half_width - 0.15;
+            let b_crease = b.half_width + curb_w;
+            let b_outer = b.left_barrier_offset + 3.8;
+            emit_strip(
+                a,
+                b,
+                a_inner,
+                a_crease,
+                b_inner,
+                b_crease,
+                &mut positions,
+                &mut normals,
+                &mut uvs,
+                &mut colors,
+                &mut indices,
+            );
+            emit_strip(
+                a,
+                b,
+                a_crease,
+                a_outer,
+                b_crease,
+                b_outer,
+                &mut positions,
+                &mut normals,
+                &mut uvs,
+                &mut colors,
+                &mut indices,
+            );
+        } else {
+            let a_inner = -(a.half_width - 0.15);
+            let a_crease = -(a.half_width + curb_w);
+            let a_outer = -(a.right_barrier_offset + 3.8);
+            let b_inner = -(b.half_width - 0.15);
+            let b_crease = -(b.half_width + curb_w);
+            let b_outer = -(b.right_barrier_offset + 3.8);
+            emit_strip(
+                a,
+                b,
+                a_crease,
+                a_inner,
+                b_crease,
+                b_inner,
+                &mut positions,
+                &mut normals,
+                &mut uvs,
+                &mut colors,
+                &mut indices,
+            );
+            emit_strip(
+                a,
+                b,
+                a_outer,
+                a_crease,
+                b_outer,
+                b_crease,
+                &mut positions,
+                &mut normals,
+                &mut uvs,
+                &mut colors,
+                &mut indices,
+            );
+        }
+    }
+
+    let mut mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+    .with_inserted_indices(Indices::U32(indices));
+    let _ = mesh.generate_tangents();
+    mesh
+}
+
+/// Builds a subdivided `12 × 12` floodlight pool mesh centered at `center_xz` that conforms
+/// to the 3D road and shoulder elevation so it never slices through hills, crests, or banking.
+fn build_conforming_light_pool_mesh(track: &Track, center_xz: Vec2) -> Mesh {
+    let grid_n = 18usize;
+    let half_span = 19.0f32;
+    let verts_per_row = grid_n + 1;
+    let mut positions = Vec::with_capacity(verts_per_row * verts_per_row);
+    let mut normals = Vec::with_capacity(verts_per_row * verts_per_row);
+    let mut uvs = Vec::with_capacity(verts_per_row * verts_per_row);
+    let mut indices = Vec::with_capacity(grid_n * grid_n * 6);
+
+    for gz in 0..=grid_n {
+        let vz = gz as f32 / grid_n as f32;
+        let dz = (vz * 2.0 - 1.0) * half_span;
+        for gx in 0..=grid_n {
+            let ux = gx as f32 / grid_n as f32;
+            let dx = (ux * 2.0 - 1.0) * half_span;
+            let wp = Vec2::new(center_xz.x + dx, center_xz.y + dz);
+            let proj = track.project_point(wp);
+            let y = if proj.lateral.abs() <= proj.barrier_offset + 3.5 {
+                proj.elevation + 0.045
+            } else {
+                track.terrain_height_at(wp) + 0.045
+            };
+            positions.push([wp.x, y, wp.y]);
+            normals.push([0.0, 1.0, 0.0]);
+            uvs.push([ux, vz]);
+        }
+    }
+
+    for gz in 0..grid_n {
+        for gx in 0..grid_n {
+            let i00 = (gz * verts_per_row + gx) as u32;
+            let i10 = i00 + 1;
+            let i01 = i00 + verts_per_row as u32;
+            let i11 = i01 + 1;
+            indices.extend([i00, i01, i10, i10, i01, i11]);
+        }
+    }
+
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+    .with_inserted_indices(Indices::U32(indices))
+}
+
+/// Builds a closed continuous 3D ribbon mesh from sample lateral offsets `(right, left)`
+/// with seamless world-space XZ UVs, true 3D surface normals, and precomputed tangents.
 fn build_closed_ribbon_mesh(
     samples: &[TrackSample],
-    y: f32,
+    curb_width: f32,
+    y_offset: f32,
     tile_meters: f32,
     offsets: impl Fn(&TrackSample) -> (f32, f32),
 ) -> Mesh {
@@ -1194,13 +1521,28 @@ fn build_closed_ribbon_mesh(
         let l1 = b.pos + b.normal * b_l;
         let r1 = b.pos + b.normal * b_r;
 
-        let base = positions.len() as u32;
-        positions.push([l0.x, y, l0.y]);
-        positions.push([r0.x, y, r0.y]);
-        positions.push([l1.x, y, l1.y]);
-        positions.push([r1.x, y, r1.y]);
+        let yl0 = a.surface_height_at_lateral(a_l, curb_width) + y_offset;
+        let yr0 = a.surface_height_at_lateral(a_r, curb_width) + y_offset;
+        let yl1 = b.surface_height_at_lateral(b_l, curb_width) + y_offset;
+        let yr1 = b.surface_height_at_lateral(b_r, curb_width) + y_offset;
 
-        normals.extend([[0.0, 1.0, 0.0]; 4]);
+        let nl0 = a.surface_normal_3d(a_l, curb_width);
+        let nr0 = a.surface_normal_3d(a_r, curb_width);
+        let nl1 = b.surface_normal_3d(b_l, curb_width);
+        let nr1 = b.surface_normal_3d(b_r, curb_width);
+
+        let base = positions.len() as u32;
+        positions.push([l0.x, yl0, l0.y]);
+        positions.push([r0.x, yr0, r0.y]);
+        positions.push([l1.x, yl1, l1.y]);
+        positions.push([r1.x, yr1, r1.y]);
+
+        normals.extend([
+            [nl0.x, nl0.y, nl0.z],
+            [nr0.x, nr0.y, nr0.z],
+            [nl1.x, nl1.y, nl1.z],
+            [nr1.x, nr1.y, nr1.z],
+        ]);
         uvs.extend([
             [l0.x * inv_tile, l0.y * inv_tile],
             [r0.x * inv_tile, r0.y * inv_tile],
@@ -1224,7 +1566,8 @@ fn build_closed_ribbon_mesh(
 
 fn build_conditional_ribbon_mesh(
     samples: &[TrackSample],
-    y: f32,
+    curb_width: f32,
+    y_offset: f32,
     tile_meters: f32,
     predicate: impl Fn(&TrackSample) -> bool,
     offsets: impl Fn(&TrackSample) -> (f32, f32),
@@ -1236,6 +1579,52 @@ fn build_conditional_ribbon_mesh(
     let mut indices = Vec::new();
     let inv_tile = 1.0 / tile_meters.max(0.1);
 
+    let emit_quad = |a: &TrackSample,
+                     b: &TrackSample,
+                     a_r: f32,
+                     a_l: f32,
+                     b_r: f32,
+                     b_l: f32,
+                     positions: &mut Vec<[f32; 3]>,
+                     normals: &mut Vec<[f32; 3]>,
+                     uvs: &mut Vec<[f32; 2]>,
+                     indices: &mut Vec<u32>| {
+        let l0 = a.pos + a.normal * a_l;
+        let r0 = a.pos + a.normal * a_r;
+        let l1 = b.pos + b.normal * b_l;
+        let r1 = b.pos + b.normal * b_r;
+
+        let yl0 = a.surface_height_at_lateral(a_l, curb_width) + y_offset;
+        let yr0 = a.surface_height_at_lateral(a_r, curb_width) + y_offset;
+        let yl1 = b.surface_height_at_lateral(b_l, curb_width) + y_offset;
+        let yr1 = b.surface_height_at_lateral(b_r, curb_width) + y_offset;
+
+        let nl0 = a.surface_normal_3d(a_l, curb_width);
+        let nr0 = a.surface_normal_3d(a_r, curb_width);
+        let nl1 = b.surface_normal_3d(b_l, curb_width);
+        let nr1 = b.surface_normal_3d(b_r, curb_width);
+
+        let base = positions.len() as u32;
+        positions.push([l0.x, yl0, l0.y]);
+        positions.push([r0.x, yr0, r0.y]);
+        positions.push([l1.x, yl1, l1.y]);
+        positions.push([r1.x, yr1, r1.y]);
+
+        normals.extend([
+            [nl0.x, nl0.y, nl0.z],
+            [nr0.x, nr0.y, nr0.z],
+            [nl1.x, nl1.y, nl1.z],
+            [nr1.x, nr1.y, nr1.z],
+        ]);
+        uvs.extend([
+            [l0.x * inv_tile, l0.y * inv_tile],
+            [r0.x * inv_tile, r0.y * inv_tile],
+            [l1.x * inv_tile, l1.y * inv_tile],
+            [r1.x * inv_tile, r1.y * inv_tile],
+        ]);
+        indices.extend([base, base + 1, base + 2, base + 2, base + 1, base + 3]);
+    };
+
     for i in 0..n {
         let a = &samples[i];
         if !predicate(a) {
@@ -1245,25 +1634,22 @@ fn build_conditional_ribbon_mesh(
         let (a_r, a_l) = offsets(a);
         let (b_r, b_l) = offsets(b);
 
-        let l0 = a.pos + a.normal * a_l;
-        let r0 = a.pos + a.normal * a_r;
-        let l1 = b.pos + b.normal * b_l;
-        let r1 = b.pos + b.normal * b_r;
+        // Split along the banking crease ±(half_width + curb_width) whenever a ribbon spans it,
+        // so chord triangles never dip beneath the grass shoulder crease on banked corners.
+        let a_cp = a.half_width + curb_width;
+        let b_cp = b.half_width + curb_width;
+        let a_cn = -a_cp;
+        let b_cn = -b_cp;
 
-        let base = positions.len() as u32;
-        positions.push([l0.x, y, l0.y]);
-        positions.push([r0.x, y, r0.y]);
-        positions.push([l1.x, y, l1.y]);
-        positions.push([r1.x, y, r1.y]);
-
-        normals.extend([[0.0, 1.0, 0.0]; 4]);
-        uvs.extend([
-            [l0.x * inv_tile, l0.y * inv_tile],
-            [r0.x * inv_tile, r0.y * inv_tile],
-            [l1.x * inv_tile, l1.y * inv_tile],
-            [r1.x * inv_tile, r1.y * inv_tile],
-        ]);
-        indices.extend([base, base + 1, base + 2, base + 2, base + 1, base + 3]);
+        if a_r < a_cp - 1e-3 && a_l > a_cp + 1e-3 && b_r < b_cp - 1e-3 && b_l > b_cp + 1e-3 {
+            emit_quad(a, b, a_r, a_cp, b_r, b_cp, &mut positions, &mut normals, &mut uvs, &mut indices);
+            emit_quad(a, b, a_cp, a_l, b_cp, b_l, &mut positions, &mut normals, &mut uvs, &mut indices);
+        } else if a_r < a_cn - 1e-3 && a_l > a_cn + 1e-3 && b_r < b_cn - 1e-3 && b_l > b_cn + 1e-3 {
+            emit_quad(a, b, a_r, a_cn, b_r, b_cn, &mut positions, &mut normals, &mut uvs, &mut indices);
+            emit_quad(a, b, a_cn, a_l, b_cn, b_l, &mut positions, &mut normals, &mut uvs, &mut indices);
+        } else {
+            emit_quad(a, b, a_r, a_l, b_r, b_l, &mut positions, &mut normals, &mut uvs, &mut indices);
+        }
     }
 
     if positions.is_empty() {
@@ -1335,12 +1721,27 @@ fn build_curb_mesh(samples: &[TrackSample], curb_width: f32, want_red: bool) -> 
             let l1 = b.pos + b.normal * l_b;
             let r1 = b.pos + b.normal * r_b;
 
+            let yl0 = a.surface_height_at_lateral(l_a, curb_width) + y_a;
+            let yr0 = a.surface_height_at_lateral(r_a, curb_width) + y_a;
+            let yl1 = b.surface_height_at_lateral(l_b, curb_width) + y_b;
+            let yr1 = b.surface_height_at_lateral(r_b, curb_width) + y_b;
+
+            let nl0 = a.surface_normal_3d(l_a, curb_width);
+            let nr0 = a.surface_normal_3d(r_a, curb_width);
+            let nl1 = b.surface_normal_3d(l_b, curb_width);
+            let nr1 = b.surface_normal_3d(r_b, curb_width);
+
             let base = positions.len() as u32;
-            positions.push([l0.x, y_a, l0.y]);
-            positions.push([r0.x, y_a, r0.y]);
-            positions.push([l1.x, y_b, l1.y]);
-            positions.push([r1.x, y_b, r1.y]);
-            normals.extend([[0.0, 1.0, 0.0]; 4]);
+            positions.push([l0.x, yl0, l0.y]);
+            positions.push([r0.x, yr0, r0.y]);
+            positions.push([l1.x, yl1, l1.y]);
+            positions.push([r1.x, yr1, r1.y]);
+            normals.extend([
+                [nl0.x, nl0.y, nl0.z],
+                [nr0.x, nr0.y, nr0.z],
+                [nl1.x, nl1.y, nl1.z],
+                [nr1.x, nr1.y, nr1.z],
+            ]);
             uvs.extend([[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]]);
             indices.extend([base, base + 1, base + 2, base + 2, base + 1, base + 3]);
         }
@@ -1362,7 +1763,7 @@ fn build_curb_mesh(samples: &[TrackSample], curb_width: f32, want_red: bool) -> 
     )
 }
 
-fn build_barrier_wall_mesh(samples: &[TrackSample], side: f32) -> Mesh {
+fn build_barrier_wall_mesh(samples: &[TrackSample], curb_width: f32, side: f32) -> Mesh {
     let n = samples.len();
     let mut positions = Vec::with_capacity(n * 8);
     let mut normals = Vec::with_capacity(n * 8);
@@ -1374,8 +1775,12 @@ fn build_barrier_wall_mesh(samples: &[TrackSample], side: f32) -> Mesh {
         let a = &samples[i];
         let b = &samples[(i + 1) % n];
 
-        let p0 = a.pos + a.normal * (side * a.barrier_offset_for_side(side));
-        let p1 = b.pos + b.normal * (side * b.barrier_offset_for_side(side));
+        let lat0 = side * a.barrier_offset_for_side(side);
+        let lat1 = side * b.barrier_offset_for_side(side);
+        let p0 = a.pos + a.normal * lat0;
+        let p1 = b.pos + b.normal * lat1;
+        let y0 = a.surface_height_at_lateral(lat0, curb_width);
+        let y1 = b.surface_height_at_lateral(lat1, curb_width);
 
         let seg_dir = (p1 - p0).normalize_or_zero();
         let n_in = if seg_dir.length_squared() > 1e-6 {
@@ -1388,19 +1793,19 @@ fn build_barrier_wall_mesh(samples: &[TrackSample], side: f32) -> Mesh {
 
         // Front (inward-facing) quad.
         let front = positions.len() as u32;
-        positions.push([p0.x, height, p0.y]);
-        positions.push([p0.x, 0.0, p0.y]);
-        positions.push([p1.x, height, p1.y]);
-        positions.push([p1.x, 0.0, p1.y]);
+        positions.push([p0.x, y0 + height, p0.y]);
+        positions.push([p0.x, y0 - 0.25, p0.y]);
+        positions.push([p1.x, y1 + height, p1.y]);
+        positions.push([p1.x, y1 - 0.25, p1.y]);
         normals.extend([n_in_arr; 4]);
         uvs.extend([[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]]);
 
         // Back (outward-facing) quad with its own outward normal.
         let back = positions.len() as u32;
-        positions.push([p0.x, height, p0.y]);
-        positions.push([p0.x, 0.0, p0.y]);
-        positions.push([p1.x, height, p1.y]);
-        positions.push([p1.x, 0.0, p1.y]);
+        positions.push([p0.x, y0 + height, p0.y]);
+        positions.push([p0.x, y0 - 0.25, p0.y]);
+        positions.push([p1.x, y1 + height, p1.y]);
+        positions.push([p1.x, y1 - 0.25, p1.y]);
         normals.extend([n_out_arr; 4]);
         uvs.extend([[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]]);
 
@@ -1421,6 +1826,89 @@ fn build_barrier_wall_mesh(samples: &[TrackSample], side: f32) -> Mesh {
     .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
     .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
     .with_inserted_indices(Indices::U32(indices))
+}
+
+/// Builds concrete retaining walls along segments where surrounding hillside terrain
+/// differs significantly from the track corridor elevation.
+fn build_retaining_wall_mesh(track: &Track, side: f32) -> Option<Mesh> {
+    let samples = &track.samples;
+    let n = samples.len();
+    let mut positions = Vec::new();
+    let mut normals = Vec::new();
+    let mut uvs = Vec::new();
+    let mut indices = Vec::new();
+
+    for i in 0..n {
+        let a = &samples[i];
+        let b = &samples[(i + 1) % n];
+
+        let lat0 = side * (a.barrier_offset_for_side(side) + 0.55);
+        let lat1 = side * (b.barrier_offset_for_side(side) + 0.55);
+        let p0 = a.pos + a.normal * lat0;
+        let p1 = b.pos + b.normal * lat1;
+        let y_bar0 = a.surface_height_at_lateral(lat0, track.curb_width);
+        let y_bar1 = b.surface_height_at_lateral(lat1, track.curb_width);
+
+        let y_out0 = track.terrain_height_at(p0 + a.normal * (side * 5.0));
+        let y_out1 = track.terrain_height_at(p1 + b.normal * (side * 5.0));
+
+        if (y_out0 - y_bar0).abs() <= 0.45 && (y_out1 - y_bar1).abs() <= 0.45 {
+            continue;
+        }
+
+        let top0 = y_bar0.max(y_out0) + 0.30;
+        let bot0 = y_bar0.min(y_out0) - 0.55;
+        let top1 = y_bar1.max(y_out1) + 0.30;
+        let bot1 = y_bar1.min(y_out1) - 0.55;
+
+        let seg_dir = (p1 - p0).normalize_or_zero();
+        let n_in = if seg_dir.length_squared() > 1e-6 {
+            Vec2::new(seg_dir.y, -seg_dir.x) * (-side)
+        } else {
+            a.normal * (-side)
+        };
+        let n_in_arr = [n_in.x, 0.0, n_in.y];
+        let n_out_arr = [-n_in.x, 0.0, -n_in.y];
+
+        let front = positions.len() as u32;
+        positions.push([p0.x, top0, p0.y]);
+        positions.push([p0.x, bot0, p0.y]);
+        positions.push([p1.x, top1, p1.y]);
+        positions.push([p1.x, bot1, p1.y]);
+        normals.extend([n_in_arr; 4]);
+        uvs.extend([[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]]);
+
+        let back = positions.len() as u32;
+        positions.push([p0.x, top0, p0.y]);
+        positions.push([p0.x, bot0, p0.y]);
+        positions.push([p1.x, top1, p1.y]);
+        positions.push([p1.x, bot1, p1.y]);
+        normals.extend([n_out_arr; 4]);
+        uvs.extend([[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]]);
+
+        if side > 0.0 {
+            indices.extend([front, front + 1, front + 2, front + 2, front + 1, front + 3]);
+            indices.extend([back, back + 2, back + 1, back + 2, back + 3, back + 1]);
+        } else {
+            indices.extend([front, front + 2, front + 1, front + 2, front + 3, front + 1]);
+            indices.extend([back, back + 1, back + 2, back + 2, back + 1, back + 3]);
+        }
+    }
+
+    if positions.is_empty() {
+        return None;
+    }
+
+    Some(
+        Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+        .with_inserted_indices(Indices::U32(indices)),
+    )
 }
 
 pub(crate) fn merge_transformed_meshes(parts: &[(&Mesh, Transform)]) -> Option<Mesh> {

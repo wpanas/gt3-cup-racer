@@ -199,6 +199,8 @@ fn build_minimap_image(track: &Track, proj: &MinimapProjection) -> Image {
     }
 
     let pts: Vec<Vec2> = track.samples.iter().map(|s| proj.world_to_px(s.pos)).collect();
+    let (min_e, max_e) = track.elevation_bounds();
+    let elev_span = max_e - min_e;
     let s0_px = pts[0];
     let n0_px = Vec2::new(track.samples[0].normal.x, track.samples[0].normal.y);
     let sf_a = s0_px - n0_px * 4.5;
@@ -208,9 +210,13 @@ fn build_minimap_image(track: &Track, proj: &MinimapProjection) -> Image {
         for x in 0..size {
             let p = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
             let mut min_d = f32::INFINITY;
+            let mut best_i = 0usize;
             for i in 0..n {
                 let d = dist_to_segment(p, pts[i], pts[(i + 1) % n]);
-                min_d = min_d.min(d);
+                if d < min_d {
+                    min_d = d;
+                    best_i = i;
+                }
             }
             let sf_d = dist_to_segment(p, sf_a, sf_b);
 
@@ -224,9 +230,18 @@ fn build_minimap_image(track: &Track, proj: &MinimapProjection) -> Image {
             } else if min_d <= 4.3 {
                 let ribbon_alpha = ((2.75 - min_d) / 1.1).clamp(0.0, 1.0);
                 let casing_alpha = ((4.3 - min_d) / 1.1).clamp(0.0, 1.0);
-                let r = 12.0 + ribbon_alpha * 188.0;
-                let g = 18.0 + ribbon_alpha * 194.0;
-                let b = 30.0 + ribbon_alpha * 204.0;
+                // Subtle elevation tint: cool slate-blue at low valleys -> bright warm silver at high crests.
+                let elev_t = if elev_span > 0.5 {
+                    ((track.samples[best_i].elevation - min_e) / elev_span).clamp(0.0, 1.0)
+                } else {
+                    0.5
+                };
+                let tint_r = 152.0 + elev_t * 88.0;
+                let tint_g = 178.0 + elev_t * 54.0;
+                let tint_b = 216.0 - elev_t * 16.0;
+                let r = 12.0 + ribbon_alpha * (tint_r - 12.0);
+                let g = 18.0 + ribbon_alpha * (tint_g - 18.0);
+                let b = 30.0 + ribbon_alpha * (tint_b - 30.0);
                 let alpha = (casing_alpha * 0.78).max(ribbon_alpha * 0.92);
                 data[idx] = r.round() as u8;
                 data[idx + 1] = g.round() as u8;

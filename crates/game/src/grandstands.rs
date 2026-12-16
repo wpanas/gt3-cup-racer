@@ -348,8 +348,9 @@ pub fn spawn_grandstands(
     let mut screen_parts: Vec<(&Mesh, Transform)> = Vec::new();
 
     for (stand_idx, p) in placements.iter().enumerate() {
-        let base_tf =
-            Transform::from_xyz(p.pos.x, 0.0, p.pos.y).with_rotation(Quat::from_rotation_y(p.yaw));
+        let base_y = track.terrain_height_at(p.pos);
+        let base_tf = Transform::from_xyz(p.pos.x, base_y, p.pos.y)
+            .with_rotation(Quat::from_rotation_y(p.yaw));
         macro_rules! push_box {
             ($list:expr, $pos:expr, $size:expr $(,)?) => {
                 $list.push((
@@ -365,7 +366,12 @@ pub fn spawn_grandstands(
         let front_z = p.depth * 0.5;
         let back_z = -p.depth * 0.5;
 
-        // 1. Concrete plinth base, rear structural wall, and front parapet wall.
+        // 1. Concrete foundation skirt, plinth base, rear structural wall, and front parapet wall.
+        push_box!(
+            &mut concrete_parts,
+            Vec3::new(0.0, -1.75, 0.0),
+            Vec3::new(p.length, 3.5, p.depth),
+        );
         push_box!(
             &mut concrete_parts,
             Vec3::new(0.0, plinth_h * 0.5, 0.0),

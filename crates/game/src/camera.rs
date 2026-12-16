@@ -222,20 +222,21 @@ pub fn compute_desired_framing(
     let fov = preset.fov_radians();
 
     let speed = car.vel.length();
-    let raw_look = if speed > 1.0 {
+    let (raw_look, look_y) = if speed > 1.0 {
         let look_dist = (speed * preset.lookahead_seconds()).min(preset.max_lookahead());
         let vel_dir = car.vel / speed;
         let vel_look = vel_dir * look_dist;
 
         let proj = track.project_point(car.pos);
         let forward_alignment = vel_dir.dot(proj.tangent).clamp(0.0, 1.0);
-        let ahead_pt = track.sample_at_s(proj.s + look_dist * 1.45).pos;
-        let track_look = (ahead_pt - car.pos).normalize_or_zero() * look_dist;
+        let ahead_sample = track.sample_at_s(proj.s + look_dist * 1.45);
+        let track_look = (ahead_sample.pos - car.pos).normalize_or_zero() * look_dist;
 
         let track_weight = 0.50 * forward_alignment * ((speed - 2.0) / 8.0).clamp(0.0, 1.0);
-        vel_look.lerp(track_look, track_weight)
+        let y_target = car.elevation * 0.72 + ahead_sample.elevation * 0.28;
+        (vel_look.lerp(track_look, track_weight), y_target)
     } else {
-        Vec2::ZERO
+        (Vec2::ZERO, car.elevation)
     };
 
     let (x_half, z_near, z_far) = ground_view_spans(offset, fov, aspect);
@@ -243,7 +244,7 @@ pub fn compute_desired_framing(
     let look_z = raw_look.y.clamp(-z_near * 0.32, z_far * 0.36);
 
     CameraFraming {
-        look_target: Vec3::new(car.pos.x + look_x, 0.0, car.pos.y + look_z),
+        look_target: Vec3::new(car.pos.x + look_x, look_y, car.pos.y + look_z),
         offset,
         fov,
     }

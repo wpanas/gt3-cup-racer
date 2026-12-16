@@ -49,14 +49,24 @@ impl BotDriver {
         // Steer cleanly toward lookahead point with yaw damping.
         let steer = (desired_angle * 2.1 - car.angular_vel * 0.28).clamp(-1.0, 1.0);
 
-        // Scan upcoming curvature with kinematic braking envelope (`v^2 = v_corner^2 + 2 * a_brake * dist`).
+        // Scan upcoming curvature with kinematic braking envelope (`v^2 = v_corner^2 + 2 * a_brake * dist`),
+        // accounting for corner banking, crest/dip vertical load, and uphill/downhill braking grade.
         let mut target_speed = 72.0f32;
         for step in (6..=180).step_by(6) {
             let dist = step as f32;
             let s_ahead = track.sample_at_s(proj.s + dist);
             let k = s_ahead.curvature.abs().max(0.0025);
-            let v_corner = ((self.target_lateral_grip * 9.81) / k).sqrt().min(72.0);
-            let v_allowed = (v_corner * v_corner + 2.0 * 8.0 * (dist - 10.0).max(0.0)).sqrt();
+            // Positive bank_assist when banking tilts inward toward the turn.
+            let bank_assist = (s_ahead.bank * s_ahead.curvature.signum()).sin();
+            let eff_lat_grip = (self.target_lateral_grip + bank_assist * 0.65).max(0.65);
+            let mut v_corner = ((eff_lat_grip * 9.81) / k).sqrt().min(72.0);
+            // Refine once for crest unloading / dip compression.
+            let g_factor = ((9.81 + v_corner * v_corner * s_ahead.vertical_curvature) / 9.81)
+                .clamp(0.60, 1.30);
+            v_corner = ((eff_lat_grip * 9.81 * g_factor) / k).sqrt().min(72.0);
+
+            let a_brake = (8.0 + 9.81 * s_ahead.grade).clamp(5.2, 10.8);
+            let v_allowed = (v_corner * v_corner + 2.0 * a_brake * (dist - 10.0).max(0.0)).sqrt();
             target_speed = target_speed.min(v_allowed);
         }
 

@@ -1,4 +1,4 @@
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 
 /// Surface under a tire or car center.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +59,14 @@ pub struct TrackSample {
     pub right_curb: bool,
     pub left_gravel: bool,
     pub right_gravel: bool,
+    /// Centerline vertical elevation `y` in meters.
+    pub elevation: f32,
+    /// Longitudinal slope `dy/ds` (positive = uphill).
+    pub grade: f32,
+    /// Vertical curvature `d²y/ds²` in `1/m` (negative = crest, positive = dip).
+    pub vertical_curvature: f32,
+    /// Cross-section banking angle in radians (`> 0` = left-turn banking, right side higher).
+    pub bank: f32,
 }
 
 impl TrackSample {
@@ -69,6 +77,26 @@ impl TrackSample {
         } else {
             self.right_barrier_offset
         }
+    }
+
+    /// True 3D surface height `y` (meters) at a given signed lateral offset from centerline.
+    /// Banking applies across asphalt and curbs; runoff/gravel stays level with the outer curb edge.
+    pub fn surface_height_at_lateral(&self, lateral: f32, curb_width: f32) -> f32 {
+        let max_bank_lat = self.half_width + curb_width;
+        let banked_lat = lateral.clamp(-max_bank_lat, max_bank_lat);
+        self.elevation - banked_lat * self.bank.tan()
+    }
+
+    /// Unit 3D surface normal `(x, y, z)` at a given signed lateral offset from centerline.
+    pub fn surface_normal_3d(&self, lateral: f32, curb_width: f32) -> Vec3 {
+        let t3 = Vec3::new(self.tangent.x, self.grade, self.tangent.y).normalize_or_zero();
+        let bank_slope = if lateral.abs() <= self.half_width + curb_width {
+            -self.bank.tan()
+        } else {
+            0.0
+        };
+        let l3 = Vec3::new(self.normal.x, bank_slope, self.normal.y).normalize_or_zero();
+        t3.cross(l3).normalize_or_zero()
     }
 }
 
@@ -87,6 +115,30 @@ pub struct TrackProjection {
     pub half_width: f32,
     pub barrier_offset: f32,
     pub surface: SurfaceType,
+    /// True banked surface height `y` (meters) at `(s, lateral)`.
+    pub elevation: f32,
+    /// Centerline elevation `y` (meters) at `s`.
+    pub centerline_elevation: f32,
+    /// Longitudinal slope `dy/ds` at `s`.
+    pub grade: f32,
+    /// Vertical curvature `d²y/ds²` at `s`.
+    pub vertical_curvature: f32,
+    /// Cross-section banking angle in radians at `s`.
+    pub bank: f32,
+}
+
+impl TrackProjection {
+    /// Unit 3D surface normal `(x, y, z)` at the projected point.
+    pub fn surface_normal_3d(&self, curb_width: f32) -> Vec3 {
+        let t3 = Vec3::new(self.tangent.x, self.grade, self.tangent.y).normalize_or_zero();
+        let bank_slope = if self.lateral.abs() <= self.half_width + curb_width {
+            -self.bank.tan()
+        } else {
+            0.0
+        };
+        let l3 = Vec3::new(self.normal.x, bank_slope, self.normal.y).normalize_or_zero();
+        t3.cross(l3).normalize_or_zero()
+    }
 }
 
 /// Flat CSR 2D spatial hash grid accelerating closest-sample lookups.
@@ -226,37 +278,56 @@ pub struct Track {
     /// Normalized `[0, 1)` progress thresholds that must be crossed in order.
     pub checkpoints: [f32; 4],
     spatial_grid: TrackSpatialGrid,
+    terrain_anchors: Vec<(Vec2, f32)>,
+    min_elevation: f32,
+    max_elevation: f32,
+}
+
+#[derive(Clone, Copy)]
+struct TrackControlPoint {
+    pos: Vec2,
+    elevation: f32,
+    bank: f32,
 }
 
 impl Track {
     /// Builds the Stuttgart Cup Ring: a flowing ~1.3 km GT circuit with a fast sweeper,
-    /// heavy-braking hairpin with gravel trap, Porsche Esses, GT chicane, and final sweeper.
+    /// uphill T1 climb, downhill T3 braking, cresting Porsche Esses, and banked T9 sweeper.
     pub fn stuttgart_cup_ring() -> Self {
         let control_points = [
-            Vec2::new(0.0, -120.0),    // Start/Finish straight
-            Vec2::new(105.0, -120.0),  // End of main straight
-            Vec2::new(182.0, -106.0),  // T1 Nordkurve entry
-            Vec2::new(218.0, -52.0),   // T1 exit
-            Vec2::new(192.0, 12.0),    // Short chute
-            Vec2::new(162.0, 62.0),    // T2 infield flick
-            Vec2::new(202.0, 102.0),   // T3 Spitzkehre hairpin entry
-            Vec2::new(186.0, 146.0),   // T3 Spitzkehre hairpin exit
-            Vec2::new(124.0, 150.0),   // Hairpin straightaway
-            Vec2::new(62.0, 114.0),    // T4 Esses right
-            Vec2::new(2.0, 66.0),      // T5 Esses left
-            Vec2::new(-64.0, 96.0),    // T6 Esses exit
-            Vec2::new(-142.0, 118.0),  // Back straight entry
-            Vec2::new(-204.0, 80.0),   // T7 GT chicane entry
-            Vec2::new(-188.0, 22.0),   // T8 GT chicane apex
-            Vec2::new(-214.0, -44.0),  // T9 Sachs sweeper entry
-            Vec2::new(-176.0, -104.0), // T9 Sachs sweeper exit
-            Vec2::new(-98.0, -120.0),  // Straight lead-in
+            // (x, z, elevation_m, bank_deg; negative bank = right-turn inward banking)
+            (0.0, -120.0, 0.0, 0.0),      // Start/Finish straight
+            (105.0, -120.0, 1.0, 0.0),    // End of main straight
+            (182.0, -106.0, 6.5, -4.5),   // T1 Nordkurve entry (uphill + banked)
+            (218.0, -52.0, 12.5, -5.0),   // T1 exit
+            (192.0, 12.0, 15.5, -1.0),    // Short chute crest
+            (162.0, 62.0, 13.5, 1.5),     // T2 infield flick
+            (202.0, 102.0, 7.0, -2.5),    // T3 Spitzkehre hairpin entry (downhill braking)
+            (186.0, 146.0, 4.0, -3.5),    // T3 Spitzkehre hairpin exit (compression)
+            (124.0, 150.0, 5.5, 0.0),     // Hairpin straightaway
+            (62.0, 114.0, 11.0, -2.0),    // T4 Esses right
+            (2.0, 66.0, 14.0, -2.0),      // T5 Esses left crest (subtle crest + slight off-camber)
+            (-64.0, 96.0, 9.0, 2.5),      // T6 Esses exit (downhill drop)
+            (-142.0, 118.0, 7.5, 0.0),    // Back straight entry
+            (-204.0, 80.0, 10.5, -2.5),   // T7 GT chicane entry
+            (-188.0, 22.0, 8.5, 2.0),     // T8 GT chicane apex
+            (-214.0, -44.0, 4.5, -4.5),   // T9 Sachs sweeper entry
+            (-176.0, -104.0, 1.2, -5.5),  // T9 Sachs sweeper exit (positively banked)
+            (-98.0, -120.0, 0.0, 0.0),    // Straight lead-in
         ];
+        let pts: Vec<TrackControlPoint> = control_points
+            .iter()
+            .map(|&(x, z, elev, bank_deg)| TrackControlPoint {
+                pos: Vec2::new(x, z),
+                elevation: elev,
+                bank: (bank_deg as f32).to_radians(),
+            })
+            .collect();
 
         Self::from_closed_catmull_rom(
             "stuttgart_cup_ring",
             "Stuttgart Cup Ring",
-            &control_points,
+            &pts,
             7.2,
             560,
         )
@@ -267,11 +338,15 @@ impl Track {
     pub fn test_pad() -> Self {
         let r = 400.0;
         let n = 24;
-        let pts: Vec<Vec2> = (0..n)
+        let pts: Vec<TrackControlPoint> = (0..n)
             .map(|i| {
                 let a = i as f32 / n as f32 * std::f32::consts::TAU;
                 // Counter-clockwise in (x, z) starting at the bottom, heading +X at sample 0.
-                Vec2::new(r * a.sin(), -r * a.cos())
+                TrackControlPoint {
+                    pos: Vec2::new(r * a.sin(), -r * a.cos()),
+                    elevation: 0.0,
+                    bank: 0.0,
+                }
             })
             .collect();
         Self::from_closed_catmull_rom("test_pad", "Handling Test Pad", &pts, 120.0, 720)
@@ -280,7 +355,7 @@ impl Track {
     fn from_closed_catmull_rom(
         id: &str,
         name: &str,
-        pts: &[Vec2],
+        pts: &[TrackControlPoint],
         half_width: f32,
         target_samples: usize,
     ) -> Self {
@@ -294,23 +369,25 @@ impl Track {
             let p3 = pts[(i + 2) % n];
             for j in 0..dense_per_seg {
                 let t = j as f32 / dense_per_seg as f32;
-                dense.push(catmull_rom(p0, p1, p2, p3, t));
+                dense.push(catmull_rom_3d(p0, p1, p2, p3, t));
             }
         }
 
-        // Compute cumulative arc length along dense polyline.
+        // Compute cumulative arc length along dense polyline (in XZ).
         let m = dense.len();
         let mut cum = Vec::with_capacity(m + 1);
         cum.push(0.0f32);
         let mut total = 0.0f32;
         for i in 0..m {
             let next = dense[(i + 1) % m];
-            total += dense[i].distance(next);
+            total += dense[i].pos.distance(next.pos);
             cum.push(total);
         }
 
         // Resample evenly by arc length.
         let mut raw_pos = Vec::with_capacity(target_samples);
+        let mut raw_elev = Vec::with_capacity(target_samples);
+        let mut raw_bank = Vec::with_capacity(target_samples);
         let mut cursor = 0usize;
         for k in 0..target_samples {
             let target_s = (k as f32 / target_samples as f32) * total;
@@ -326,14 +403,64 @@ impl Track {
             };
             let p_a = dense[cursor];
             let p_b = dense[(cursor + 1) % m];
-            raw_pos.push(p_a.lerp(p_b, alpha));
+            raw_pos.push(p_a.pos.lerp(p_b.pos, alpha));
+            raw_elev.push(p_a.elevation + (p_b.elevation - p_a.elevation) * alpha);
+            raw_bank.push(p_a.bank + (p_b.bank - p_a.bank) * alpha);
         }
 
+        // Light circular 5-tap binomial smoothing on elevation and bank for kink-free grades/vertical curvature.
         let count = raw_pos.len();
+        for _ in 0..2 {
+            let prev_e = raw_elev.clone();
+            let prev_b = raw_bank.clone();
+            for i in 0..count {
+                let im2 = (i + count - 2) % count;
+                let im1 = (i + count - 1) % count;
+                let ip1 = (i + 1) % count;
+                let ip2 = (i + 2) % count;
+                raw_elev[i] = (prev_e[im2]
+                    + 4.0 * prev_e[im1]
+                    + 6.0 * prev_e[i]
+                    + 4.0 * prev_e[ip1]
+                    + prev_e[ip2])
+                    / 16.0;
+                raw_bank[i] = (prev_b[im2]
+                    + 4.0 * prev_b[im1]
+                    + 6.0 * prev_b[i]
+                    + 4.0 * prev_b[ip1]
+                    + prev_b[ip2])
+                    / 16.0;
+            }
+        }
+
         let ds = total / count as f32;
+        let grades: Vec<f32> = (0..count)
+            .map(|i| {
+                let prev_e = raw_elev[(i + count - 1) % count];
+                let next_e = raw_elev[(i + 1) % count];
+                (next_e - prev_e) / (2.0 * ds).max(1e-4)
+            })
+            .collect();
+        let mut vert_curv: Vec<f32> = (0..count)
+            .map(|i| {
+                let prev_g = grades[(i + count - 1) % count];
+                let next_g = grades[(i + 1) % count];
+                (next_g - prev_g) / (2.0 * ds).max(1e-4)
+            })
+            .collect();
+        let vc_prev = vert_curv.clone();
+        for i in 0..count {
+            vert_curv[i] = (vc_prev[(i + count - 1) % count]
+                + 2.0 * vc_prev[i]
+                + vc_prev[(i + 1) % count])
+                * 0.25;
+        }
+
         let curb_width = 1.35f32;
         let gravel_width = 9.5f32;
         let mut samples = Vec::with_capacity(count);
+        let mut min_elevation = f32::INFINITY;
+        let mut max_elevation = f32::NEG_INFINITY;
 
         for i in 0..count {
             let prev = raw_pos[(i + count - 1) % count];
@@ -349,11 +476,9 @@ impl Track {
             // Cross in (x, z) where left is (t.y, -t.x): dot(t_next - t_prev, normal) / ds
             let curvature = (t_next - t_prev).dot(normal) / ds.max(1e-4);
 
-            let abs_k = curvature.abs();
-            // Gravel traps on the outside of sharp braking corners.
-            let sharp_corner = abs_k > 0.0155;
-            let left_gravel = sharp_corner && curvature < -0.0155;
-            let right_gravel = sharp_corner && curvature > 0.0155;
+            let elev = raw_elev[i];
+            min_elevation = min_elevation.min(elev);
+            max_elevation = max_elevation.max(elev);
 
             samples.push(TrackSample {
                 pos: curr,
@@ -366,9 +491,25 @@ impl Track {
                 right_barrier_offset: half_width + 7.5,
                 left_curb: false,
                 right_curb: false,
-                left_gravel,
-                right_gravel,
+                left_gravel: false,
+                right_gravel: false,
+                elevation: elev,
+                grade: grades[i],
+                vertical_curvature: vert_curv[i],
+                bank: raw_bank[i],
             });
+        }
+
+        // Assign gravel traps from 5-sample smoothed curvature so Catmull-Rom jitter
+        // never splits a corner's gravel trap into striped bands.
+        for i in 0..count {
+            let mut sum_k = 0.0f32;
+            for d in -2isize..=2 {
+                sum_k += samples[(i as isize + d).rem_euclid(count as isize) as usize].curvature;
+            }
+            let k_smooth = sum_k / 5.0;
+            samples[i].left_gravel = k_smooth < -0.0155;
+            samples[i].right_gravel = k_smooth > 0.0155;
         }
 
         // Extend gravel traps 2 samples past tight apexes.
@@ -384,6 +525,29 @@ impl Track {
             }
         }
 
+        // Bridge any tiny <= 3-sample gap between adjacent gravel runs on the same side.
+        let ext_samples = samples.clone();
+        for i in 0..count {
+            let has_before = |side_left: bool| -> bool {
+                (1..=3).any(|d| {
+                    let s = &ext_samples[(i + count - d) % count];
+                    if side_left { s.left_gravel } else { s.right_gravel }
+                })
+            };
+            let has_after = |side_left: bool| -> bool {
+                (1..=3).any(|d| {
+                    let s = &ext_samples[(i + d) % count];
+                    if side_left { s.left_gravel } else { s.right_gravel }
+                })
+            };
+            if has_before(true) && has_after(true) {
+                samples[i].left_gravel = true;
+            }
+            if has_before(false) && has_after(false) {
+                samples[i].right_gravel = true;
+            }
+        }
+
         assign_fia_curbs(&mut samples);
 
         let left_offsets = compute_smooth_barrier_offsets(&samples, curb_width, gravel_width, 1.0);
@@ -395,6 +559,11 @@ impl Track {
         }
 
         let spatial_grid = TrackSpatialGrid::build(&samples, 24.0);
+        let terrain_anchors: Vec<(Vec2, f32)> = samples
+            .iter()
+            .step_by(8)
+            .map(|s| (s.pos, s.elevation))
+            .collect();
 
         Self {
             id: id.to_string(),
@@ -405,7 +574,56 @@ impl Track {
             gravel_width,
             checkpoints: [0.20, 0.45, 0.70, 0.90],
             spatial_grid,
+            terrain_anchors,
+            min_elevation,
+            max_elevation,
         }
+    }
+
+    /// Returns `(min_elevation, max_elevation)` in meters across the track centerline.
+    pub fn elevation_bounds(&self) -> (f32, f32) {
+        (self.min_elevation, self.max_elevation)
+    }
+
+    /// Seamless terrain height `y` (meters) at any world `(x, z)` position.
+    /// Matches the track + runoff + barrier corridor exactly, then smoothly blends to an
+    /// IDW-interpolated infield/outfield surface and gentle outer stadium hills.
+    pub fn terrain_height_at(&self, pos: Vec2) -> f32 {
+        if (self.max_elevation - self.min_elevation).abs() < 1e-4 && self.min_elevation.abs() < 1e-4 {
+            return 0.0;
+        }
+        let proj = self.project_point(pos);
+        let dist_past_barrier = (proj.lateral.abs() - (proj.barrier_offset + 4.5)).max(0.0);
+        if dist_past_barrier <= 0.0 {
+            return proj.elevation;
+        }
+
+        let mut weight_sum = 0.0f32;
+        let mut weighted_h = 0.0f32;
+        const IDW_REG_SQ: f32 = 34.0 * 34.0;
+        for &(a_pos, a_elev) in &self.terrain_anchors {
+            let d2 = pos.distance_squared(a_pos) + IDW_REG_SQ;
+            let w = 1.0 / (d2 * d2);
+            weight_sum += w;
+            weighted_h += w * a_elev;
+        }
+        let idw_h = if weight_sum > 1e-12 {
+            weighted_h / weight_sum
+        } else {
+            proj.elevation
+        };
+
+        // Far outside the circuit, gently undulate outer stadium hills.
+        let outer_t = ((dist_past_barrier - 35.0) / 140.0).clamp(0.0, 1.0);
+        let outer_smooth = outer_t * outer_t * (3.0 - 2.0 * outer_t);
+        let outer_wave = ((pos.x * 0.0085).sin() * (pos.y * 0.0095).cos() * 4.2
+            + (pos.x * 0.004 - pos.y * 0.005).sin() * 2.6)
+            * outer_smooth;
+        let bg_h = idw_h + outer_wave;
+
+        let blend_t = (dist_past_barrier / 28.0).clamp(0.0, 1.0);
+        let blend = blend_t * blend_t * (3.0 - 2.0 * blend_t);
+        proj.elevation + (bg_h - proj.elevation) * blend
     }
 
     /// Samples track centerline properties at an arbitrary arc-length `s`.
@@ -437,6 +655,10 @@ impl Track {
             right_curb: a.right_curb,
             left_gravel: a.left_gravel,
             right_gravel: a.right_gravel,
+            elevation: a.elevation + (b.elevation - a.elevation) * t,
+            grade: a.grade + (b.grade - a.grade) * t,
+            vertical_curvature: a.vertical_curvature + (b.vertical_curvature - a.vertical_curvature) * t,
+            bank: a.bank + (b.bank - a.bank) * t,
         }
     }
 
@@ -493,6 +715,12 @@ impl Track {
 
         let active = if t < 0.5 { a } else { b };
         let surface = self.classify_surface(active, lateral, half_width);
+        let centerline_elevation = a.elevation + (b.elevation - a.elevation) * t;
+        let grade = a.grade + (b.grade - a.grade) * t;
+        let vertical_curvature = a.vertical_curvature + (b.vertical_curvature - a.vertical_curvature) * t;
+        let bank = a.bank + (b.bank - a.bank) * t;
+        let max_bank_lat = half_width + self.curb_width;
+        let elevation = centerline_elevation - lateral.clamp(-max_bank_lat, max_bank_lat) * bank.tan();
 
         TrackProjection {
             sample_index: if t < 0.5 { a_idx } else { b_idx },
@@ -504,6 +732,11 @@ impl Track {
             half_width,
             barrier_offset,
             surface,
+            elevation,
+            centerline_elevation,
+            grade,
+            vertical_curvature,
+            bank,
         }
     }
 
@@ -541,12 +774,19 @@ impl Track {
     }
 }
 
-fn catmull_rom(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, t: f32) -> Vec2 {
-    // Centripetal Catmull-Rom (alpha = 0.5) prevents cusps and tight radius spikes.
+fn catmull_rom_3d(
+    p0: TrackControlPoint,
+    p1: TrackControlPoint,
+    p2: TrackControlPoint,
+    p3: TrackControlPoint,
+    t: f32,
+) -> TrackControlPoint {
+    // Centripetal Catmull-Rom (alpha = 0.5) in XZ prevents cusps and tight radius spikes;
+    // elevation and bank use the exact same chord-length knot parameterization so 3D stays synced.
     let alpha = 0.5;
-    let d01 = p0.distance(p1).max(1e-3).powf(alpha);
-    let d12 = p1.distance(p2).max(1e-3).powf(alpha);
-    let d23 = p2.distance(p3).max(1e-3).powf(alpha);
+    let d01 = p0.pos.distance(p1.pos).max(1e-3).powf(alpha);
+    let d12 = p1.pos.distance(p2.pos).max(1e-3).powf(alpha);
+    let d23 = p2.pos.distance(p3.pos).max(1e-3).powf(alpha);
 
     let t0 = 0.0;
     let t1 = t0 + d01;
@@ -554,14 +794,27 @@ fn catmull_rom(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, t: f32) -> Vec2 {
     let t3 = t2 + d23;
     let u = t1 + t * (t2 - t1);
 
-    let a1 = p0 * ((t1 - u) / (t1 - t0)) + p1 * ((u - t0) / (t1 - t0));
-    let a2 = p1 * ((t2 - u) / (t2 - t1)) + p2 * ((u - t1) / (t2 - t1));
-    let a3 = p2 * ((t3 - u) / (t3 - t2)) + p3 * ((u - t2) / (t3 - t2));
+    let interp = |v0: Vec2, v1: Vec2, v2: Vec2, v3: Vec2| -> Vec2 {
+        let a1 = v0 * ((t1 - u) / (t1 - t0)) + v1 * ((u - t0) / (t1 - t0));
+        let a2 = v1 * ((t2 - u) / (t2 - t1)) + v2 * ((u - t1) / (t2 - t1));
+        let a3 = v2 * ((t3 - u) / (t3 - t2)) + v3 * ((u - t2) / (t3 - t2));
+        let b1 = a1 * ((t2 - u) / (t2 - t0)) + a2 * ((u - t0) / (t2 - t0));
+        let b2 = a2 * ((t3 - u) / (t3 - t1)) + a3 * ((u - t1) / (t3 - t1));
+        b1 * ((t2 - u) / (t2 - t1)) + b2 * ((u - t1) / (t2 - t1))
+    };
 
-    let b1 = a1 * ((t2 - u) / (t2 - t0)) + a2 * ((u - t0) / (t2 - t0));
-    let b2 = a2 * ((t3 - u) / (t3 - t1)) + a3 * ((u - t1) / (t3 - t1));
-
-    b1 * ((t2 - u) / (t2 - t1)) + b2 * ((u - t1) / (t2 - t1))
+    let pos = interp(p0.pos, p1.pos, p2.pos, p3.pos);
+    let eb = interp(
+        Vec2::new(p0.elevation, p0.bank),
+        Vec2::new(p1.elevation, p1.bank),
+        Vec2::new(p2.elevation, p2.bank),
+        Vec2::new(p3.elevation, p3.bank),
+    );
+    TrackControlPoint {
+        pos,
+        elevation: eb.x,
+        bank: eb.y,
+    }
 }
 
 /// Assigns corner-aware FIA racing-line curbs across a closed track loop:
@@ -1114,5 +1367,50 @@ mod tests {
                 "Expected no curbs on test_pad at sample {i}"
             );
         }
+    }
+
+    #[test]
+    fn stuttgart_cup_ring_elevation_profile_and_normals_are_valid() {
+        let track = Track::stuttgart_cup_ring();
+        let (min_e, max_e) = track.elevation_bounds();
+        assert!(
+            max_e - min_e >= 13.0 && max_e - min_e <= 20.0,
+            "Expected ~14-18m elevation range, got {:.2}m ({min_e:.2}..{max_e:.2})",
+            max_e - min_e
+        );
+        assert!(
+            track.samples[0].elevation.abs() < 0.35,
+            "Expected level start/finish straight, got {:.2}m",
+            track.samples[0].elevation
+        );
+
+        let mut max_grade = 0.0f32;
+        for (i, s) in track.samples.iter().enumerate() {
+            max_grade = max_grade.max(s.grade.abs());
+            let n_center = s.surface_normal_3d(0.0, track.curb_width);
+            assert!(
+                (n_center.length() - 1.0).abs() < 1e-4 && n_center.y > 0.95,
+                "Invalid upward surface normal at {i}: {n_center:?}"
+            );
+            assert!(
+                track.terrain_height_at(s.pos).is_finite()
+                    && (track.terrain_height_at(s.pos) - s.elevation).abs() < 0.05,
+                "Terrain height at centerline {i} should match track elevation"
+            );
+        }
+        assert!(
+            max_grade <= 0.13,
+            "Expected smooth GT grades <= 13%, got {:.1}%",
+            max_grade * 100.0
+        );
+    }
+
+    #[test]
+    fn test_pad_remains_completely_flat() {
+        let track = Track::test_pad();
+        let (min_e, max_e) = track.elevation_bounds();
+        assert_eq!(min_e, 0.0);
+        assert_eq!(max_e, 0.0);
+        assert_eq!(track.terrain_height_at(Vec2::new(150.0, -40.0)), 0.0);
     }
 }
