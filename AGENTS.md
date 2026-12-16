@@ -1,5 +1,15 @@
 # GT3 Cup Racer — Agent & Developer Guide
 
+## Mandatory Pre-Work Git Sync
+Before reading/editing files or starting any task (especially in a newly created worktree or conversation), **always** fetch and sync with the latest `origin/main` so you never work on a stale `main`:
+
+```sh
+./scripts/sync-main.sh
+```
+
+- In a worktree, run `./scripts/sync-main.sh` outside the sandbox (`BypassSandbox: true`) because `.git` points to the main repository's `.git` directory and `git fetch` requires network access.
+- If the working tree already has uncommitted changes, commit/stash or resolve them before syncing; never silently proceed on an outdated `main`.
+
 ## Architecture
 - `crates/sim`: Pure-Rust deterministic racing simulation (`glam`, `serde`, `serde_json` only — **zero Bevy/GPU dependencies**). Contains track geometry, Porsche GT Cup vehicle physics, ghost recording/interpolation, session loop, and an automated `BotDriver` + `sim-bench` telemetry harness.
 - `crates/game`: Thin Bevy `0.20.1` rendering, input, audio-free HUD, skidmarks, camera, and persistence shell targeting both **native desktop (macOS Metal)** and **web (`wasm32-unknown-unknown` via `trunk`)**.
