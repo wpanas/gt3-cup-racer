@@ -6,19 +6,21 @@
 
 Keeping all physics, track math, and lap/ghost logic in `crates/sim` gives agents sub-second test and telemetry feedback without waiting on Bevy/wgpu compilation.
 
-## Worktree & Fast-Compile Workflow
-All feature work should happen in isolated git worktrees under `.worktrees/` so worktrees share the exact same Cargo target cache (`<git-common-dir>/target-cache`) and `sccache` cache (`<git-common-dir>/sccache`) via `scripts/env.sh`:
+## Shared Build Cache & Fast-Compile Workflow
+All scripts in `scripts/` source `scripts/env.sh`, which shares a single `CARGO_TARGET_DIR` across the main checkout and all Git/Antigravity worktrees (disabled automatically in `CI`, and overridable by pre-setting `CARGO_TARGET_DIR`):
+- **macOS**: `~/Library/Caches/gt3-cup-racer/target`
+- **Linux**: `${XDG_CACHE_HOME:-~/.cache}/gt3-cup-racer/target`
+
+**Never run bare `cargo` directly in a worktree** — it bypasses `scripts/env.sh`, loses the shared Bevy/dependency cache, and creates a multi-GB local `target/` folder. Always use `./scripts/check.sh`, the other `./scripts/*.sh` entrypoints, or the `./scripts/cargo.sh` wrapper for ad-hoc Cargo commands:
 
 ```sh
-./scripts/worktree.sh new <feature-name>
-cd .worktrees/<feature-name>
 ./scripts/check.sh fast
+./scripts/cargo.sh test -p sim <test-name>
 ```
 
-To list or remove worktrees:
+To wipe the shared build cache if ever needed (macOS):
 ```sh
-./scripts/worktree.sh list
-./scripts/worktree.sh remove <feature-name>
+rm -rf ~/Library/Caches/gt3-cup-racer/target
 ```
 
 Note: Native dev runs use `--features dev-fast` (`bevy/dynamic_linking`) via `./scripts/run-native.sh`. Never enable `dev-fast` for `wasm32` or release builds.
@@ -55,7 +57,7 @@ Note: `bevy` in workspace `Cargo.toml` uses `default-features = false` with an e
 
 ### Pre-Merge Gate & Zero-Tolerance Policy
 - **Never ignore or dismiss a failing `./scripts/check.sh` check (including `sim-bench` or `clippy`) as "pre-existing" or "unrelated".** All checks must pass green before committing or merging; if `main` is broken, fix it or escalate as a blocker.
-- Version-controlled Git hooks live in `.githooks/` (`pre-commit`, `pre-merge-commit`, `pre-push`) and are enabled via `./scripts/install-hooks.sh` (and automatically by `./scripts/worktree.sh new`). Never bypass hooks with `--no-verify`.
+- Version-controlled Git hooks live in `.githooks/` (`pre-commit`, `pre-merge-commit`, `pre-push`) and are enabled via `./scripts/install-hooks.sh`. Never bypass hooks with `--no-verify`.
 - Prefer `git merge --no-ff` so `pre-merge-commit` runs on the merged tree before creating the merge commit; for any fast-forward merge into `main`, run `./scripts/check.sh full` immediately beforehand.
 
 ## Video Proof Capture (Max 720p)
