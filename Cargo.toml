@@ -147,11 +147,12 @@ opt-level = 2
 [profile.dev-play.package.cpal]
 opt-level = 2
 
+# Keep `strip` off for WASM so `wasm-ld` preserves the `target_features` custom section
+# required by `wasm-bindgen`; release builds strip/optimize afterward via `wasm-opt`.
 [profile.wasm-dev]
 inherits = "release"
 opt-level = 2
 debug = false
-strip = "symbols"
 lto = false
 incremental = true
 
@@ -161,6 +162,5 @@ opt-level = 0
 [profile.wasm-release]
 inherits = "release"
 opt-level = "s"
-strip = "symbols"
 lto = "thin"
 codegen-units = 1

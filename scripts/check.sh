@@ -55,6 +55,11 @@ run_web() {
     trunk build
 }
 
+run_web_release() {
+    echo "==> [web-release] trunk build --release"
+    trunk build --release --cargo-profile wasm-release --dist dist --public-url ./
+}
+
 case "$mode" in
     fast)
         run_fast
@@ -71,12 +76,15 @@ case "$mode" in
     web)
         run_web
         ;;
+    web-release)
+        run_web_release
+        ;;
     all)
         run_full
         run_web
         ;;
     *)
-        echo "Usage: $0 {fast|native|wasm|full|web|all}" >&2
+        echo "Usage: $0 {fast|native|wasm|full|web|web-release|all}" >&2
         exit 1
         ;;
 esac

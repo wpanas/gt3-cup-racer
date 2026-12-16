@@ -38,7 +38,7 @@ jobs:
         uses: actions/configure-pages@v6
 
       - name: Build web bundle
-        run: trunk build --cargo-profile wasm-release --dist dist --public-url ./
+        run: trunk build --release --cargo-profile wasm-release --dist dist --public-url ./
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
