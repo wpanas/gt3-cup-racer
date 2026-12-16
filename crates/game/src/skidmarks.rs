@@ -9,10 +9,10 @@ use sim::{CarParams, CarState, SurfaceType, Track};
 
 const MAX_SKIDMARKS: usize = 360;
 const MAX_TERRAIN_TRACK_QUADS: usize = 8192;
-const MAX_SMOKE_PUFFS: usize = 64;
+const MAX_SMOKE_PUFFS: usize = 220;
 const MAX_IMPACT_SPARKS: usize = 36;
 const MAX_GHOST_TRAIL_QUADS: usize = 240;
-const SMOKE_OPACITY_LEVELS: usize = 8;
+const SMOKE_OPACITY_LEVELS: usize = 16;
 
 const GRASS_TRACK_Y: f32 = -0.038;
 const GRAVEL_TRACK_Y: f32 = -0.006;
@@ -23,8 +23,10 @@ const GRAVEL_TRACK_WIDTHS: (f32, f32) = (0.32, 0.36);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ParticleKind {
-    Smoke,
     Spray,
+    DriftMist,
+    DriftMistBrake,
+    FrontSpray,
     Dirt,
 }
 
@@ -33,8 +35,15 @@ pub struct SmokePuff {
     pub age: f32,
     pub max_age: f32,
     pub velocity: Vec3,
-    pub start_scale: f32,
-    pub end_scale: f32,
+    pub yaw: f32,
+    pub start_len: f32,
+    pub end_len: f32,
+    pub start_width: f32,
+    pub end_width: f32,
+    pub drag: f32,
+    pub lift: f32,
+    pub fade_in_frac: f32,
+    pub peak_opacity: f32,
     pub opacity_bucket: u8,
     pub kind: ParticleKind,
 }
@@ -76,12 +85,15 @@ pub struct EffectsPool {
     gravel_tracks: TerrainTrackLayer,
     wheel_anchors: [Option<WheelTrackAnchor>; 4],
     smoke_entities: Vec<Entity>,
-    smoke_palette: Vec<Handle<StandardMaterial>>,
     spray_palette: Vec<Handle<StandardMaterial>>,
+    drift_mist_palette: Vec<Handle<StandardMaterial>>,
+    drift_mist_brake_palette: Vec<Handle<StandardMaterial>>,
+    front_spray_palette: Vec<Handle<StandardMaterial>>,
     dirt_palette: Vec<Handle<StandardMaterial>>,
     smoke_cursor: usize,
-    smoke_cooldown: f32,
+    drift_mist_cooldown: f32,
     spray_cooldown: f32,
+    front_spray_cooldown: f32,
     dirt_cooldown: f32,
     spark_entities: Vec<Entity>,
     spark_cursor: usize,
@@ -120,8 +132,10 @@ impl EffectsPool {
 
     fn palette_for(&self, kind: ParticleKind) -> &[Handle<StandardMaterial>] {
         match kind {
-            ParticleKind::Smoke => &self.smoke_palette,
             ParticleKind::Spray => &self.spray_palette,
+            ParticleKind::DriftMist => &self.drift_mist_palette,
+            ParticleKind::DriftMistBrake => &self.drift_mist_brake_palette,
+            ParticleKind::FrontSpray => &self.front_spray_palette,
             ParticleKind::Dirt => &self.dirt_palette,
         }
     }
@@ -186,13 +200,60 @@ pub fn setup_effects_pool(
     spawn_effects_pool(&mut commands, &mut meshes, &mut materials, &mut images);
 }
 
+fn build_unlit_palette(
+    materials: &mut Assets<StandardMaterial>,
+    texture: &Handle<Image>,
+    rgb: [f32; 3],
+    max_alpha: f32,
+    emissive: [f32; 3],
+) -> Vec<Handle<StandardMaterial>> {
+    (0..SMOKE_OPACITY_LEVELS)
+        .map(|b| {
+            let alpha = ((b as f32 + 1.0) / SMOKE_OPACITY_LEVELS as f32) * max_alpha;
+            materials.add(StandardMaterial {
+                base_color: Color::srgba(rgb[0], rgb[1], rgb[2], alpha),
+                base_color_texture: Some(texture.clone()),
+                emissive: LinearRgba::rgb(emissive[0], emissive[1], emissive[2]),
+                alpha_mode: AlphaMode::Blend,
+                double_sided: true,
+                cull_mode: None,
+                unlit: true,
+                ..default()
+            })
+        })
+        .collect()
+}
+
+/// Builds a horizontal XZ unit quad (`[-0.5, 0.0, -0.5]` to `[0.5, 0.0, 0.5]`) for ground-skimming vapor sheets.
+fn build_particle_mist_mesh() -> Mesh {
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(
+        Mesh::ATTRIBUTE_POSITION,
+        vec![
+            [-0.5, 0.0, -0.5],
+            [0.5, 0.0, -0.5],
+            [-0.5, 0.0, 0.5],
+            [0.5, 0.0, 0.5],
+        ],
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; 4])
+    .with_inserted_attribute(
+        Mesh::ATTRIBUTE_UV_0,
+        vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]],
+    )
+    .with_inserted_indices(Indices::U32(vec![0, 2, 1, 1, 2, 3]))
+}
+
 pub fn spawn_effects_pool(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
 ) {
-    let puff_tex = images.add(crate::textures::generate_soft_puff_texture(64));
+    let wet_mist_tex = images.add(crate::textures::generate_wet_mist_texture(96));
     let skid_mesh = meshes.add(build_quad_ring_mesh(MAX_SKIDMARKS));
     let skid_mat = materials.add(StandardMaterial {
         base_color: Color::srgba(0.04, 0.04, 0.05, 0.62),
@@ -227,41 +288,40 @@ pub fn spawn_effects_pool(
         0.03,
     );
 
-    let smoke_palette: Vec<Handle<StandardMaterial>> = (0..SMOKE_OPACITY_LEVELS)
-        .map(|b| {
-            let alpha = ((b as f32 + 1.0) / SMOKE_OPACITY_LEVELS as f32) * 0.52;
-            materials.add(StandardMaterial {
-                base_color: Color::srgba(0.86, 0.89, 0.94, alpha),
-                base_color_texture: Some(puff_tex.clone()),
-                alpha_mode: AlphaMode::Blend,
-                double_sided: true,
-                cull_mode: None,
-                perceptual_roughness: 1.0,
-                ..default()
-            })
-        })
-        .collect();
-    let spray_palette: Vec<Handle<StandardMaterial>> = (0..SMOKE_OPACITY_LEVELS)
-        .map(|b| {
-            let alpha = ((b as f32 + 1.0) / SMOKE_OPACITY_LEVELS as f32) * 0.24;
-            materials.add(StandardMaterial {
-                base_color: Color::srgba(0.76, 0.88, 1.0, alpha),
-                base_color_texture: Some(puff_tex.clone()),
-                emissive: LinearRgba::rgb(0.06, 0.11, 0.20),
-                alpha_mode: AlphaMode::Blend,
-                double_sided: true,
-                cull_mode: None,
-                unlit: true,
-                ..default()
-            })
-        })
-        .collect();
+    let spray_palette = build_unlit_palette(
+        materials,
+        &wet_mist_tex,
+        [0.75, 0.87, 1.0],
+        0.12,
+        [0.04, 0.08, 0.16],
+    );
+    let drift_mist_palette = build_unlit_palette(
+        materials,
+        &wet_mist_tex,
+        [0.78, 0.89, 1.0],
+        0.17,
+        [0.06, 0.11, 0.21],
+    );
+    let drift_mist_brake_palette = build_unlit_palette(
+        materials,
+        &wet_mist_tex,
+        [0.88, 0.68, 0.74],
+        0.17,
+        [0.18, 0.05, 0.07],
+    );
+    let front_spray_palette = build_unlit_palette(
+        materials,
+        &wet_mist_tex,
+        [0.80, 0.90, 1.0],
+        0.12,
+        [0.06, 0.10, 0.18],
+    );
     let dirt_palette: Vec<Handle<StandardMaterial>> = (0..SMOKE_OPACITY_LEVELS)
         .map(|b| {
-            let alpha = ((b as f32 + 1.0) / SMOKE_OPACITY_LEVELS as f32) * 0.54;
+            let alpha = ((b as f32 + 1.0) / SMOKE_OPACITY_LEVELS as f32) * 0.26;
             materials.add(StandardMaterial {
-                base_color: Color::srgba(0.62, 0.50, 0.35, alpha),
-                base_color_texture: Some(puff_tex.clone()),
+                base_color: Color::srgba(0.56, 0.45, 0.32, alpha),
+                base_color_texture: Some(wet_mist_tex.clone()),
                 alpha_mode: AlphaMode::Blend,
                 double_sided: true,
                 cull_mode: None,
@@ -271,28 +331,8 @@ pub fn spawn_effects_pool(
         })
         .collect();
 
-    let smoke_mesh = meshes.add(
-        Mesh::new(
-            PrimitiveTopology::TriangleList,
-            RenderAssetUsages::RENDER_WORLD,
-        )
-        .with_inserted_attribute(
-            Mesh::ATTRIBUTE_POSITION,
-            vec![
-                [-0.75, 0.0, -0.75],
-                [0.75, 0.0, -0.75],
-                [-0.75, 0.0, 0.75],
-                [0.75, 0.0, 0.75],
-            ],
-        )
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; 4])
-        .with_inserted_attribute(
-            Mesh::ATTRIBUTE_UV_0,
-            vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]],
-        )
-        .with_inserted_indices(Indices::U32(vec![0, 2, 1, 1, 2, 3])),
-    );
-    let default_smoke_mat = smoke_palette[SMOKE_OPACITY_LEVELS - 1].clone();
+    let mist_mesh = meshes.add(build_particle_mist_mesh());
+    let default_spray_mat = spray_palette[0].clone();
     let mut smoke_entities = Vec::with_capacity(MAX_SMOKE_PUFFS);
     for _ in 0..MAX_SMOKE_PUFFS {
         let e = commands
@@ -301,13 +341,20 @@ pub fn spawn_effects_pool(
                     age: 1.0,
                     max_age: 0.65,
                     velocity: Vec3::ZERO,
-                    start_scale: 0.75,
-                    end_scale: 2.8,
-                    opacity_bucket: (SMOKE_OPACITY_LEVELS - 1) as u8,
-                    kind: ParticleKind::Smoke,
+                    yaw: 0.0,
+                    start_len: 2.0,
+                    end_len: 3.5,
+                    start_width: 0.8,
+                    end_width: 1.6,
+                    drag: 2.4,
+                    lift: 0.2,
+                    fade_in_frac: 0.18,
+                    peak_opacity: 1.0,
+                    opacity_bucket: 0,
+                    kind: ParticleKind::Spray,
                 },
-                Mesh3d(smoke_mesh.clone()),
-                MeshMaterial3d(default_smoke_mat.clone()),
+                Mesh3d(mist_mesh.clone()),
+                MeshMaterial3d(default_spray_mat.clone()),
                 Transform::default(),
                 Visibility::Hidden,
                 NotShadowCaster,
@@ -369,12 +416,15 @@ pub fn spawn_effects_pool(
         gravel_tracks,
         wheel_anchors: [None; 4],
         smoke_entities,
-        smoke_palette,
         spray_palette,
+        drift_mist_palette,
+        drift_mist_brake_palette,
+        front_spray_palette,
         dirt_palette,
         smoke_cursor: 0,
-        smoke_cooldown: 0.0,
+        drift_mist_cooldown: 0.0,
         spray_cooldown: 0.0,
+        front_spray_cooldown: 0.0,
         dirt_cooldown: 0.0,
         spark_entities,
         spark_cursor: 0,
@@ -397,8 +447,9 @@ pub fn clear_skidmarks(
     pool.skid_cooldown = 0.0;
     pool.wheel_anchors = [None; 4];
     pool.smoke_cursor = 0;
-    pool.smoke_cooldown = 0.0;
+    pool.drift_mist_cooldown = 0.0;
     pool.spray_cooldown = 0.0;
+    pool.front_spray_cooldown = 0.0;
     pool.dirt_cooldown = 0.0;
     pool.spark_cursor = 0;
     pool.pending_sparks = None;
@@ -520,7 +571,41 @@ fn next_rand_unit(seed: &mut u32) -> f32 {
     (*seed & 0x00FF_FFFF) as f32 / 16_777_215.0
 }
 
-#[allow(clippy::too_many_arguments)]
+struct ParticleSpec {
+    pos: Vec3,
+    velocity: Vec3,
+    yaw: f32,
+    max_age: f32,
+    start_len: f32,
+    end_len: f32,
+    start_width: f32,
+    end_width: f32,
+    drag: f32,
+    lift: f32,
+    fade_in_frac: f32,
+    peak_opacity: f32,
+    kind: ParticleKind,
+}
+
+#[inline]
+fn compute_opacity_bucket(progress: f32, fade_in_frac: f32, peak_opacity: f32) -> u8 {
+    let fade_in = if fade_in_frac > 0.001 {
+        (progress / fade_in_frac).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    let fade_out_t = if progress > fade_in_frac {
+        ((progress - fade_in_frac) / (1.0 - fade_in_frac).max(0.001)).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let fade_out = (1.0 - fade_out_t).powf(1.45);
+    let alpha_norm = (fade_in * fade_out * peak_opacity).clamp(0.0, 1.0);
+    (alpha_norm * (SMOKE_OPACITY_LEVELS as f32 - 0.001))
+        .clamp(0.0, (SMOKE_OPACITY_LEVELS - 1) as f32) as u8
+}
+
+#[allow(clippy::type_complexity)]
 fn emit_particle(
     pool: &mut EffectsPool,
     smoke_query: &mut Query<
@@ -532,32 +617,30 @@ fn emit_particle(
         ),
         Without<ImpactSpark>,
     >,
-    pos: Vec3,
-    yaw: f32,
-    velocity: Vec3,
-    max_age: f32,
-    start_scale: f32,
-    end_scale: f32,
-    kind: ParticleKind,
+    spec: ParticleSpec,
 ) {
     let e = pool.smoke_entities[pool.smoke_cursor];
     pool.smoke_cursor = (pool.smoke_cursor + 1) % MAX_SMOKE_PUFFS;
-    let initial_bucket = (SMOKE_OPACITY_LEVELS - 1) as u8;
-    let initial_mat = pool.palette_for(kind)[initial_bucket as usize].clone();
+    let initial_bucket = compute_opacity_bucket(0.0, spec.fade_in_frac, spec.peak_opacity);
+    let initial_mat = pool.palette_for(spec.kind)[initial_bucket as usize].clone();
     if let Ok((mut tf, mut vis, mut puff, mut mat_handle)) = smoke_query.get_mut(e) {
-        tf.translation = pos;
-        tf.rotation = Quat::from_rotation_y(yaw);
-        tf.scale = match kind {
-            ParticleKind::Spray => Vec3::new(start_scale * 2.2, 1.0, start_scale * 0.72),
-            _ => Vec3::splat(start_scale),
-        };
+        tf.translation = spec.pos;
+        tf.rotation = Quat::from_rotation_y(spec.yaw);
+        tf.scale = Vec3::new(spec.start_len, 1.0, spec.start_width);
         puff.age = 0.0;
-        puff.max_age = max_age;
-        puff.velocity = velocity;
-        puff.start_scale = start_scale;
-        puff.end_scale = end_scale;
+        puff.max_age = spec.max_age;
+        puff.velocity = spec.velocity;
+        puff.yaw = spec.yaw;
+        puff.start_len = spec.start_len;
+        puff.end_len = spec.end_len;
+        puff.start_width = spec.start_width;
+        puff.end_width = spec.end_width;
+        puff.drag = spec.drag;
+        puff.lift = spec.lift;
+        puff.fade_in_frac = spec.fade_in_frac;
+        puff.peak_opacity = spec.peak_opacity;
         puff.opacity_bucket = initial_bucket;
-        puff.kind = kind;
+        puff.kind = spec.kind;
         mat_handle.0 = initial_mat;
         *vis = Visibility::Inherited;
     }
@@ -619,7 +702,7 @@ pub fn update_ghost_trail(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn update_effects(
     dt: f32,
     car: &CarState,
@@ -638,7 +721,7 @@ pub fn update_effects(
     >,
     spark_query: &mut Query<(&mut Transform, &mut Visibility, &mut ImpactSpark), Without<SmokePuff>>,
 ) {
-    // 1. Animate active tire smoke / wet spray / dirt puffs.
+    // 1. Animate active overlapping wet spray / drift vapor / dirt sheets.
     for (mut tf, mut vis, mut puff, mut mat_handle) in smoke_query.iter_mut() {
         if puff.age < puff.max_age {
             puff.age += dt;
@@ -647,17 +730,22 @@ pub fn update_effects(
                 *vis = Visibility::Hidden;
                 continue;
             }
+            let drag_factor = (1.0 - puff.drag * dt).max(0.0);
+            puff.velocity.x *= drag_factor;
+            puff.velocity.z *= drag_factor;
+            puff.velocity.y += (puff.lift - puff.velocity.y) * 2.5 * dt;
             tf.translation += puff.velocity * dt;
-            let s = puff.start_scale + (puff.end_scale - puff.start_scale) * progress;
-            tf.scale = match puff.kind {
-                ParticleKind::Spray => Vec3::new(s * 2.4, 1.0, s * 0.72),
-                _ => {
-                    tf.rotate_y(dt * 0.85);
-                    Vec3::splat(s)
-                }
-            };
-            let bucket = ((1.0 - progress) * (SMOKE_OPACITY_LEVELS as f32 - 0.001))
-                .clamp(0.0, (SMOKE_OPACITY_LEVELS - 1) as f32) as u8;
+            if tf.translation.y < 0.10 {
+                tf.translation.y = 0.10;
+            }
+
+            let ease = 1.0 - (1.0 - progress).powi(2);
+            let len = puff.start_len + (puff.end_len - puff.start_len) * ease;
+            let width = puff.start_width + (puff.end_width - puff.start_width) * ease;
+            tf.rotation = Quat::from_rotation_y(puff.yaw);
+            tf.scale = Vec3::new(len, 1.0, width);
+
+            let bucket = compute_opacity_bucket(progress, puff.fade_in_frac, puff.peak_opacity);
             if bucket != puff.opacity_bucket {
                 puff.opacity_bucket = bucket;
                 mat_handle.0 = pool.palette_for(puff.kind)[bucket as usize].clone();
@@ -776,69 +864,166 @@ pub fn update_effects(
         }
     }
 
-    // 4. Spawn tire drift smoke, off-track dirt/gravel kickup, or high-speed wet roostertail mist.
-    pool.smoke_cooldown -= dt;
-    pool.spray_cooldown -= dt;
+    // 4. Independent simultaneous emitters: off-track dirt, high-speed water vapor,
+    //    rear wet drift vapor, and front braking/lockup spray.
     pool.dirt_cooldown -= dt;
+    pool.spray_cooldown -= dt;
+    pool.drift_mist_cooldown -= dt;
+    pool.front_spray_cooldown -= dt;
 
     let any_rear_offtrack = !wheel_surfaces[2].is_legal_track() || !wheel_surfaces[3].is_legal_track();
     if pool.dirt_cooldown <= 0.0 && any_rear_offtrack && speed > 5.0 {
-        pool.dirt_cooldown = 0.055;
+        pool.dirt_cooldown = 0.024;
         for wi in [2usize, 3] {
             if !wheel_surfaces[wi].is_legal_track() {
-                let wpos = wheels[wi];
-                let vel = Vec3::new(-car_fwd.x * 2.5, 1.4, -car_fwd.y * 2.5);
-                let yaw = next_rand_unit(&mut pool.spark_seed) * std::f32::consts::TAU;
+                let wpos = wheels[wi] - car_fwd * 0.45;
+                let jx = (next_rand_unit(&mut pool.spark_seed) - 0.5) * 0.5;
+                let jz = (next_rand_unit(&mut pool.spark_seed) - 0.5) * 0.5;
+                let vel = Vec3::new(
+                    car.vel.x * 0.25 - car_fwd.x * 2.5 + jx,
+                    0.45,
+                    car.vel.y * 0.25 - car_fwd.y * 2.5 + jz,
+                );
                 emit_particle(
                     pool,
                     smoke_query,
-                    Vec3::new(wpos.x, 0.24, wpos.y),
-                    yaw,
-                    vel,
-                    0.55,
-                    0.72,
-                    2.2,
-                    ParticleKind::Dirt,
+                    ParticleSpec {
+                        pos: Vec3::new(wpos.x, 0.16, wpos.y),
+                        velocity: vel,
+                        yaw: move_angle,
+                        max_age: 0.42,
+                        start_len: 1.7,
+                        end_len: 3.2,
+                        start_width: 0.85,
+                        end_width: 1.85,
+                        drag: 2.4,
+                        lift: 0.20,
+                        fade_in_frac: 0.18,
+                        peak_opacity: 0.90,
+                        kind: ParticleKind::Dirt,
+                    },
                 );
             }
         }
-    } else if pool.smoke_cooldown <= 0.0 && car.rear_slip > 0.95 {
-        pool.smoke_cooldown = 0.042;
+    }
+
+    if pool.spray_cooldown <= 0.0 && car.speed_kmh > 80.0 {
+        pool.spray_cooldown = 0.020;
+        let speed_norm = ((car.speed_kmh - 80.0) / 140.0).clamp(0.0, 1.0);
         for wi in [2usize, 3] {
             if wheel_surfaces[wi].is_legal_track() {
-                let wpos = wheels[wi];
-                let yaw = next_rand_unit(&mut pool.spark_seed) * std::f32::consts::TAU;
+                let wpos = wheels[wi] - car_fwd * 0.85;
+                let jx = (next_rand_unit(&mut pool.spark_seed) - 0.5) * 0.8;
+                let jz = (next_rand_unit(&mut pool.spark_seed) - 0.5) * 0.8;
+                let vel = Vec3::new(
+                    car.vel.x * 0.45 - car_fwd.x * 3.5 + jx,
+                    0.35,
+                    car.vel.y * 0.45 - car_fwd.y * 3.5 + jz,
+                );
                 emit_particle(
                     pool,
                     smoke_query,
-                    Vec3::new(wpos.x, 0.28, wpos.y),
-                    yaw,
-                    Vec3::new(0.0, 1.25, 0.0),
-                    0.68,
-                    0.85,
-                    2.95,
-                    ParticleKind::Smoke,
+                    ParticleSpec {
+                        pos: Vec3::new(wpos.x, 0.16, wpos.y),
+                        velocity: vel,
+                        yaw: move_angle,
+                        max_age: 0.36 + 0.06 * speed_norm,
+                        start_len: 2.4,
+                        end_len: 4.2 + 0.4 * speed_norm,
+                        start_width: 0.72,
+                        end_width: 1.45 + 0.20 * speed_norm,
+                        drag: 2.4,
+                        lift: 0.15,
+                        fade_in_frac: 0.18,
+                        peak_opacity: 0.85,
+                        kind: ParticleKind::Spray,
+                    },
                 );
             }
         }
-    } else if pool.spray_cooldown <= 0.0 && car.speed_kmh > 92.0 {
-        pool.spray_cooldown = 0.024;
+    }
+
+    let car_right = Vec2::new(-car_fwd.y, car_fwd.x);
+    if pool.drift_mist_cooldown <= 0.0 && car.rear_slip > 0.70 && speed > 6.0 {
+        pool.drift_mist_cooldown = 0.016;
+        let slip_intensity = ((car.rear_slip - 0.70) / 0.85).clamp(0.0, 1.0);
+        let lat_speed = car.vel.dot(car_right);
+        let slide_out = if lat_speed.abs() > 0.5 {
+            car_right * lat_speed.signum()
+        } else {
+            car_right * car.rear_slip_angle.signum()
+        };
+        let flow_xz = car.vel * 0.48
+            + slide_out * (1.4 + 2.4 * slip_intensity)
+            - car_fwd * (1.8 + 1.4 * slip_intensity);
+        let flow_yaw = if flow_xz.length_squared() > 0.04 {
+            (-flow_xz.y).atan2(flow_xz.x)
+        } else {
+            move_angle
+        };
+        let kind = if car.is_braking {
+            ParticleKind::DriftMistBrake
+        } else {
+            ParticleKind::DriftMist
+        };
+
         for wi in [2usize, 3] {
             if wheel_surfaces[wi].is_legal_track() {
-                let wpos = wheels[wi] - car_fwd * 0.7;
-                let jitter_x = (next_rand_unit(&mut pool.spark_seed) - 0.5) * 1.1;
-                let jitter_z = (next_rand_unit(&mut pool.spark_seed) - 0.5) * 1.1;
-                let vel = Vec3::new(-car_fwd.x * 3.8 + jitter_x, 0.75, -car_fwd.y * 3.8 + jitter_z);
+                let wpos = wheels[wi] - car_fwd * 0.45 + slide_out * 0.18;
+                let jx = (next_rand_unit(&mut pool.spark_seed) - 0.5) * 0.7;
+                let jz = (next_rand_unit(&mut pool.spark_seed) - 0.5) * 0.7;
+                let jy = next_rand_unit(&mut pool.spark_seed) * 0.10;
                 emit_particle(
                     pool,
                     smoke_query,
-                    Vec3::new(wpos.x, 0.24, wpos.y),
-                    car.heading,
-                    vel,
-                    0.38,
-                    0.82,
-                    2.1,
-                    ParticleKind::Spray,
+                    ParticleSpec {
+                        pos: Vec3::new(wpos.x, 0.18 + jy, wpos.y),
+                        velocity: Vec3::new(flow_xz.x + jx, 0.40 + 0.30 * slip_intensity, flow_xz.y + jz),
+                        yaw: flow_yaw,
+                        max_age: 0.48 + 0.16 * slip_intensity,
+                        start_len: 2.2 + 0.5 * slip_intensity,
+                        end_len: 3.8 + 1.4 * slip_intensity,
+                        start_width: 1.05 + 0.45 * slip_intensity,
+                        end_width: 2.2 + 1.4 * slip_intensity,
+                        drag: 2.5,
+                        lift: 0.25,
+                        fade_in_frac: 0.20,
+                        peak_opacity: 0.70 + 0.30 * slip_intensity,
+                        kind,
+                    },
+                );
+            }
+        }
+    }
+
+    if pool.front_spray_cooldown <= 0.0 && car.front_slip > 0.65 && speed > 8.0 {
+        pool.front_spray_cooldown = 0.022;
+        let front_intensity = ((car.front_slip - 0.65) / 0.85).clamp(0.0, 1.0);
+        for wi in [0usize, 1] {
+            if wheel_surfaces[wi].is_legal_track() {
+                let side_sign = if wi == 0 { -1.0 } else { 1.0 };
+                let wpos = wheels[wi] - car_fwd * 0.35;
+                let spray_xz = car.vel * 0.38
+                    - car_fwd * 2.5
+                    + car_right * (side_sign * (1.1 + 0.8 * front_intensity));
+                emit_particle(
+                    pool,
+                    smoke_query,
+                    ParticleSpec {
+                        pos: Vec3::new(wpos.x, 0.14, wpos.y),
+                        velocity: Vec3::new(spray_xz.x, 0.25, spray_xz.y),
+                        yaw: move_angle,
+                        max_age: 0.30,
+                        start_len: 1.6,
+                        end_len: 2.9 + 0.3 * front_intensity,
+                        start_width: 0.55,
+                        end_width: 1.15 + 0.20 * front_intensity,
+                        drag: 2.6,
+                        lift: 0.10,
+                        fade_in_frac: 0.18,
+                        peak_opacity: 0.75 + 0.25 * front_intensity,
+                        kind: ParticleKind::FrontSpray,
+                    },
                 );
             }
         }
@@ -1143,5 +1328,75 @@ mod tests {
             .filter(|(vis, _)| **vis != Visibility::Hidden)
             .count();
         assert_eq!(visible_after_clear, 0);
+    }
+
+    #[test]
+    fn wet_drift_emits_drift_mist_alongside_high_speed_spray() {
+        let (mut world, track) = setup_test_world();
+        let params = CarParams::default();
+        let mut car = CarState::at_start(&track);
+        car.speed_kmh = 120.0;
+        car.vel = car.forward() * 33.3 + Vec2::new(-car.forward().y, car.forward().x) * 8.0;
+        car.rear_slip = 1.35;
+        car.rear_slip_angle = 0.25;
+
+        run_effects_step(&mut world, &track, &car, &params);
+
+        let mut spray_count = 0usize;
+        let mut mist_count = 0usize;
+        for (vis, puff) in world.query::<(&Visibility, &SmokePuff)>().iter(&world) {
+            if *vis != Visibility::Hidden {
+                match puff.kind {
+                    ParticleKind::Spray => spray_count += 1,
+                    ParticleKind::DriftMist | ParticleKind::DriftMistBrake => mist_count += 1,
+                    _ => {}
+                }
+            }
+        }
+        assert!(spray_count >= 1, "Expected high-speed Spray alongside drift, got {spray_count}");
+        assert!(mist_count >= 1, "Expected DriftMist during drift, got {mist_count}");
+    }
+
+    #[test]
+    fn braking_drift_emits_taillight_lit_mist() {
+        let (mut world, track) = setup_test_world();
+        let params = CarParams::default();
+        let mut car = CarState::at_start(&track);
+        car.speed_kmh = 95.0;
+        car.vel = car.forward() * 26.0 + Vec2::new(-car.forward().y, car.forward().x) * 6.0;
+        car.rear_slip = 1.4;
+        car.rear_slip_angle = 0.3;
+        car.is_braking = true;
+
+        run_effects_step(&mut world, &track, &car, &params);
+
+        let lit_count = world
+            .query::<(&Visibility, &SmokePuff)>()
+            .iter(&world)
+            .filter(|(vis, puff)| {
+                **vis != Visibility::Hidden && puff.kind == ParticleKind::DriftMistBrake
+            })
+            .count();
+        assert!(lit_count >= 1, "Expected DriftMistBrake when braking while drifting");
+    }
+
+    #[test]
+    fn front_lockup_emits_front_spray() {
+        let (mut world, track) = setup_test_world();
+        let params = CarParams::default();
+        let mut car = CarState::at_start(&track);
+        car.speed_kmh = 75.0;
+        car.vel = car.forward() * 20.8;
+        car.front_slip = 1.1;
+        car.is_braking = true;
+
+        run_effects_step(&mut world, &track, &car, &params);
+
+        let front_count = world
+            .query::<(&Visibility, &SmokePuff)>()
+            .iter(&world)
+            .filter(|(vis, puff)| **vis != Visibility::Hidden && puff.kind == ParticleKind::FrontSpray)
+            .count();
+        assert!(front_count >= 1, "Expected FrontSpray on heavy front slip");
     }
 }

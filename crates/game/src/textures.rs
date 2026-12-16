@@ -347,6 +347,44 @@ pub fn generate_soft_puff_texture(size: usize) -> Image {
     )
 }
 
+/// Generates a silky, Gaussian-falloff water-vapor mist sprite texture with subtle FBM wisps.
+pub fn generate_wet_mist_texture(size: usize) -> Image {
+    let mut data = vec![0u8; size * size * 4];
+    for y in 0..size {
+        let v = y as f32 / (size - 1) as f32;
+        let ny = v * 2.0 - 1.0;
+        for x in 0..size {
+            let u = x as f32 / (size - 1) as f32;
+            let nx = u * 2.0 - 1.0;
+            let r2 = nx * nx + ny * ny;
+
+            let fbm = periodic_fbm(u, v, 3, 3, 701);
+            let gauss = (-r2 * 3.4).exp();
+            let wisps = (0.78 + 0.28 * fbm).clamp(0.0, 1.0);
+            let edge = ((1.0 - nx.abs()).min(1.0 - ny.abs()) / 0.14).clamp(0.0, 1.0);
+            let alpha = (gauss * wisps * edge).clamp(0.0, 1.0);
+
+            let idx = (y * size + x) * 4;
+            data[idx] = 255;
+            data[idx + 1] = 255;
+            data[idx + 2] = 255;
+            data[idx + 3] = (alpha * 255.0).round() as u8;
+        }
+    }
+
+    Image::new(
+        Extent3d {
+            width: size as u32,
+            height: size as u32,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+}
+
 /// Generates a soft radial light-pool texture for additive stadium floodlight ground pools.
 pub fn generate_light_pool_texture(size: usize) -> Image {
     let mut data = vec![0u8; size * size * 4];
@@ -557,5 +595,11 @@ mod tests {
         assert_eq!(bytes[3], 0, "Corner pixel should have zero alpha");
         let center_idx = ((16 * 32) + 16) * 4;
         assert!(bytes[center_idx + 3] > 200, "Center should be opaque");
+
+        let mist = generate_wet_mist_texture(32);
+        let mist_bytes = mist.data.as_ref().unwrap();
+        assert_eq!(mist_bytes.len(), 32 * 32 * 4);
+        assert_eq!(mist_bytes[3], 0, "Mist corner pixel should have zero alpha");
+        assert!(mist_bytes[center_idx + 3] > 80, "Mist center should have non-zero alpha");
     }
 }
