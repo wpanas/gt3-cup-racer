@@ -1,6 +1,8 @@
 pub mod audio;
 pub mod camera;
 pub mod car_mesh;
+#[cfg(feature = "dev-tools")]
+pub mod dev_presets;
 pub mod grandstands;
 pub mod hud;
 pub mod loading;
@@ -34,7 +36,16 @@ pub struct VisualSyncState {
 }
 
 /// Inserts shared lighting, clear color, fixed timestep, and session resources.
-pub fn configure_scene_resources(app: &mut App, session: GameSession) {
+pub fn configure_scene_resources(
+    app: &mut App,
+    #[cfg_attr(not(feature = "dev-tools"), allow(unused_mut))] mut session: GameSession,
+) {
+    #[cfg(feature = "dev-tools")]
+    let dev_presets = {
+        let presets = dev_presets::DevHandlingPresets::load_default();
+        session.params = presets.active().params.clone();
+        presets
+    };
     let shadow_map_size = if cfg!(target_arch = "wasm32") {
         1024
     } else {
@@ -64,6 +75,8 @@ pub fn configure_scene_resources(app: &mut App, session: GameSession) {
         .insert_resource(VisualSyncState::default())
         .insert_resource(car_mesh::CarDesignHotReload::default_watch())
         .insert_resource(Time::<Fixed>::from_hz(120.0));
+    #[cfg(feature = "dev-tools")]
+    app.insert_resource(dev_presets);
 }
 
 /// Registers world spawning and visual/HUD synchronization systems.
@@ -82,6 +95,22 @@ pub fn add_staged_world_and_sync_systems(app: &mut App) {
 }
 
 fn add_sync_systems(app: &mut App, gate_on_playing: bool) {
+    #[cfg(feature = "dev-tools")]
+    let systems = (
+        prepare_visual_sync_system,
+        car_mesh::poll_car_design_hot_reload_system,
+        dev_presets::poll_dev_presets_hot_reload_system,
+        sync_player_car_system,
+        sync_ghost_car_system,
+        sync_wet_asphalt_system,
+        tick_impact_feedback_system,
+        sync_camera_system,
+        sync_effects_system,
+        sync_hud_system,
+        dev_presets::sync_dev_preset_hud_system,
+    )
+        .chain();
+    #[cfg(not(feature = "dev-tools"))]
     let systems = (
         prepare_visual_sync_system,
         grandstands::sync_grandstands_system,
@@ -113,6 +142,7 @@ pub fn setup_world(
     preset: Res<camera::CameraPreset>,
     offscreen: Option<Res<OffscreenRenderTarget>>,
     car_design: Res<car_mesh::CarDesignHotReload>,
+    #[cfg(feature = "dev-tools")] dev_presets: Res<dev_presets::DevHandlingPresets>,
 ) {
     spawn_lighting_and_camera(
         &mut commands,
@@ -146,6 +176,8 @@ pub fn setup_world(
         &car_design.design,
     );
     hud::spawn_hud(&mut commands, &session.0.track, &mut images);
+    #[cfg(feature = "dev-tools")]
+    dev_presets::spawn_dev_preset_hud(&mut commands, &dev_presets);
 }
 
 /// Spawns the primary and fill directional lights plus the main 3D camera.

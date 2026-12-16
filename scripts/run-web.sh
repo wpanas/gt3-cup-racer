@@ -6,4 +6,4 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 source "$SCRIPT_DIR/env.sh"
 
 cd "$REPO_ROOT"
-exec trunk serve "$@"
+exec trunk serve --features dev-tools "$@"

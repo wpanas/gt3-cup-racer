@@ -20,6 +20,7 @@ path = "src/bin/car_studio.rs"
 [features]
 default = []
 dev-fast = ["bevy/dynamic_linking"]
+dev-tools = []
 
 [dependencies]
 sim = { path = "../sim" }
