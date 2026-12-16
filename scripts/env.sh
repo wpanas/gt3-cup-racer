@@ -1,22 +1,21 @@
 #!/usr/bin/env bash
-# Shared environment for native/web builds and worktree cache sharing.
+# Shared environment for native/web builds and worktree Cargo target cache sharing.
 # Source this file from scripts or an interactive shell: `source scripts/env.sh`
 
 export PATH="/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:$PATH"
 
-if [[ -z "${CI:-}" ]]; then
-    if git_common_dir="$(git rev-parse --git-common-dir 2>/dev/null)"; then
-        GIT_COMMON_DIR="$(cd "$git_common_dir" && pwd)"
-        export CARGO_TARGET_DIR="$GIT_COMMON_DIR/target-cache"
-        export SCCACHE_DIR="$GIT_COMMON_DIR/sccache"
-        export SCCACHE_CACHE_SIZE="${SCCACHE_CACHE_SIZE:-20G}"
-        mkdir -p "$CARGO_TARGET_DIR" "$SCCACHE_DIR"
+if [[ -z "${CI:-}" && -z "${CARGO_TARGET_DIR:-}" ]]; then
+    if [[ "$(uname -s)" == "Darwin" ]]; then
+        _gt3_cache_root="${HOME}/Library/Caches"
+    else
+        _gt3_cache_root="${XDG_CACHE_HOME:-${HOME}/.cache}"
     fi
-fi
+    _gt3_target_dir="${_gt3_cache_root}/gt3-cup-racer/target"
 
-# Enable sccache only when the compiler wrapper can actually invoke rustc in this environment.
-if command -v sccache >/dev/null 2>&1; then
-    if [[ -z "${NO_SCCACHE:-}" ]] && sccache rustc --version >/dev/null 2>&1; then
-        export RUSTC_WRAPPER="$(command -v sccache)"
+    if mkdir -p "$_gt3_target_dir" 2>/dev/null && [[ -w "$_gt3_target_dir" ]]; then
+        export CARGO_TARGET_DIR="$_gt3_target_dir"
+    else
+        echo "Warning: shared Cargo target cache dir is not writable: $_gt3_target_dir (falling back to local target/)" >&2
     fi
+    unset _gt3_cache_root _gt3_target_dir
 fi
