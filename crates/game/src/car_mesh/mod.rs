@@ -1075,8 +1075,10 @@ pub fn sync_player_car(
     let mut wheel_radius = wheels::WHEEL_RADIUS;
     let mut flame_pulse = 0.0f32;
     for (mut transform, mut brake_mat) in queries.p0().iter_mut() {
-        transform.translation = Vec3::new(car.pos.x, 0.0, car.pos.y);
-        transform.rotation = Quat::from_rotation_y(car.heading);
+        transform.translation = Vec3::new(car.pos.x, car.elevation, car.pos.y);
+        transform.rotation = Quat::from_rotation_y(car.heading)
+            * Quat::from_rotation_z(car.road_pitch)
+            * Quat::from_rotation_x(car.road_roll);
         glow_intensity = brake_mat.glow_intensity;
         wheel_radius = brake_mat.wheel_radius;
 
@@ -1162,8 +1164,10 @@ pub fn sync_ghost_car(
     for (mut transform, mut vis) in queries.p0().iter_mut() {
         if let Some(sample) = ghost_pose {
             *vis = Visibility::Inherited;
-            transform.translation = Vec3::new(sample.x, 0.0, sample.z);
-            transform.rotation = Quat::from_rotation_y(sample.heading);
+            transform.translation = Vec3::new(sample.x, sample.y, sample.z);
+            transform.rotation = Quat::from_rotation_y(sample.heading)
+                * Quat::from_rotation_z(sample.road_pitch)
+                * Quat::from_rotation_x(sample.road_roll);
         } else {
             *vis = Visibility::Hidden;
         }

@@ -6,17 +6,23 @@ use crate::car::{CarState, wrap_angle};
 pub const GHOST_SAMPLE_INTERVAL: f32 = 1.0 / 30.0;
 
 /// Format/rules version for saved best-lap ghosts (invalidates legacy records when track-limit rules change).
-pub const GHOST_RULES_VERSION: u32 = 2;
+pub const GHOST_RULES_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct GhostSample {
     pub t: f32,
     pub s: f32,
     pub x: f32,
+    #[serde(default)]
+    pub y: f32,
     pub z: f32,
     pub heading: f32,
     pub pitch: f32,
     pub roll: f32,
+    #[serde(default)]
+    pub road_pitch: f32,
+    #[serde(default)]
+    pub road_roll: f32,
     pub steer: f32,
     pub braking: bool,
 }
@@ -27,10 +33,13 @@ impl GhostSample {
             t,
             s,
             x: car.pos.x,
+            y: car.elevation,
             z: car.pos.y,
             heading: car.heading,
             pitch: car.pitch,
             roll: car.roll,
+            road_pitch: car.road_pitch,
+            road_roll: car.road_roll,
             steer: car.steer_angle,
             braking: car.is_braking,
         }
@@ -95,10 +104,13 @@ impl GhostRecording {
             t,
             s: a.s + (b.s - a.s) * alpha,
             x: a.x + (b.x - a.x) * alpha,
+            y: a.y + (b.y - a.y) * alpha,
             z: a.z + (b.z - a.z) * alpha,
             heading: wrap_angle(a.heading + d_heading * alpha),
             pitch: a.pitch + (b.pitch - a.pitch) * alpha,
             roll: a.roll + (b.roll - a.roll) * alpha,
+            road_pitch: a.road_pitch + (b.road_pitch - a.road_pitch) * alpha,
+            road_roll: a.road_roll + (b.road_roll - a.road_roll) * alpha,
             steer: a.steer + (b.steer - a.steer) * alpha,
             braking: if alpha < 0.5 { a.braking } else { b.braking },
         })
@@ -155,10 +167,13 @@ mod tests {
                 t: 0.0,
                 s: 0.0,
                 x: 0.0,
+                y: 0.0,
                 z: 0.0,
                 heading: std::f32::consts::PI - 0.1,
                 pitch: 0.0,
                 roll: 0.0,
+                road_pitch: 0.0,
+                road_roll: 0.0,
                 steer: 0.0,
                 braking: false,
             },
@@ -166,10 +181,13 @@ mod tests {
                 t: 1.0,
                 s: 10.0,
                 x: 10.0,
+                y: 0.0,
                 z: 0.0,
                 heading: -std::f32::consts::PI + 0.1,
                 pitch: 0.0,
                 roll: 0.0,
+                road_pitch: 0.0,
+                road_roll: 0.0,
                 steer: 0.0,
                 braking: true,
             },

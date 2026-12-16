@@ -72,6 +72,7 @@ struct TerrainTrackLayer {
 #[derive(Clone, Copy, Debug)]
 struct WheelTrackAnchor {
     pos: Vec2,
+    y: f32,
     surface: SurfaceType,
     right: Option<Vec2>,
 }
@@ -102,6 +103,7 @@ pub struct EffectsPool {
     ghost_trail_mesh: Handle<Mesh>,
     ghost_trail_cursor: usize,
     ghost_last_pos: Option<Vec2>,
+    ghost_last_y: Option<f32>,
     ghost_last_right: Option<Vec2>,
 }
 
@@ -433,6 +435,7 @@ pub fn spawn_effects_pool(
         ghost_trail_mesh,
         ghost_trail_cursor: 0,
         ghost_last_pos: None,
+        ghost_last_y: None,
         ghost_last_right: None,
     });
 }
@@ -455,6 +458,7 @@ pub fn clear_skidmarks(
     pool.pending_sparks = None;
     pool.ghost_trail_cursor = 0;
     pool.ghost_last_pos = None;
+    pool.ghost_last_y = None;
     pool.ghost_last_right = None;
 
     if let Some(mut mesh) = meshes.get_mut(&pool.skid_mesh)
@@ -506,11 +510,17 @@ fn stamp_terrain_quad(
 fn update_terrain_tracks(
     wheels: &[Vec2; 4],
     wheel_surfaces: &[SurfaceType; 4],
+    wheel_elevations: &[f32; 4],
     pool: &mut EffectsPool,
     meshes: &mut Assets<Mesh>,
 ) {
-    for (wi, (&wpos, &surface)) in wheels.iter().zip(wheel_surfaces.iter()).enumerate() {
-        let (y, widths) = match surface {
+    for (wi, ((&wpos, &surface), &elev)) in wheels
+        .iter()
+        .zip(wheel_surfaces.iter())
+        .zip(wheel_elevations.iter())
+        .enumerate()
+    {
+        let (y_off, widths) = match surface {
             SurfaceType::Grass => (GRASS_TRACK_Y, GRASS_TRACK_WIDTHS),
             SurfaceType::Gravel => (GRAVEL_TRACK_Y, GRAVEL_TRACK_WIDTHS),
             SurfaceType::Asphalt | SurfaceType::Curb => {
@@ -518,7 +528,7 @@ fn update_terrain_tracks(
                 continue;
             }
         };
-
+        let curr_y = elev + y_off;
         let half_width = if wi < 2 { widths.0 } else { widths.1 } * 0.5;
 
         match pool.wheel_anchors[wi] {
@@ -528,6 +538,7 @@ fn update_terrain_tracks(
                 if dist > MAX_TRACK_SEGMENT_LEN {
                     pool.wheel_anchors[wi] = Some(WheelTrackAnchor {
                         pos: wpos,
+                        y: curr_y,
                         surface,
                         right: None,
                     });
@@ -538,7 +549,8 @@ fn update_terrain_tracks(
                         Some(r) if r.dot(right) >= 0.2 => r,
                         _ => right,
                     };
-                    let corners = ribbon_quad_corners(prev.pos, wpos, right0, right, half_width, y);
+                    let corners =
+                        ribbon_quad_corners_sloped(prev.pos, prev.y, wpos, curr_y, right0, right, half_width);
                     let layer = match surface {
                         SurfaceType::Grass => &mut pool.grass_tracks,
                         SurfaceType::Gravel => &mut pool.gravel_tracks,
@@ -547,6 +559,7 @@ fn update_terrain_tracks(
                     stamp_terrain_quad(layer, meshes, corners);
                     pool.wheel_anchors[wi] = Some(WheelTrackAnchor {
                         pos: wpos,
+                        y: curr_y,
                         surface,
                         right: Some(right),
                     });
@@ -555,6 +568,7 @@ fn update_terrain_tracks(
             _ => {
                 pool.wheel_anchors[wi] = Some(WheelTrackAnchor {
                     pos: wpos,
+                    y: curr_y,
                     surface,
                     right: None,
                 });
@@ -649,11 +663,13 @@ fn emit_particle(
 /// Updates the luminous cyan holographic ghost ribbon trail behind the ghost car.
 pub fn update_ghost_trail(
     pose: Option<sim::GhostSample>,
+    track: &Track,
     pool: &mut EffectsPool,
     meshes: &mut Assets<Mesh>,
 ) {
     let Some(sample) = pose else {
         pool.ghost_last_pos = None;
+        pool.ghost_last_y = None;
         pool.ghost_last_right = None;
         return;
     };
@@ -662,12 +678,14 @@ pub fn update_ghost_trail(
     let fwd = Vec2::new(c, -s);
     let right = Vec2::new(-fwd.y, fwd.x);
     let tail_pos = Vec2::new(sample.x, sample.z) - fwd * 1.9;
+    let tail_y = sample.y + 0.06;
 
-    match pool.ghost_last_pos {
-        Some(prev_pos) => {
+    match (pool.ghost_last_pos, pool.ghost_last_y) {
+        (Some(prev_pos), Some(_prev_y)) => {
             let dist = (tail_pos - prev_pos).length();
             if dist > 8.0 {
                 pool.ghost_last_pos = Some(tail_pos);
+                pool.ghost_last_y = Some(tail_y);
                 pool.ghost_last_right = Some(right);
             } else if dist >= 0.55 {
                 let right0 = pool
@@ -681,22 +699,27 @@ pub fn update_ghost_trail(
                     for side_offset in [-0.66f32, 0.66f32] {
                         let p0 = prev_pos + right0 * side_offset;
                         let p1 = tail_pos + right * side_offset;
+                        let y0 = track.project_point(p0).elevation + 0.06;
+                        let y1 = track.project_point(p1).elevation + 0.06;
                         let quad_idx = pool.ghost_trail_cursor;
                         pool.ghost_trail_cursor =
                             (pool.ghost_trail_cursor + 1) % MAX_GHOST_TRAIL_QUADS;
                         let base = quad_idx * 4;
                         if base + 3 < positions.len() {
-                            let corners = ribbon_quad_corners(p0, p1, right0, right, 0.085, 0.06);
+                            let corners =
+                                ribbon_quad_corners_sloped(p0, y0, p1, y1, right0, right, 0.085);
                             positions[base..base + 4].copy_from_slice(&corners);
                         }
                     }
                 }
                 pool.ghost_last_pos = Some(tail_pos);
+                pool.ghost_last_y = Some(tail_y);
                 pool.ghost_last_right = Some(right);
             }
         }
-        None => {
+        _ => {
             pool.ghost_last_pos = Some(tail_pos);
+            pool.ghost_last_y = Some(tail_y);
             pool.ghost_last_right = Some(right);
         }
     }
@@ -764,8 +787,10 @@ pub fn update_effects(
             }
             spark.velocity.y -= 18.0 * dt;
             tf.translation += spark.velocity * dt;
-            if tf.translation.y < 0.03 {
-                tf.translation.y = 0.03;
+            let ground_y =
+                track.project_point(Vec2::new(tf.translation.x, tf.translation.z)).elevation + 0.03;
+            if tf.translation.y < ground_y {
+                tf.translation.y = ground_y;
                 spark.velocity.y = spark.velocity.y.abs() * 0.42;
                 spark.velocity.x *= 0.85;
                 spark.velocity.z *= 0.85;
@@ -810,7 +835,8 @@ pub fn update_effects(
                 spark.age = 0.0;
                 spark.max_age = 0.24 + r3 * 0.28;
                 spark.velocity = Vec3::new(spray_xz.x, 2.2 + r2 * 5.8, spray_xz.y);
-                tf.translation = Vec3::new(contact.x, 0.35 + r3 * 0.25, contact.y);
+                let contact_y = track.project_point(contact).elevation;
+                tf.translation = Vec3::new(contact.x, contact_y + 0.35 + r3 * 0.25, contact.y);
                 tf.scale = Vec3::ONE;
                 let dir = spark.velocity.normalize_or_zero();
                 if dir.length_squared() > 1e-4 {
@@ -822,8 +848,10 @@ pub fn update_effects(
     }
 
     let wheels = car.wheel_positions(params);
-    let wheel_surfaces = wheels.map(|w| track.project_point(w).surface);
-    update_terrain_tracks(&wheels, &wheel_surfaces, pool, meshes);
+    let wheel_projs = wheels.map(|w| track.project_point(w));
+    let wheel_surfaces = wheel_projs.map(|p| p.surface);
+    let wheel_elevations = wheel_projs.map(|p| p.elevation);
+    update_terrain_tracks(&wheels, &wheel_surfaces, &wheel_elevations, pool, meshes);
 
     let speed = car.vel.length();
     if speed < 3.0 {
@@ -857,7 +885,7 @@ pub fn update_effects(
                 pool.skid_cursor = (pool.skid_cursor + 1) % MAX_SKIDMARKS;
                 let base = quad_idx * 4;
                 if base + 3 < positions.len() {
-                    let corners = skid_quad_corners(wheels[wi], move_angle);
+                    let corners = skid_quad_corners_on_track(track, wheels[wi], move_angle);
                     positions[base..base + 4].copy_from_slice(&corners);
                 }
             }
@@ -888,7 +916,7 @@ pub fn update_effects(
                     pool,
                     smoke_query,
                     ParticleSpec {
-                        pos: Vec3::new(wpos.x, 0.16, wpos.y),
+                        pos: Vec3::new(wpos.x, wheel_elevations[wi] + 0.16, wpos.y),
                         velocity: vel,
                         yaw: move_angle,
                         max_age: 0.42,
@@ -924,7 +952,7 @@ pub fn update_effects(
                     pool,
                     smoke_query,
                     ParticleSpec {
-                        pos: Vec3::new(wpos.x, 0.16, wpos.y),
+                        pos: Vec3::new(wpos.x, wheel_elevations[wi] + 0.16, wpos.y),
                         velocity: vel,
                         yaw: move_angle,
                         max_age: 0.36 + 0.06 * speed_norm,
@@ -977,7 +1005,7 @@ pub fn update_effects(
                     pool,
                     smoke_query,
                     ParticleSpec {
-                        pos: Vec3::new(wpos.x, 0.18 + jy, wpos.y),
+                        pos: Vec3::new(wpos.x, wheel_elevations[wi] + 0.18 + jy, wpos.y),
                         velocity: Vec3::new(flow_xz.x + jx, 0.40 + 0.30 * slip_intensity, flow_xz.y + jz),
                         yaw: flow_yaw,
                         max_age: 0.48 + 0.16 * slip_intensity,
@@ -1010,7 +1038,7 @@ pub fn update_effects(
                     pool,
                     smoke_query,
                     ParticleSpec {
-                        pos: Vec3::new(wpos.x, 0.14, wpos.y),
+                        pos: Vec3::new(wpos.x, wheel_elevations[wi] + 0.14, wpos.y),
                         velocity: Vec3::new(spray_xz.x, 0.25, spray_xz.y),
                         yaw: move_angle,
                         max_age: 0.30,
@@ -1030,8 +1058,28 @@ pub fn update_effects(
     }
 }
 
-/// Computes the 4 world-space corners of a connected ribbon segment from `p0` to `p1`
+/// Computes the 4 world-space corners of a connected sloped ribbon segment from `(p0, y0)` to `(p1, y1)`
 /// with CCW winding when viewed from `+Y` for indices `[0, 1, 2, 2, 1, 3]`.
+fn ribbon_quad_corners_sloped(
+    p0: Vec2,
+    y0: f32,
+    p1: Vec2,
+    y1: f32,
+    right0: Vec2,
+    right1: Vec2,
+    half_width: f32,
+) -> [[f32; 3]; 4] {
+    [
+        [p0.x - right0.x * half_width, y0, p0.y - right0.y * half_width],
+        [p0.x + right0.x * half_width, y0, p0.y + right0.y * half_width],
+        [p1.x - right1.x * half_width, y1, p1.y - right1.y * half_width],
+        [p1.x + right1.x * half_width, y1, p1.y + right1.y * half_width],
+    ]
+}
+
+/// Computes the 4 world-space corners of a connected horizontal ribbon segment from `p0` to `p1`
+/// with CCW winding when viewed from `+Y` for indices `[0, 1, 2, 2, 1, 3]`.
+#[cfg(test)]
 fn ribbon_quad_corners(
     p0: Vec2,
     p1: Vec2,
@@ -1040,16 +1088,27 @@ fn ribbon_quad_corners(
     half_width: f32,
     y: f32,
 ) -> [[f32; 3]; 4] {
-    [
-        [p0.x - right0.x * half_width, y, p0.y - right0.y * half_width],
-        [p0.x + right0.x * half_width, y, p0.y + right0.y * half_width],
-        [p1.x - right1.x * half_width, y, p1.y - right1.y * half_width],
-        [p1.x + right1.x * half_width, y, p1.y + right1.y * half_width],
-    ]
+    ribbon_quad_corners_sloped(p0, y, p1, y, right0, right1, half_width)
+}
+
+/// Computes the 4 world-space corners of a `0.75 x 0.28` skidmark quad conforming to the track
+/// elevation and banking at each corner, with CCW winding when viewed from `+Y`.
+fn skid_quad_corners_on_track(track: &Track, wpos: Vec2, move_angle: f32) -> [[f32; 3]; 4] {
+    let (s, c) = move_angle.sin_cos();
+    let fwd = Vec2::new(c, -s) * (0.75 * 0.5);
+    let right = Vec2::new(s, c) * (0.28 * 0.5);
+    let pts = [
+        wpos - fwd - right,
+        wpos - fwd + right,
+        wpos + fwd - right,
+        wpos + fwd + right,
+    ];
+    pts.map(|p| [p.x, track.project_point(p).elevation + 0.015, p.y])
 }
 
 /// Computes the 4 world-space corners of a `0.75 x 0.28` skidmark quad at `y = 0.014`
 /// with CCW winding when viewed from `+Y` for indices `[0, 1, 2, 2, 1, 3]`.
+#[cfg(test)]
 fn skid_quad_corners(wpos: Vec2, move_angle: f32) -> [[f32; 3]; 4] {
     let (s, c) = move_angle.sin_cos();
     let fwd = Vec3::new(c, 0.0, -s) * (0.75 * 0.5);
