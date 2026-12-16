@@ -253,8 +253,11 @@ pub fn spawn_track_scene(
     // 9. Stadium floodlight towers casting glowing pools across the wet asphalt.
     spawn_floodlight_towers(commands, meshes, materials, images, track);
 
-    // 10. Pit complex, timing tower, grandstands, marshal LEDs, chevrons, reflectors, and pine groves.
+    // 10. Pit complex, timing tower, marshal LEDs, chevrons, reflectors, and pine groves.
     spawn_scenic_props(commands, meshes, materials, track);
+
+    // 11. Modern GT grandstands with animated spectators, flags, camera flashes, and jumbotrons.
+    crate::grandstands::spawn_grandstands(commands, meshes, materials, images, track);
 }
 
 /// Spawns Paul Ricard-style dark paved corner shoulders with crimson & cobalt grip stripes.
@@ -795,7 +798,9 @@ fn spawn_scenic_props(
                 + sample.tangent * s_off;
 
             let proj = track.project_point(tree_pos);
-            if proj.lateral.abs() < proj.barrier_offset + 3.5 {
+            if proj.lateral.abs() < proj.barrier_offset + 3.5
+                || crate::grandstands::is_inside_any_grandstand_footprint(track, tree_pos)
+            {
                 continue;
             }
 
@@ -830,7 +835,7 @@ fn spawn_scenic_props(
     // Trackside braking-zone distance boards & glowing cyan/green marshal LED panels.
     spawn_trackside_boards_and_marshals(commands, meshes, materials, track);
 
-    // Illuminated Pit Complex, Race-Control Timing Tower, and Grandstands.
+    // Illuminated Pit Complex & Race-Control Timing Tower.
     let concrete_mat = materials.add(StandardMaterial {
         base_color: Color::srgb(0.45, 0.47, 0.52),
         perceptual_roughness: 0.82,
@@ -842,19 +847,9 @@ fn spawn_scenic_props(
         perceptual_roughness: 0.38,
         ..default()
     });
-    let seats_red = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.76, 0.14, 0.16),
-        perceptual_roughness: 0.62,
-        ..default()
-    });
     let warm_pit_glow = materials.add(StandardMaterial {
         base_color: Color::srgb(1.0, 0.86, 0.62),
         emissive: LinearRgba::rgb(5.5, 3.6, 1.8),
-        ..default()
-    });
-    let canopy_light_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.92, 0.96, 1.0),
-        emissive: LinearRgba::rgb(4.5, 4.8, 5.5),
         ..default()
     });
     let tower_cyan_led = materials.add(StandardMaterial {
@@ -867,39 +862,6 @@ fn spawn_scenic_props(
         emissive: LinearRgba::rgb(6.5, 0.8, 0.6),
         ..default()
     });
-
-    // Main Pit-Straight Grandstand (left/-Z side of main straight).
-    commands
-        .spawn((
-            Transform::from_xyz(12.0, 0.0, -143.5),
-            Visibility::default(),
-        ))
-        .with_children(|parent| {
-            parent.spawn((
-                Mesh3d(meshes.add(Cuboid::new(44.0, 2.2, 8.8))),
-                MeshMaterial3d(concrete_mat.clone()),
-                Transform::from_xyz(0.0, 1.1, 0.0),
-            ));
-            for tier in 0..3 {
-                parent.spawn((
-                    Mesh3d(meshes.add(Cuboid::new(41.5, 0.7, 2.2))),
-                    MeshMaterial3d(seats_red.clone()),
-                    Transform::from_xyz(0.0, 2.5 + tier as f32 * 0.9, 2.5 - tier as f32 * 2.3),
-                ));
-            }
-            parent.spawn((
-                Mesh3d(meshes.add(Cuboid::new(45.5, 0.35, 10.8))),
-                MeshMaterial3d(roof_mat.clone()),
-                Transform::from_xyz(0.0, 6.3, 0.5)
-                    .with_rotation(Quat::from_rotation_x(0.12)),
-            ));
-            // Under-canopy warm-white stadium strip lighting the crowd tiers.
-            parent.spawn((
-                Mesh3d(meshes.add(Cuboid::new(42.0, 0.14, 0.32))),
-                MeshMaterial3d(canopy_light_mat.clone()),
-                Transform::from_xyz(0.0, 5.95, 3.8),
-            ));
-        });
 
     // Illuminated GT3 Pit Garages + Pit-Lane Apron + Race-Control Timing Tower on the infield (+Z) side of main straight.
     let pit_check = track.project_point(Vec2::new(10.0, -97.0));
@@ -1018,52 +980,6 @@ fn spawn_scenic_props(
                     Mesh3d(meshes.add(Cuboid::new(5.9, 0.45, 5.9))),
                     MeshMaterial3d(tower_red_led),
                     Transform::from_xyz(33.5, 13.7, 0.2),
-                ));
-            });
-    }
-
-    // Secondary corner grandstand overlooking Turn 3 Spitzkehre hairpin.
-    let hairpin_sample = track.sample_at_s(track.total_length * 0.34);
-    let gs2_side = if hairpin_sample.curvature.abs() > 0.004 {
-        -hairpin_sample.curvature.signum()
-    } else {
-        1.0
-    };
-    let gs2_pos = hairpin_sample.pos
-        + hairpin_sample.normal * (gs2_side * (hairpin_sample.barrier_offset_for_side(gs2_side) + 10.5));
-    let gs2_proj = track.project_point(gs2_pos);
-    if gs2_proj.lateral.abs() >= gs2_proj.barrier_offset + 5.5 {
-        let angle = (-hairpin_sample.tangent.y).atan2(hairpin_sample.tangent.x)
-            + if gs2_side > 0.0 { 0.0 } else { std::f32::consts::PI };
-        commands
-            .spawn((
-                Transform::from_xyz(gs2_pos.x, 0.0, gs2_pos.y)
-                    .with_rotation(Quat::from_rotation_y(angle)),
-                Visibility::default(),
-            ))
-            .with_children(|parent| {
-                parent.spawn((
-                    Mesh3d(meshes.add(Cuboid::new(26.0, 1.8, 7.0))),
-                    MeshMaterial3d(concrete_mat),
-                    Transform::from_xyz(0.0, 0.9, 0.0),
-                ));
-                for tier in 0..3 {
-                    parent.spawn((
-                        Mesh3d(meshes.add(Cuboid::new(24.0, 0.65, 1.9))),
-                        MeshMaterial3d(seats_red.clone()),
-                        Transform::from_xyz(0.0, 2.0 + tier as f32 * 0.8, 2.0 - tier as f32 * 1.9),
-                    ));
-                }
-                parent.spawn((
-                    Mesh3d(meshes.add(Cuboid::new(27.0, 0.3, 8.8))),
-                    MeshMaterial3d(roof_mat),
-                    Transform::from_xyz(0.0, 5.2, 0.4)
-                        .with_rotation(Quat::from_rotation_x(0.12)),
-                ));
-                parent.spawn((
-                    Mesh3d(meshes.add(Cuboid::new(24.5, 0.14, 0.28))),
-                    MeshMaterial3d(canopy_light_mat),
-                    Transform::from_xyz(0.0, 4.9, 3.1),
                 ));
             });
     }
@@ -1507,7 +1423,7 @@ fn build_barrier_wall_mesh(samples: &[TrackSample], side: f32) -> Mesh {
     .with_inserted_indices(Indices::U32(indices))
 }
 
-fn merge_transformed_meshes(parts: &[(&Mesh, Transform)]) -> Option<Mesh> {
+pub(crate) fn merge_transformed_meshes(parts: &[(&Mesh, Transform)]) -> Option<Mesh> {
     if parts.is_empty() {
         return None;
     }
