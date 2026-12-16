@@ -14,7 +14,7 @@ impl SurfaceType {
     pub fn grip_multiplier(self) -> f32 {
         match self {
             SurfaceType::Asphalt => 1.0,
-            SurfaceType::Curb => 0.90,
+            SurfaceType::Curb => 0.97,
             SurfaceType::Grass => 0.62,
             SurfaceType::Gravel => 0.45,
         }
@@ -24,7 +24,7 @@ impl SurfaceType {
     pub fn rolling_drag(self) -> f32 {
         match self {
             SurfaceType::Asphalt => 0.015,
-            SurfaceType::Curb => 0.025,
+            SurfaceType::Curb => 0.020,
             SurfaceType::Grass => 0.14,
             SurfaceType::Gravel => 0.42,
         }
@@ -350,11 +350,6 @@ impl Track {
             let curvature = (t_next - t_prev).dot(normal) / ds.max(1e-4);
 
             let abs_k = curvature.abs();
-            // Curbs on medium/tight corners (inner apex and outer exit).
-            let has_corner = abs_k > 0.0085;
-            let left_curb = has_corner && curvature > 0.007;
-            let right_curb = has_corner && curvature < -0.007;
-
             // Gravel traps on the outside of sharp braking corners.
             let sharp_corner = abs_k > 0.0155;
             let left_gravel = sharp_corner && curvature < -0.0155;
@@ -369,24 +364,18 @@ impl Track {
                 half_width,
                 left_barrier_offset: half_width + 7.5,
                 right_barrier_offset: half_width + 7.5,
-                left_curb,
-                right_curb,
+                left_curb: false,
+                right_curb: false,
                 left_gravel,
                 right_gravel,
             });
         }
 
-        // Smooth out outer-edge curbs slightly (extend 2 samples past tight apexes for realism).
+        // Extend gravel traps 2 samples past tight apexes.
         let base_samples = samples.clone();
         for i in 0..count {
             let p = base_samples[(i + count - 2) % count];
             let n = base_samples[(i + 2) % count];
-            if p.left_curb || n.left_curb {
-                samples[i].left_curb = true;
-            }
-            if p.right_curb || n.right_curb {
-                samples[i].right_curb = true;
-            }
             if p.left_gravel || n.left_gravel {
                 samples[i].left_gravel = true;
             }
@@ -394,6 +383,8 @@ impl Track {
                 samples[i].right_gravel = true;
             }
         }
+
+        assign_fia_curbs(&mut samples);
 
         let left_offsets = compute_smooth_barrier_offsets(&samples, curb_width, gravel_width, 1.0);
         let right_offsets =
@@ -571,6 +562,157 @@ fn catmull_rom(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, t: f32) -> Vec2 {
     let b2 = a2 * ((t3 - u) / (t3 - t1)) + a3 * ((u - t1) / (t3 - t1));
 
     b1 * ((t2 - u) / (t2 - t1)) + b2 * ((u - t1) / (t2 - t1))
+}
+
+/// Assigns corner-aware FIA racing-line curbs across a closed track loop:
+/// - Inner apex curbs on all corners (including fast sweepers).
+/// - Outer exit curbs from around the apex through track-out on all corners.
+/// - Outer entry curbs only before heavier braking / tighter corners (`max_abs_k >= ENTRY_PEAK_K`).
+fn assign_fia_curbs(samples: &mut [TrackSample]) {
+    const CORNER_K: f32 = 0.0125;
+    const ENTRY_PEAK_K: f32 = 0.036;
+
+    let count = samples.len();
+    if count < 4 {
+        return;
+    }
+
+    // 5-sample circular moving average eliminates 1-sample Catmull-Rom curvature jitter.
+    let smooth_k: Vec<f32> = (0..count)
+        .map(|i| {
+            let mut sum = 0.0f32;
+            for d in -2isize..=2 {
+                let idx = (i as isize + d).rem_euclid(count as isize) as usize;
+                sum += samples[idx].curvature;
+            }
+            sum / 5.0
+        })
+        .collect();
+
+    let dir_at = |i: usize| -> i8 {
+        let k = smooth_k[i];
+        if k > CORNER_K {
+            1
+        } else if k < -CORNER_K {
+            -1
+        } else {
+            0
+        }
+    };
+
+    // Find a starting index where the direction changes so a wrap-around corner isn't split.
+    let mut start_offset = 0usize;
+    let first_dir = dir_at(0);
+    if first_dir != 0 {
+        for i in 1..count {
+            if dir_at(i) != first_dir {
+                start_offset = i;
+                break;
+            }
+        }
+    }
+
+    struct CornerRun {
+        dir: i8,
+        start: usize,
+        len: usize,
+        max_abs_k: f32,
+        apex_offset: usize,
+    }
+
+    let mut runs = Vec::new();
+    let mut pos = 0usize;
+    while pos < count {
+        let idx = (start_offset + pos) % count;
+        let dir = dir_at(idx);
+        if dir == 0 {
+            pos += 1;
+            continue;
+        }
+        let run_start = idx;
+        let mut len = 0usize;
+        let mut max_abs_k = 0.0f32;
+        let mut apex_offset = 0usize;
+        while pos < count {
+            let cur_idx = (start_offset + pos) % count;
+            if dir_at(cur_idx) != dir {
+                break;
+            }
+            let ak = smooth_k[cur_idx].abs();
+            if ak > max_abs_k {
+                max_abs_k = ak;
+                apex_offset = len;
+            }
+            len += 1;
+            pos += 1;
+        }
+        if len >= 4 {
+            runs.push(CornerRun {
+                dir,
+                start: run_start,
+                len,
+                max_abs_k,
+                apex_offset,
+            });
+        }
+    }
+
+    let mark_range = |samples: &mut [TrackSample], is_left: bool, from: isize, to: isize| {
+        for k in from..=to {
+            let idx = k.rem_euclid(count as isize) as usize;
+            if is_left {
+                samples[idx].left_curb = true;
+            } else {
+                samples[idx].right_curb = true;
+            }
+        }
+    };
+
+    for run in runs {
+        let inner_is_left = run.dir > 0;
+        let outer_is_left = !inner_is_left;
+        let start = run.start as isize;
+        let end = start + run.len as isize - 1;
+        let apex = start + run.apex_offset as isize;
+        let is_tight = run.max_abs_k >= ENTRY_PEAK_K;
+
+        // Inner apex curb: core corner + 2 samples lead-in/lead-out.
+        mark_range(samples, inner_is_left, start - 2, end + 2);
+
+        // Outer exit curb: from late-apex through track-out.
+        let exit_start = apex.max(end - 3);
+        let exit_ext = if is_tight { 8 } else { 6 };
+        mark_range(samples, outer_is_left, exit_start, end + exit_ext);
+
+        // Outer entry curb: only before heavier braking / tighter corners.
+        if is_tight {
+            mark_range(samples, outer_is_left, start - 7, start + 1);
+        }
+    }
+
+    // Close tiny 1-2 sample bare notches between consecutive curb runs on the same side.
+    for is_left in [true, false] {
+        let orig: Vec<bool> = samples
+            .iter()
+            .map(|s| if is_left { s.left_curb } else { s.right_curb })
+            .collect();
+        for i in 0..count {
+            if orig[i] {
+                continue;
+            }
+            let prev1 = orig[(i + count - 1) % count];
+            let prev2 = orig[(i + count - 2) % count];
+            let next1 = orig[(i + 1) % count];
+            let next2 = orig[(i + 2) % count];
+            if (prev1 && next1) || (prev1 && next2) || (prev2 && next1) {
+                if is_left {
+                    samples[i].left_curb = true;
+                } else {
+                    samples[i].right_curb = true;
+                }
+            }
+        }
+    }
 }
 
 fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
@@ -892,6 +1034,84 @@ mod tests {
                 s.right_barrier_offset >= s.half_width + 7.0,
                 "Test pad right barrier narrowed at {i}: {}",
                 s.right_barrier_offset
+            );
+        }
+    }
+
+    #[test]
+    fn curb_grip_is_near_asphalt_and_above_grass() {
+        assert!((SurfaceType::Asphalt.grip_multiplier() - 1.0).abs() < 1e-6);
+        let curb_grip = SurfaceType::Curb.grip_multiplier();
+        assert!(
+            (0.96..=0.98).contains(&curb_grip),
+            "Expected curb grip in 0.96..=0.98, got {curb_grip}"
+        );
+        assert!(curb_grip > SurfaceType::Grass.grip_multiplier());
+        assert!(SurfaceType::Grass.grip_multiplier() > SurfaceType::Gravel.grip_multiplier());
+    }
+
+    #[test]
+    fn stuttgart_cup_ring_has_fia_racing_line_curbs_and_clean_straights() {
+        let track = Track::stuttgart_cup_ring();
+        let n = track.samples.len();
+
+        // Start/finish straight (0..60 m) should remain curb-free on both sides.
+        for s in &track.samples {
+            if s.s < 60.0 {
+                assert!(
+                    !s.left_curb && !s.right_curb,
+                    "Expected clean straight at s={:.1}m, got left={} right={}",
+                    s.s,
+                    s.left_curb,
+                    s.right_curb
+                );
+            }
+        }
+
+        let mut inner_curb_samples = 0usize;
+        let mut outer_curb_samples = 0usize;
+        let mut any_curb_samples = 0usize;
+        let mut bare_samples = 0usize;
+
+        for s in &track.samples {
+            if s.left_curb || s.right_curb {
+                any_curb_samples += 1;
+            } else {
+                bare_samples += 1;
+            }
+            if (s.curvature > 0.0125 && s.left_curb) || (s.curvature < -0.0125 && s.right_curb) {
+                inner_curb_samples += 1;
+            }
+            if (s.curvature > 0.0125 && s.right_curb) || (s.curvature < -0.0125 && s.left_curb) {
+                outer_curb_samples += 1;
+            }
+        }
+
+        assert!(
+            inner_curb_samples > 40,
+            "Expected inner apex curbs across corners, got {inner_curb_samples}"
+        );
+        assert!(
+            outer_curb_samples > 30,
+            "Expected outer entry/exit curbs across corners, got {outer_curb_samples}"
+        );
+        assert!(
+            any_curb_samples * 5 >= n,
+            "Expected at least 20% curb coverage, got {any_curb_samples}/{n}"
+        );
+        assert!(
+            bare_samples * 4 >= n,
+            "Expected at least 25% bare straights/non-curb sections, got {bare_samples}/{n}"
+        );
+    }
+
+    #[test]
+    fn test_pad_has_no_curbs() {
+        let track = Track::test_pad();
+        for (i, s) in track.samples.iter().enumerate() {
+            assert!(
+                !s.left_curb && !s.right_curb,
+                "Expected no curbs on test_pad at sample {i}"
             );
         }
     }
