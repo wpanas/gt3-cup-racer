@@ -136,6 +136,9 @@ pub struct SharedAudioState {
     muted: AtomicBool,
     wall_impact_seq: AtomicU32,
     wall_impact_speed: AtomicU32,
+    prop_impact_seq: AtomicU32,
+    prop_impact_speed: AtomicU32,
+    prop_impact_broke: AtomicBool,
     lap_seq: AtomicU32,
     lap_is_new_best: AtomicBool,
     reset_seq: AtomicU32,
@@ -165,6 +168,9 @@ impl Default for SharedAudioState {
             muted: AtomicBool::new(def.muted),
             wall_impact_seq: AtomicU32::new(0),
             wall_impact_speed: AtomicU32::new(0.0f32.to_bits()),
+            prop_impact_seq: AtomicU32::new(0),
+            prop_impact_speed: AtomicU32::new(0.0f32.to_bits()),
+            prop_impact_broke: AtomicBool::new(false),
             lap_seq: AtomicU32::new(0),
             lap_is_new_best: AtomicBool::new(false),
             reset_seq: AtomicU32::new(0),
@@ -253,6 +259,16 @@ impl AudioControl {
             .wall_impact_speed
             .store(speed_mps.to_bits(), Ordering::Relaxed);
         self.shared.wall_impact_seq.fetch_add(1, Ordering::Release);
+    }
+
+    pub fn trigger_prop_impact(&self, speed_mps: f32, broke: bool) {
+        self.shared
+            .prop_impact_speed
+            .store(speed_mps.to_bits(), Ordering::Relaxed);
+        self.shared
+            .prop_impact_broke
+            .store(broke, Ordering::Relaxed);
+        self.shared.prop_impact_seq.fetch_add(1, Ordering::Release);
     }
 
     pub fn trigger_lap_complete(&self, is_new_best: bool) {
@@ -438,6 +454,12 @@ pub struct RaceAudioSynth {
     impact_strength: f32,
     impact_cooldown: f32,
     impact_lp: Biquad,
+    prop_impact_env: f32,
+    prop_impact_phase: f32,
+    prop_impact_strength: f32,
+    prop_impact_broke: bool,
+    prop_impact_cooldown: f32,
+    prop_impact_bp: Biquad,
     chime_timer: f32,
     chime_duration: f32,
     chime_is_new_best: bool,
@@ -530,6 +552,12 @@ impl RaceAudioSynth {
             impact_strength: 0.0,
             impact_cooldown: 0.0,
             impact_lp: Biquad::default(),
+            prop_impact_env: 0.0,
+            prop_impact_phase: 0.0,
+            prop_impact_strength: 0.0,
+            prop_impact_broke: false,
+            prop_impact_cooldown: 0.0,
+            prop_impact_bp: Biquad::default(),
             chime_timer: 0.0,
             chime_duration: 0.0,
             chime_is_new_best: false,
@@ -568,6 +596,7 @@ impl RaceAudioSynth {
         self.wind_lp.set_lowpass(self.sample_rate, 260.0, 0.7);
         self.wind_bp.set_bandpass(self.sample_rate, 580.0, 0.9);
         self.impact_lp.set_lowpass(self.sample_rate, 340.0, 0.8);
+        self.prop_impact_bp.set_bandpass(self.sample_rate, 980.0, 1.3);
         self.crowd_f1_bp.set_bandpass(self.sample_rate, 720.0, 2.2);
         self.crowd_f2_bp.set_bandpass(self.sample_rate, 1480.0, 2.6);
         self.crowd_f3_bp.set_bandpass(self.sample_rate, 2650.0, 2.4);
@@ -602,6 +631,17 @@ impl RaceAudioSynth {
         self.impact_env = 1.0;
         self.impact_phase = 0.0;
         self.impact_strength = ((speed_mps - 1.0) / 14.0).clamp(0.18, 1.0);
+    }
+
+    pub fn trigger_prop_impact(&mut self, speed_mps: f32, broke: bool) {
+        if self.prop_impact_cooldown > 0.0 || speed_mps <= 1.0 {
+            return;
+        }
+        self.prop_impact_cooldown = 0.05;
+        self.prop_impact_env = 1.0;
+        self.prop_impact_phase = 0.0;
+        self.prop_impact_broke = broke;
+        self.prop_impact_strength = ((speed_mps - 1.0) / 24.0).clamp(0.22, 1.0);
     }
 
     pub fn trigger_lap_complete(&mut self, is_new_best: bool) {
@@ -646,6 +686,9 @@ impl RaceAudioSynth {
         self.gravel_grain_env = 0.0;
         self.impact_env = 0.0;
         self.impact_cooldown = 0.0;
+        self.prop_impact_env = 0.0;
+        self.prop_impact_cooldown = 0.0;
+        self.prop_impact_broke = false;
         self.chime_timer = 0.0;
         self.crowd_prox_smooth = 0.0;
         self.finish_hype_smooth = 0.0;
@@ -802,6 +845,8 @@ impl RaceAudioSynth {
         self.curb_rear_hit_env *= curb_hit_decay;
         self.impact_env *= (-dt / 0.18).exp();
         self.impact_cooldown = (self.impact_cooldown - dt).max(0.0);
+        self.prop_impact_env *= (-dt / 0.075).exp();
+        self.prop_impact_cooldown = (self.prop_impact_cooldown - dt).max(0.0);
 
         let noise_a = self.rng.next_bipolar();
         let noise_b = self.rng.next_bipolar();
@@ -1033,6 +1078,14 @@ impl RaceAudioSynth {
         let impact_crunch = self.impact_lp.process(noise_a) * 0.9;
         let impact_out = (impact_thud + impact_crunch) * self.impact_env * self.impact_strength * 0.75;
 
+        let prop_freq = 140.0 + 180.0 * self.prop_impact_env;
+        self.prop_impact_phase = (self.prop_impact_phase + prop_freq * dt).fract();
+        let prop_thwack = (TAU * self.prop_impact_phase).sin() * 0.55;
+        let crackle_gain = if self.prop_impact_broke { 1.15 } else { 0.45 };
+        let prop_crackle = self.prop_impact_bp.process(noise_b) * crackle_gain;
+        let prop_out =
+            (prop_thwack + prop_crackle) * self.prop_impact_env * self.prop_impact_strength * 0.55;
+
         let chime_out = if self.chime_timer > 0.0 {
             let elapsed = self.chime_duration - self.chime_timer;
             let (freq, local_t, seg_len) = if self.chime_is_new_best {
@@ -1094,6 +1147,7 @@ impl RaceAudioSynth {
             + grass_out
             + gravel_out
             + impact_out
+            + prop_out
             + chime_out;
         let raw_pair = [
             mono_center + tire_left + curb_left + wind_left + crowd_left,
@@ -1128,6 +1182,7 @@ pub struct RaceAudioDecoder {
     pending_right: Option<f32>,
     frames_until_poll: usize,
     seen_wall_seq: u32,
+    seen_prop_seq: u32,
     seen_lap_seq: u32,
     seen_reset_seq: u32,
 }
@@ -1135,6 +1190,7 @@ pub struct RaceAudioDecoder {
 impl RaceAudioDecoder {
     fn new(shared: Arc<SharedAudioState>) -> Self {
         let seen_wall_seq = shared.wall_impact_seq.load(Ordering::Acquire);
+        let seen_prop_seq = shared.prop_impact_seq.load(Ordering::Acquire);
         let seen_lap_seq = shared.lap_seq.load(Ordering::Acquire);
         let seen_reset_seq = shared.reset_seq.load(Ordering::Acquire);
         let mut synth = RaceAudioSynth::new(SAMPLE_RATE);
@@ -1146,6 +1202,7 @@ impl RaceAudioDecoder {
             pending_right: None,
             frames_until_poll: 0,
             seen_wall_seq,
+            seen_prop_seq,
             seen_lap_seq,
             seen_reset_seq,
         }
@@ -1165,6 +1222,14 @@ impl RaceAudioDecoder {
             self.seen_wall_seq = wall_seq;
             let speed = f32::from_bits(self.shared.wall_impact_speed.load(Ordering::Relaxed));
             self.synth.trigger_wall_impact(speed);
+        }
+
+        let prop_seq = self.shared.prop_impact_seq.load(Ordering::Acquire);
+        if prop_seq != self.seen_prop_seq {
+            self.seen_prop_seq = prop_seq;
+            let speed = f32::from_bits(self.shared.prop_impact_speed.load(Ordering::Relaxed));
+            let broke = self.shared.prop_impact_broke.load(Ordering::Relaxed);
+            self.synth.trigger_prop_impact(speed, broke);
         }
 
         let lap_seq = self.shared.lap_seq.load(Ordering::Acquire);
@@ -1578,6 +1643,16 @@ mod tests {
             "Wall impact should produce clear thud ({impact_rms} vs {base_rms})"
         );
         let _ = render_mono(&mut synth, 44100);
+
+        // 3b. Prop impact (foam/plastic thwack + break crackle)
+        synth.trigger_prop_impact(22.0, true);
+        let prop_buf = render_mono(&mut synth, 4410);
+        let prop_rms = rms(&prop_buf);
+        assert!(
+            prop_buf.iter().all(|s| s.is_finite()) && prop_rms > base_rms * 1.05,
+            "Prop impact should produce finite audible thwack ({prop_rms} vs {base_rms})"
+        );
+        let _ = render_mono(&mut synth, 22050);
 
         // 4. Lap chime
         synth.trigger_lap_complete(true);

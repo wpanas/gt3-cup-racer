@@ -1,5 +1,6 @@
 use crate::car::{CarInput, CarParams, CarState, step_car};
 use crate::ghost::{GHOST_SAMPLE_INTERVAL, GhostRecording, GhostSample};
+use crate::props::PropWorld;
 use crate::track::Track;
 
 /// Distance (meters) before Start/Finish where a flying-start run-up begins (straightaway after final corner exit).
@@ -59,6 +60,7 @@ pub struct GameSession {
     pub next_sample_t: f32,
     pub ghost_delta: Option<f32>,
     pub new_best_flash_timer: f32,
+    pub props: PropWorld,
     off_track_active: bool,
     on_track_rejoin_timer: f32,
     excursion_entry_speed: f32,
@@ -98,6 +100,7 @@ impl GameSession {
         let start_s = Self::flying_start_s(&track);
         let car = Self::flying_start_car(&track, 0.0);
         let current_recording = GhostRecording::new(track.id.clone());
+        let props = PropWorld::for_track(&track);
         Self {
             track,
             params: CarParams::default(),
@@ -116,6 +119,7 @@ impl GameSession {
             next_sample_t: 0.0,
             ghost_delta: None,
             new_best_flash_timer: 0.0,
+            props,
             off_track_active: false,
             on_track_rejoin_timer: 0.0,
             excursion_entry_speed: 0.0,
@@ -143,6 +147,7 @@ impl GameSession {
         self.new_best_flash_timer = 0.0;
         self.current_recording = GhostRecording::new(self.track.id.clone());
         self.next_sample_t = 0.0;
+        self.props.reset();
         self.reset_excursion_state(true);
     }
 
@@ -202,6 +207,7 @@ impl GameSession {
         let prev_pos = self.car.pos;
 
         step_car(&mut self.car, input, &self.track, &self.params, dt);
+        self.props.step(&mut self.car, &self.track, dt);
 
         let proj = self.track.project_point(self.car.pos);
         let curr_s = proj.s;

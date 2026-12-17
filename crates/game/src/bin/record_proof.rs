@@ -38,7 +38,8 @@ mod native {
         audio::{AudioTelemetry, RaceAudioSynth, SAMPLE_RATE},
         camera::{CameraPreset, ChaseCamera, ImpactShake},
         configure_scene_resources, hud::StartPromptOverlay, loading::AppState,
-        register_wall_impact, register_wall_sparks, skidmarks::EffectsPool, sync_hud_system,
+        register_prop_impacts, register_wall_impact, register_wall_sparks, skidmarks::EffectsPool,
+        sync_hud_system,
     };
     use sim::{
         BotDriver, CarInput, CarParams, GameSession, GhostRecording, HandlingPresetCollection,
@@ -57,6 +58,7 @@ mod native {
         WallImpact,
         OffTrack,
         CurbCut,
+        Debris,
         Loading,
     }
 
@@ -70,9 +72,10 @@ mod native {
                 "wall-impact" => Ok(Self::WallImpact),
                 "off-track" => Ok(Self::OffTrack),
                 "curb-cut" => Ok(Self::CurbCut),
+                "debris" => Ok(Self::Debris),
                 "loading" => Ok(Self::Loading),
                 other => Err(format!(
-                    "Unknown scenario '{other}'. Expected one of: race, oversteer, ghost-finish, showcase, wall-impact, off-track, curb-cut, loading"
+                    "Unknown scenario '{other}'. Expected one of: race, oversteer, ghost-finish, showcase, wall-impact, off-track, curb-cut, debris, loading"
                 )),
             }
         }
@@ -86,6 +89,7 @@ mod native {
                 Self::WallImpact => "wall-impact",
                 Self::OffTrack => "off-track",
                 Self::CurbCut => "curb-cut",
+                Self::Debris => "debris",
                 Self::Loading => "loading",
             }
         }
@@ -280,6 +284,9 @@ Options:
             if session.car.wall_impact > 1.0 {
                 self.synth.trigger_wall_impact(session.car.wall_impact);
             }
+            for ev in &session.props.last_impacts {
+                self.synth.trigger_prop_impact(ev.speed, ev.broke);
+            }
             match event {
                 Some(SessionEvent::NewBestLap(_)) => self.synth.trigger_lap_complete(true),
                 Some(SessionEvent::CompletedLap(_)) => self.synth.trigger_lap_complete(false),
@@ -401,6 +408,44 @@ Options:
                         self.bot.compute_input(session)
                     }
                 }
+                Scenario::Debris => {
+                    if self.sim_time < 5.5 {
+                        // Steer toward the nearest intact prop ahead (braking boards then apex bollards).
+                        let car = &session.car;
+                        let fwd = car.forward();
+                        let left = car.left();
+                        let target = session
+                            .props
+                            .props
+                            .iter()
+                            .filter(|p| p.state == sim::PropState::Intact)
+                            .filter_map(|p| {
+                                let delta = p.spawn_pos - car.pos;
+                                let forward_dist = delta.dot(fwd);
+                                let lateral_dist = delta.dot(left).abs();
+                                if forward_dist > 1.5 && forward_dist < 85.0 && lateral_dist < 14.0
+                                {
+                                    Some((forward_dist, delta))
+                                } else {
+                                    None
+                                }
+                            })
+                            .min_by(|a, b| a.0.total_cmp(&b.0));
+
+                        if let Some((_, delta)) = target {
+                            let angle_err = delta.dot(left).atan2(delta.dot(fwd));
+                            CarInput {
+                                throttle: 0.95,
+                                brake: 0.0,
+                                steer: (angle_err * 2.2).clamp(-1.0, 1.0),
+                            }
+                        } else {
+                            self.bot.compute_input(session)
+                        }
+                    } else {
+                        self.bot.compute_input(session)
+                    }
+                }
             }
         }
     }
@@ -479,7 +524,11 @@ Options:
                 fast_forward_session(&mut session, &mut driver, cfg.skip);
                 (session, driver)
             }
-            Scenario::Oversteer | Scenario::WallImpact | Scenario::OffTrack | Scenario::CurbCut => {
+            Scenario::Oversteer
+            | Scenario::WallImpact
+            | Scenario::OffTrack
+            | Scenario::CurbCut
+            | Scenario::Debris => {
                 let mut session = GameSession::new(track, None);
                 session.params = cfg.preset_params.clone();
                 let mut driver = ProofDriver {
@@ -579,6 +628,7 @@ Options:
             _ => {}
         }
         register_wall_impact(&mut shake, &session.0);
+        register_prop_impacts(&mut shake, &session.0);
         register_wall_sparks(&mut pool, &session.0);
         audio_rec.record_step(&session.0, dt, event);
         driver.sim_time += dt;
