@@ -236,10 +236,11 @@ pub fn spawn_lighting_and_camera(
         Transform::from_xyz(-120.0, 65.0, -135.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 
+    let initial_cam_car = camera::framing_car_for_session(session, &session.car);
     camera::spawn_generally_camera(
         commands,
         images,
-        &session.car,
+        &initial_cam_car,
         &session.track,
         preset,
         offscreen,
@@ -368,7 +369,8 @@ pub fn sync_camera_system(
         return;
     }
     let car = visual.display_car.as_ref().unwrap_or(&session.0.car);
-    camera::update_generally_camera(time, car, &session.0.track, *preset, &shake, cam_query);
+    let cam_car = camera::framing_car_for_session(&session.0, car);
+    camera::update_generally_camera(time, &cam_car, &session.0.track, *preset, &shake, cam_query);
 }
 
 /// Feeds the latest simulation step's barrier impact (if any) into the impact shake.
