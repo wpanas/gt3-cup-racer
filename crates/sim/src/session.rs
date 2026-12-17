@@ -229,9 +229,9 @@ impl GameSession {
 
         self.lap_time += dt;
 
-        // Track-limit / corner-cutting detection: asphalt and curbs are legal track.
-        // Straddling a curb (<=2 wheels off) is legal; 3+ wheels off on the inside of
-        // a corner invalidates the lap unless the driver clearly slowed down.
+        // Track-limit / corner-cutting detection: asphalt is the legal track boundary.
+        // Straddling a curb (at least 1 wheel on asphalt) is legal; all 4 wheels off
+        // asphalt on the inside of a corner invalidates the lap unless the driver clearly slowed down.
         if !self.lap_invalidated {
             let off_track_wheels = self
                 .car
@@ -245,7 +245,7 @@ impl GameSession {
             let is_inside_corner =
                 proj.lateral * proj.curvature > 0.0 && proj.curvature.abs() > 0.004;
 
-            if off_track_wheels >= 3 {
+            if off_track_wheels == 4 {
                 if !self.off_track_active {
                     self.off_track_active = true;
                     self.excursion_entry_speed = speed;
@@ -536,7 +536,7 @@ mod tests {
         let mut session = GameSession::new(track.clone(), None);
         let idx = find_left_corner_sample(&track);
         // Car center right on the curb/edge so inside wheels are on curb (8.0m) and outside wheels on asphalt (~6.1m).
-        // Even if all wheels are on curb, curb is legal track.
+        // Straddling the curb with at least one wheel on asphalt is legal track.
         place_car_along_track(&mut session, idx, track.samples[idx].half_width + 0.5, 28.0);
         let dt = 1.0 / 120.0;
         for _ in 0..45 {
@@ -724,6 +724,43 @@ mod tests {
         assert!(
             saw_cut && session.lap_invalidated,
             "Diagonal straight-line cut across inside apex grass should invalidate lap"
+        );
+    }
+
+    #[test]
+    fn curb_plus_grass_with_no_wheel_on_asphalt_invalidates_lap() {
+        let track = Track::stuttgart_cup_ring();
+        let idx = find_left_corner_sample(&track);
+        let half_w = track.samples[idx].half_width;
+        let curb_outer = half_w + track.curb_width;
+
+        // Place car so outside wheels are on the curb (~half_w + 0.45) and inside wheels are
+        // on the grass (~curb_outer + 1.0), leaving 0 wheels on asphalt.
+        let mut session = GameSession::new(track.clone(), None);
+        let lat = half_w + 1.40;
+        assert!(lat - session.params.track_width * 0.5 > half_w);
+        assert!(lat + session.params.track_width * 0.5 > curb_outer);
+        place_car_along_track(&mut session, idx, lat, 30.0);
+
+        let dt = 1.0 / 120.0;
+        let mut saw_cut = false;
+        for _ in 0..120 {
+            if session.step(
+                CarInput {
+                    throttle: 1.0,
+                    brake: 0.0,
+                    steer: 0.0,
+                },
+                dt,
+            ) == Some(SessionEvent::CornerCut)
+            {
+                saw_cut = true;
+                break;
+            }
+        }
+        assert!(
+            saw_cut && session.lap_invalidated,
+            "Riding curb+grass with zero wheels on asphalt should emit CornerCut"
         );
     }
 }

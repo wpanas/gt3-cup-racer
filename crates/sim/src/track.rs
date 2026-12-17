@@ -14,7 +14,7 @@ impl SurfaceType {
     pub fn grip_multiplier(self) -> f32 {
         match self {
             SurfaceType::Asphalt => 1.0,
-            SurfaceType::Curb => 0.97,
+            SurfaceType::Curb => 0.92,
             SurfaceType::Grass => 0.62,
             SurfaceType::Gravel => 0.45,
         }
@@ -24,14 +24,21 @@ impl SurfaceType {
     pub fn rolling_drag(self) -> f32 {
         match self {
             SurfaceType::Asphalt => 0.015,
-            SurfaceType::Curb => 0.020,
+            SurfaceType::Curb => 0.025,
             SurfaceType::Grass => 0.14,
             SurfaceType::Gravel => 0.42,
         }
     }
 
-    /// Returns `true` for surfaces inside legal track limits (asphalt and curbs).
+    /// Returns `true` for surfaces inside legal track limits (asphalt only).
+    ///
+    /// Curbs may be straddled as long as at least one tire remains on asphalt.
     pub fn is_legal_track(self) -> bool {
+        matches!(self, SurfaceType::Asphalt)
+    }
+
+    /// Returns `true` for paved surfaces (asphalt and curbs) used for tire marks and spray.
+    pub fn is_paved(self) -> bool {
         matches!(self, SurfaceType::Asphalt | SurfaceType::Curb)
     }
 }
@@ -1296,8 +1303,8 @@ mod tests {
         assert!((SurfaceType::Asphalt.grip_multiplier() - 1.0).abs() < 1e-6);
         let curb_grip = SurfaceType::Curb.grip_multiplier();
         assert!(
-            (0.96..=0.98).contains(&curb_grip),
-            "Expected curb grip in 0.96..=0.98, got {curb_grip}"
+            (0.90..=0.95).contains(&curb_grip),
+            "Expected curb grip in 0.90..=0.95, got {curb_grip}"
         );
         assert!(curb_grip > SurfaceType::Grass.grip_multiplier());
         assert!(SurfaceType::Grass.grip_multiplier() > SurfaceType::Gravel.grip_multiplier());
