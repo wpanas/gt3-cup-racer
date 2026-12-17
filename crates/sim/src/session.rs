@@ -2,10 +2,10 @@ use crate::car::{CarInput, CarParams, CarState, step_car};
 use crate::ghost::{GHOST_SAMPLE_INTERVAL, GhostRecording, GhostSample};
 use crate::track::Track;
 
-/// Distance (meters) before Start/Finish where a flying-start run-up begins.
-pub const FLYING_START_BACKOFF_M: f32 = 90.0;
-/// Initial rolling speed (m/s, ~155 km/h) at the start of the flying run-up.
-pub const FLYING_START_SPEED_MPS: f32 = 43.0;
+/// Distance (meters) before Start/Finish where a flying-start run-up begins (straightaway after final corner exit).
+pub const FLYING_START_BACKOFF_M: f32 = 130.0;
+/// Initial rolling speed (m/s, ~131 km/h) matching a real flying lap at 130 m before Start/Finish.
+pub const FLYING_START_SPEED_MPS: f32 = 36.5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunState {
@@ -76,11 +76,27 @@ impl GameSession {
         (track.total_length - FLYING_START_BACKOFF_M).rem_euclid(track.total_length)
     }
 
+    /// Spawns the car at the flying-start position aligned parallel to the main straight.
+    fn flying_start_car(track: &Track, speed_mps: f32) -> CarState {
+        let start_s = Self::flying_start_s(track);
+        let mut car = CarState::at_track_s(track, start_s, speed_mps);
+        let straight_heading = track.start_heading();
+        let straight_fwd = glam::Vec2::new(straight_heading.cos(), -straight_heading.sin());
+        let straight_left = glam::Vec2::new(-straight_heading.sin(), -straight_heading.cos());
+        let finish_pos = track.sample_at_s(0.0).pos;
+        let straight_offset = (finish_pos - car.pos).dot(straight_left).clamp(-2.2, 2.2);
+        car.pos += straight_left * straight_offset;
+        car.elevation = track.project_point(car.pos).elevation;
+        car.heading = straight_heading;
+        car.vel = straight_fwd * speed_mps.max(0.0);
+        car
+    }
+
     pub fn new(track: Track, best_ghost: Option<GhostRecording>) -> Self {
         let best_ghost = best_ghost
             .filter(|g| g.is_current_rules() && g.track_id == track.id && !g.samples.is_empty());
         let start_s = Self::flying_start_s(&track);
-        let car = CarState::at_track_s(&track, start_s, 0.0);
+        let car = Self::flying_start_car(&track, 0.0);
         let current_recording = GhostRecording::new(track.id.clone());
         Self {
             track,
@@ -115,7 +131,7 @@ impl GameSession {
     /// Resets the car to the flying-start run-up position waiting for throttle, preserving the best ghost.
     pub fn restart(&mut self) {
         let start_s = Self::flying_start_s(&self.track);
-        self.car = CarState::at_track_s(&self.track, start_s, 0.0);
+        self.car = Self::flying_start_car(&self.track, 0.0);
         self.run_state = RunState::Ready;
         self.lap_time = 0.0;
         self.lap_number = 1;
@@ -173,7 +189,7 @@ impl GameSession {
         if self.run_state == RunState::Ready {
             if input.throttle > 0.05 {
                 let start_s = Self::flying_start_s(&self.track);
-                self.car = CarState::at_track_s(&self.track, start_s, FLYING_START_SPEED_MPS);
+                self.car = Self::flying_start_car(&self.track, FLYING_START_SPEED_MPS);
                 self.run_state = RunState::RunUp;
                 self.last_s = start_s;
             } else {
@@ -434,7 +450,7 @@ mod tests {
 
         // Drive across Start/Finish to trigger Racing and Started event.
         let mut started = false;
-        for _ in 0..400 {
+        for _ in 0..800 {
             if session.step(
                 CarInput {
                     throttle: 1.0,
@@ -761,6 +777,67 @@ mod tests {
         assert!(
             saw_cut && session.lap_invalidated,
             "Riding curb+grass with zero wheels on asphalt should emit CornerCut"
+        );
+    }
+
+    #[test]
+    fn flying_start_begins_parallel_to_main_straight_with_longer_run_up() {
+        let track = Track::stuttgart_cup_ring();
+        let start_s = GameSession::flying_start_s(&track);
+        let backoff = track.total_length - start_s;
+        assert!(
+            backoff >= 120.0,
+            "Flying-start run-up ({backoff:.1}m) should give players ample time before Start/Finish"
+        );
+        assert!(
+            start_s > track.total_length * 0.80,
+            "Flying-start s ({start_s:.1}) must stay above 80% of track length ({:.1}) for Start/Finish crossing detection",
+            track.total_length
+        );
+
+        let mut session = GameSession::new(track.clone(), None);
+        assert!(
+            (session.car.heading - track.start_heading()).abs() < 1e-5,
+            "Car should start parallel to the main straight"
+        );
+
+        let dt = 1.0 / 120.0;
+        let straight_throttle = CarInput {
+            throttle: 1.0,
+            brake: 0.0,
+            steer: 0.0,
+        };
+        session.step(straight_throttle, dt);
+        assert_eq!(session.run_state, RunState::RunUp);
+        assert!(
+            (session.car.heading - track.start_heading()).abs() < 1e-3,
+            "Car should remain parallel to the main straight on launch"
+        );
+
+        let mut run_up_time = dt;
+        let mut max_lat = 0.0f32;
+        let mut started = false;
+        for _ in 0..800 {
+            run_up_time += dt;
+            let ev = session.step(straight_throttle, dt);
+            let proj = track.project_point(session.car.pos);
+            max_lat = max_lat.max(proj.lateral.abs());
+            if ev == Some(SessionEvent::Started) {
+                started = true;
+                break;
+            }
+        }
+        assert!(
+            started,
+            "Holding straight throttle with zero steering should cross Start/Finish"
+        );
+        assert!(
+            max_lat < 2.5,
+            "Car should stay near the middle of the straight without steering (max_lat={max_lat:.2}m)"
+        );
+        assert!(
+            run_up_time >= 2.8,
+            "Run-up time ({run_up_time:.2}s) should give players ample time to prepare"
         );
     }
 }

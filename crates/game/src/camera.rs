@@ -210,6 +210,23 @@ pub fn ground_view_spans(offset: Vec3, fov: f32, aspect: f32) -> (f32, f32, f32)
     (x_half, z_near, z_far)
 }
 
+/// Returns a `CarState` suitable for camera framing: while `RunState::Ready`, previews
+/// the rolling flying-start velocity so the camera spawns in the exact launch position
+/// instead of panning out when the player presses throttle.
+pub fn framing_car_for_session<'a>(
+    session: &sim::GameSession,
+    car: &'a CarState,
+) -> std::borrow::Cow<'a, CarState> {
+    if session.run_state == sim::RunState::Ready {
+        let mut rolling = car.clone();
+        rolling.vel = car.forward() * sim::session::FLYING_START_SPEED_MPS;
+        rolling.speed_kmh = sim::session::FLYING_START_SPEED_MPS * 3.6;
+        std::borrow::Cow::Owned(rolling)
+    } else {
+        std::borrow::Cow::Borrowed(car)
+    }
+}
+
 pub fn compute_desired_framing(
     car: &CarState,
     track: &Track,
@@ -595,6 +612,37 @@ mod tests {
             "Camera X should stay aligned with look_target.x (tf.x={}, look_x={})",
             tf.translation.x,
             cam.look_target.x
+        );
+    }
+
+    #[test]
+    fn ready_state_framing_matches_flying_start_launch() {
+        let track = Track::stuttgart_cup_ring();
+        let ready_session = sim::GameSession::new(track.clone(), None);
+        let ready_car = framing_car_for_session(&ready_session, &ready_session.car);
+        let ready_framing =
+            compute_desired_framing(&ready_car, &track, CameraPreset::Overview, 16.0 / 9.0);
+
+        let mut launch_session = ready_session.clone();
+        launch_session.step(
+            sim::CarInput {
+                throttle: 1.0,
+                brake: 0.0,
+                steer: 0.0,
+            },
+            0.0,
+        );
+        let launch_car = framing_car_for_session(&launch_session, &launch_session.car);
+        let launch_framing =
+            compute_desired_framing(&launch_car, &track, CameraPreset::Overview, 16.0 / 9.0);
+
+        assert!(
+            (ready_framing.look_target - launch_framing.look_target).length() < 1e-4,
+            "Ready look_target should match launch look_target"
+        );
+        assert!(
+            (ready_framing.offset - launch_framing.offset).length() < 1e-4,
+            "Ready offset should match launch offset"
         );
     }
 }

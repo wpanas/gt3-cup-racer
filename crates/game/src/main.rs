@@ -123,7 +123,8 @@ fn handle_restart(
         visual.prev_car = None;
         visual.prev_ghost = None;
         visual.display_car = None;
-        camera::snap_generally_camera(&session.0.car, &session.0.track, *preset, cam_query);
+        let cam_car = camera::framing_car_for_session(&session.0, &session.0.car);
+        camera::snap_generally_camera(&cam_car, &session.0.track, *preset, cam_query);
         skidmarks::clear_skidmarks(&mut pool, &mut meshes, &mut smoke_query, &mut spark_query);
         audio_ctrl.trigger_reset();
         shake.reset();
