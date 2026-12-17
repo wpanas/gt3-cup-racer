@@ -3,7 +3,7 @@ use bevy::prelude::*;
 #[cfg(feature = "dev-tools")]
 use crate::dev_presets;
 use crate::{
-    OffscreenRenderTarget, SimSessionResource, camera, car_mesh, hud, skidmarks,
+    OffscreenRenderTarget, SimSessionResource, camera, car_mesh, hud, props, skidmarks,
     spawn_lighting_and_camera, track_mesh, wet_asphalt,
 };
 
@@ -283,6 +283,12 @@ fn advance_loading_system(
                 &mut wet_materials,
                 &mut images,
                 &session.0.track,
+            );
+            props::spawn_track_props(
+                &mut commands,
+                &mut meshes,
+                &mut materials,
+                &session.0.props,
             );
             progress.stage = LoadingStage::Cars;
         }

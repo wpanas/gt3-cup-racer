@@ -1034,27 +1034,12 @@ fn spawn_trackside_boards_and_marshals(
         emissive: LinearRgba::rgb(0.5, 5.2, 2.6),
         ..default()
     });
-    let brake_board_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.95, 0.95, 0.96),
-        emissive: LinearRgba::rgb(0.35, 0.35, 0.38),
-        perceptual_roughness: 0.4,
-        ..default()
-    });
-    let brake_stripe_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.92, 0.14, 0.14),
-        emissive: LinearRgba::rgb(1.4, 0.12, 0.12),
-        ..default()
-    });
 
     let post_proto = Mesh::from(Cuboid::new(0.18, 2.2, 0.18));
     let led_panel_proto = Mesh::from(Cuboid::new(0.28, 0.85, 1.35));
-    let board_proto = Mesh::from(Cuboid::new(0.32, 0.88, 1.75));
-    let stripe_proto = Mesh::from(Cuboid::new(0.36, 0.24, 1.76));
 
     let mut post_parts = Vec::new();
     let mut marshal_parts = Vec::new();
-    let mut board_parts = Vec::new();
-    let mut stripe_parts = Vec::new();
 
     // Marshal LED light panels evenly spaced outside barriers.
     for m_idx in 0..8 {
@@ -1074,31 +1059,6 @@ fn spawn_trackside_boards_and_marshals(
         marshal_parts.push((&led_panel_proto, tf * Transform::from_xyz(0.0, 2.05, 0.0)));
     }
 
-    // Braking-zone 150 / 100 / 50 marker boards approaching major corners.
-    for i in 0..n {
-        let prev_k = track.samples[(i + n - 1) % n].curvature.abs();
-        let curr_k = track.samples[i].curvature.abs();
-        if prev_k <= 0.0155 && curr_k > 0.0155 {
-            let side = -track.samples[i].curvature.signum();
-            for step_back in [6usize, 11, 16] {
-                let s_idx = (i + n - step_back) % n;
-                let s = &track.samples[s_idx];
-                let pos = s.pos + s.normal * (side * (s.half_width + 2.2));
-                let proj = track.project_point(pos);
-                if proj.lateral.abs() < proj.half_width + 1.4 {
-                    continue;
-                }
-                let angle = (-s.tangent.y).atan2(s.tangent.x);
-                let y_board = s.surface_height_at_lateral(side * (s.half_width + 2.2), track.curb_width) - 0.20;
-                let tf = Transform::from_xyz(pos.x, y_board, pos.y)
-                    .with_rotation(Quat::from_rotation_y(angle));
-                post_parts.push((&post_proto, tf * Transform::from_xyz(0.0, 0.75, 0.0)));
-                board_parts.push((&board_proto, tf * Transform::from_xyz(0.0, 1.35, 0.0)));
-                stripe_parts.push((&stripe_proto, tf * Transform::from_xyz(0.0, 1.55, 0.0)));
-            }
-        }
-    }
-
     if let Some(mesh) = merge_transformed_meshes(&post_parts) {
         commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(post_mat)));
     }
@@ -1106,16 +1066,6 @@ fn spawn_trackside_boards_and_marshals(
         commands.spawn((
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(marshal_led_mat),
-            NotShadowCaster,
-        ));
-    }
-    if let Some(mesh) = merge_transformed_meshes(&board_parts) {
-        commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(brake_board_mat)));
-    }
-    if let Some(mesh) = merge_transformed_meshes(&stripe_parts) {
-        commands.spawn((
-            Mesh3d(meshes.add(mesh)),
-            MeshMaterial3d(brake_stripe_mat),
             NotShadowCaster,
         ));
     }

@@ -8,6 +8,7 @@ pub mod hud;
 pub mod loading;
 pub mod persistence;
 pub mod png;
+pub mod props;
 pub mod skidmarks;
 pub mod textures;
 pub mod track_mesh;
@@ -102,6 +103,7 @@ fn add_sync_systems(app: &mut App, gate_on_playing: bool) {
         dev_presets::poll_dev_presets_hot_reload_system,
         sync_player_car_system,
         sync_ghost_car_system,
+        props::sync_track_props_system,
         sync_wet_asphalt_system,
         tick_impact_feedback_system,
         sync_camera_system,
@@ -117,6 +119,7 @@ fn add_sync_systems(app: &mut App, gate_on_playing: bool) {
         car_mesh::poll_car_design_hot_reload_system,
         sync_player_car_system,
         sync_ghost_car_system,
+        props::sync_track_props_system,
         sync_wet_asphalt_system,
         tick_impact_feedback_system,
         sync_camera_system,
@@ -158,6 +161,12 @@ pub fn setup_world(
         &mut wet_materials,
         &mut images,
         &session.0.track,
+    );
+    props::spawn_track_props(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        &session.0.props,
     );
     car_mesh::spawn_player_car_with_design(
         &mut commands,
@@ -383,6 +392,13 @@ pub fn register_wall_impact(shake: &mut camera::ImpactShake, session: &GameSessi
     let proj = session.track.project_point(session.car.pos);
     let wall_dir = proj.normal * proj.lateral.signum();
     shake.register_impact(impact, wall_dir);
+}
+
+/// Feeds the latest simulation step's trackside prop impacts into the subtle camera jolt.
+pub fn register_prop_impacts(shake: &mut camera::ImpactShake, session: &GameSession) {
+    for ev in &session.props.last_impacts {
+        shake.register_prop_impact(ev.speed, ev.dir, ev.broke);
+    }
 }
 
 /// Queues barrier impact sparks for the latest simulation step when a collision occurs.

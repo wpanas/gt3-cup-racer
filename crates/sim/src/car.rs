@@ -294,9 +294,9 @@ impl CarState {
 const GEAR_MAX_SPEEDS: [f32; 6] = [19.5, 29.0, 39.0, 50.0, 62.0, 76.0];
 
 /// Car collision footprint half-extents (meters) matching the sculpted GT Cup body.
-const CAR_HALF_LENGTH: f32 = 2.25;
-const CAR_HALF_WIDTH: f32 = 1.00;
-const CAR_BOUNDING_RADIUS: f32 = 2.50;
+pub const CAR_HALF_LENGTH: f32 = 2.25;
+pub const CAR_HALF_WIDTH: f32 = 1.00;
+pub const CAR_BOUNDING_RADIUS: f32 = 2.50;
 
 /// Coulomb wall friction coefficient for barrier impacts.
 const WALL_FRICTION: f32 = 0.75;

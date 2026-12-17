@@ -141,6 +141,23 @@ impl ImpactShake {
         }
     }
 
+    /// Registers a subtle tactile jolt when knocking or shattering a trackside prop.
+    pub fn register_prop_impact(&mut self, speed_mps: f32, dir: Vec2, broke: bool) {
+        if speed_mps <= 1.0 {
+            return;
+        }
+        let s = ((speed_mps - 1.0) / 30.0).clamp(0.15, 1.0);
+        let boost = if broke { 1.35 } else { 0.85 };
+        let target_trauma = (0.08 + 0.12 * s * boost).clamp(0.08, 0.22);
+        self.trauma = self.trauma.max(target_trauma);
+
+        let n_dir = dir.normalize_or_zero();
+        let impulse = (2.0 + 4.5 * s) * boost;
+        if self.kick_vel.dot(n_dir) < impulse * 0.6 {
+            self.kick_vel += n_dir * impulse;
+        }
+    }
+
     pub fn tick(&mut self, dt: f32) {
         let dt = dt.clamp(0.0, 0.05);
         self.time += dt;

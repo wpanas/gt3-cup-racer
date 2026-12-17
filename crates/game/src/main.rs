@@ -4,8 +4,8 @@ use game::dev_presets;
 use game::{
     SimSessionResource, VisualSyncState, add_staged_world_and_sync_systems, audio,
     camera::{self, CameraPreset, ChaseCamera, ImpactShake},
-    configure_scene_resources, loading::AppState, persistence, register_wall_impact,
-    register_wall_sparks, skidmarks,
+    configure_scene_resources, loading::AppState, persistence, register_prop_impacts,
+    register_wall_impact, register_wall_sparks, skidmarks,
 };
 use sim::{CarInput, GameSession, SessionEvent, Track};
 
@@ -150,7 +150,11 @@ fn step_simulation(
     if session.0.car.wall_impact > 1.0 {
         audio_ctrl.trigger_wall_impact(session.0.car.wall_impact);
     }
+    for ev in &session.0.props.last_impacts {
+        audio_ctrl.trigger_prop_impact(ev.speed, ev.broke);
+    }
     register_wall_impact(&mut shake, &session.0);
+    register_prop_impacts(&mut shake, &session.0);
     register_wall_sparks(&mut pool, &session.0);
     #[cfg(feature = "dev-tools")]
     let pb_save_allowed = dev_presets.is_pb_save_allowed();
