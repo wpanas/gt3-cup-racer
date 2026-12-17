@@ -878,7 +878,7 @@ pub fn update_effects(
                 mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)
         {
             for &wi in wheel_indices {
-                if !wheel_surfaces[wi].is_legal_track() {
+                if !wheel_surfaces[wi].is_paved() {
                     continue;
                 }
                 let quad_idx = pool.skid_cursor;
@@ -899,11 +899,11 @@ pub fn update_effects(
     pool.drift_mist_cooldown -= dt;
     pool.front_spray_cooldown -= dt;
 
-    let any_rear_offtrack = !wheel_surfaces[2].is_legal_track() || !wheel_surfaces[3].is_legal_track();
+    let any_rear_offtrack = !wheel_surfaces[2].is_paved() || !wheel_surfaces[3].is_paved();
     if pool.dirt_cooldown <= 0.0 && any_rear_offtrack && speed > 5.0 {
         pool.dirt_cooldown = 0.024;
         for wi in [2usize, 3] {
-            if !wheel_surfaces[wi].is_legal_track() {
+            if !wheel_surfaces[wi].is_paved() {
                 let wpos = wheels[wi] - car_fwd * 0.45;
                 let jx = (next_rand_unit(&mut pool.spark_seed) - 0.5) * 0.5;
                 let jz = (next_rand_unit(&mut pool.spark_seed) - 0.5) * 0.5;
@@ -939,7 +939,7 @@ pub fn update_effects(
         pool.spray_cooldown = 0.020;
         let speed_norm = ((car.speed_kmh - 80.0) / 140.0).clamp(0.0, 1.0);
         for wi in [2usize, 3] {
-            if wheel_surfaces[wi].is_legal_track() {
+            if wheel_surfaces[wi].is_paved() {
                 let wpos = wheels[wi] - car_fwd * 0.85;
                 let jx = (next_rand_unit(&mut pool.spark_seed) - 0.5) * 0.8;
                 let jz = (next_rand_unit(&mut pool.spark_seed) - 0.5) * 0.8;
@@ -996,7 +996,7 @@ pub fn update_effects(
         };
 
         for wi in [2usize, 3] {
-            if wheel_surfaces[wi].is_legal_track() {
+            if wheel_surfaces[wi].is_paved() {
                 let wpos = wheels[wi] - car_fwd * 0.45 + slide_out * 0.18;
                 let jx = (next_rand_unit(&mut pool.spark_seed) - 0.5) * 0.7;
                 let jz = (next_rand_unit(&mut pool.spark_seed) - 0.5) * 0.7;
@@ -1028,7 +1028,7 @@ pub fn update_effects(
         pool.front_spray_cooldown = 0.022;
         let front_intensity = ((car.front_slip - 0.65) / 0.85).clamp(0.0, 1.0);
         for wi in [0usize, 1] {
-            if wheel_surfaces[wi].is_legal_track() {
+            if wheel_surfaces[wi].is_paved() {
                 let side_sign = if wi == 0 { -1.0 } else { 1.0 };
                 let wpos = wheels[wi] - car_fwd * 0.35;
                 let spray_xz = car.vel * 0.38

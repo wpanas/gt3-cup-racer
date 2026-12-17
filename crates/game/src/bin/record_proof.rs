@@ -56,6 +56,7 @@ mod native {
         Showcase,
         WallImpact,
         OffTrack,
+        CurbCut,
         Loading,
     }
 
@@ -68,9 +69,10 @@ mod native {
                 "showcase" => Ok(Self::Showcase),
                 "wall-impact" => Ok(Self::WallImpact),
                 "off-track" => Ok(Self::OffTrack),
+                "curb-cut" => Ok(Self::CurbCut),
                 "loading" => Ok(Self::Loading),
                 other => Err(format!(
-                    "Unknown scenario '{other}'. Expected one of: race, oversteer, ghost-finish, showcase, wall-impact, off-track, loading"
+                    "Unknown scenario '{other}'. Expected one of: race, oversteer, ghost-finish, showcase, wall-impact, off-track, curb-cut, loading"
                 )),
             }
         }
@@ -83,6 +85,7 @@ mod native {
                 Self::Showcase => "showcase",
                 Self::WallImpact => "wall-impact",
                 Self::OffTrack => "off-track",
+                Self::CurbCut => "curb-cut",
                 Self::Loading => "loading",
             }
         }
@@ -373,6 +376,31 @@ Options:
                         self.bot.compute_input(session)
                     }
                 }
+                Scenario::CurbCut => {
+                    if self.sim_time < 3.4 {
+                        CarInput {
+                            throttle: 1.0,
+                            brake: 0.0,
+                            steer: 0.0,
+                        }
+                    } else if self.sim_time < 4.1 {
+                        // Brake and turn hard right into T1 Nordkurve's inside curb.
+                        CarInput {
+                            throttle: 0.0,
+                            brake: 0.45,
+                            steer: -0.55,
+                        }
+                    } else if self.sim_time < 6.8 {
+                        // Drive across the inside curb + grass with 0 wheels on asphalt.
+                        CarInput {
+                            throttle: 0.80,
+                            brake: 0.0,
+                            steer: -0.42,
+                        }
+                    } else {
+                        self.bot.compute_input(session)
+                    }
+                }
             }
         }
     }
@@ -451,7 +479,7 @@ Options:
                 fast_forward_session(&mut session, &mut driver, cfg.skip);
                 (session, driver)
             }
-            Scenario::Oversteer | Scenario::WallImpact | Scenario::OffTrack => {
+            Scenario::Oversteer | Scenario::WallImpact | Scenario::OffTrack | Scenario::CurbCut => {
                 let mut session = GameSession::new(track, None);
                 session.params = cfg.preset_params.clone();
                 let mut driver = ProofDriver {
