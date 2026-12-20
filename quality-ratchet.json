@@ -12,7 +12,6 @@
     "crates/game/src/hud.rs": 1185,
     "crates/game/src/skidmarks.rs": 1506,
     "crates/game/src/textures.rs": 629,
-    "crates/game/src/track_mesh.rs": 2046,
     "crates/sim/src/car.rs": 1396,
     "crates/sim/src/props.rs": 1010,
     "crates/sim/src/session.rs": 875,
@@ -32,7 +31,6 @@
     "crates/game/src/png.rs": 1,
     "crates/game/src/props.rs": 2,
     "crates/game/src/skidmarks.rs": 2,
-    "crates/game/src/track_mesh.rs": 7,
     "crates/sim/src/bin/sim_bench.rs": 1,
     "crates/sim/src/car.rs": 1,
     "crates/sim/src/props.rs": 3,
@@ -41,6 +39,6 @@
   },
   "coverage_floors": {
     "sim": 93.0,
-    "game": 62.0
+    "game": 81.5
   }
 }
