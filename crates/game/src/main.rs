@@ -4,9 +4,9 @@ use game::dev_presets;
 use game::{
     SimSessionResource, VisualSyncState, add_staged_world_and_sync_systems, audio,
     camera::{self, CameraPreset, ChaseCamera, ImpactShake},
-    configure_scene_resources,
+    configure_scene_resources, effects,
     loading::AppState,
-    persistence, register_prop_impacts, register_wall_impact, register_wall_sparks, skidmarks,
+    persistence, register_prop_impacts, register_wall_impact, register_wall_sparks,
 };
 use sim::{CarInput, GameSession, SessionEvent, Track};
 
@@ -94,21 +94,12 @@ fn handle_camera_toggle(keys: Res<ButtonInput<KeyCode>>, mut preset: ResMut<Came
 }
 
 fn handle_restart(
+    mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
     mut session: ResMut<SimSessionResource>,
     mut visual: ResMut<VisualSyncState>,
     preset: Res<CameraPreset>,
     cam_query: Query<(&mut Transform, &mut Projection, &Camera, &mut ChaseCamera)>,
-    mut pool: ResMut<skidmarks::EffectsPool>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut smoke_query: Query<
-        (&mut Visibility, &mut skidmarks::SmokePuff),
-        Without<skidmarks::ImpactSpark>,
-    >,
-    mut spark_query: Query<
-        (&mut Visibility, &mut skidmarks::ImpactSpark),
-        Without<skidmarks::SmokePuff>,
-    >,
     audio_ctrl: Res<audio::AudioControl>,
     mut shake: ResMut<ImpactShake>,
     #[cfg(feature = "dev-tools")] mut dev_presets: ResMut<dev_presets::DevHandlingPresets>,
@@ -122,7 +113,7 @@ fn handle_restart(
         visual.display_car = None;
         let cam_car = camera::framing_car_for_session(&session.0, &session.0.car);
         camera::snap_generally_camera(&cam_car, &session.0.track, *preset, cam_query);
-        skidmarks::clear_skidmarks(&mut pool, &mut meshes, &mut smoke_query, &mut spark_query);
+        commands.trigger(effects::ClearEffects);
         audio_ctrl.trigger_reset();
         shake.reset();
     }
@@ -135,7 +126,7 @@ fn step_simulation(
     mut visual: ResMut<VisualSyncState>,
     audio_ctrl: Res<audio::AudioControl>,
     mut shake: ResMut<ImpactShake>,
-    mut pool: ResMut<skidmarks::EffectsPool>,
+    mut sparks: ResMut<effects::SparkPool>,
     #[cfg(feature = "dev-tools")] mut dev_presets: ResMut<dev_presets::DevHandlingPresets>,
 ) {
     let input = read_car_input(&keys);
@@ -151,7 +142,7 @@ fn step_simulation(
     }
     register_wall_impact(&mut shake, &session.0);
     register_prop_impacts(&mut shake, &session.0);
-    register_wall_sparks(&mut pool, &session.0);
+    register_wall_sparks(&mut sparks, &session.0);
     #[cfg(feature = "dev-tools")]
     let pb_save_allowed = dev_presets.is_pb_save_allowed();
     #[cfg(not(feature = "dev-tools"))]

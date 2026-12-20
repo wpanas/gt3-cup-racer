@@ -2,14 +2,13 @@
   "max_file_lines": 600,
   "file_line_caps": {
     "crates/game/src/bin/car_studio.rs": 927,
-    "crates/game/src/bin/record_proof.rs": 1104,
+    "crates/game/src/bin/record_proof.rs": 1103,
     "crates/game/src/camera.rs": 678,
     "crates/game/src/car_mesh/design.rs": 631,
     "crates/game/src/car_mesh/geometry.rs": 1389,
     "crates/game/src/car_mesh/mod.rs": 1719,
     "crates/game/src/grandstands.rs": 1068,
     "crates/game/src/hud.rs": 1185,
-    "crates/game/src/skidmarks.rs": 1506,
     "crates/game/src/textures.rs": 629,
     "crates/sim/src/car.rs": 1396,
     "crates/sim/src/props.rs": 1010,
@@ -28,7 +27,6 @@
     "crates/game/src/loading.rs": 1,
     "crates/game/src/png.rs": 1,
     "crates/game/src/props.rs": 2,
-    "crates/game/src/skidmarks.rs": 2,
     "crates/sim/src/bin/sim_bench.rs": 1,
     "crates/sim/src/car.rs": 1,
     "crates/sim/src/props.rs": 3,
@@ -37,6 +35,6 @@
   },
   "coverage_floors": {
     "sim": 93.0,
-    "game": 84.5
+    "game": 85.0
   }
 }

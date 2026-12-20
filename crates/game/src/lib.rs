@@ -3,13 +3,13 @@ pub mod camera;
 pub mod car_mesh;
 #[cfg(feature = "dev-tools")]
 pub mod dev_presets;
+pub mod effects;
 pub mod grandstands;
 pub mod hud;
 pub mod loading;
 pub mod persistence;
 pub mod png;
 pub mod props;
-pub mod skidmarks;
 pub mod textures;
 pub mod track_mesh;
 pub mod wet_asphalt;
@@ -86,14 +86,14 @@ pub fn configure_scene_resources(
 
 /// Registers world spawning and visual/HUD synchronization systems.
 pub fn add_world_and_sync_systems(app: &mut App) {
-    app.add_plugins(wet_asphalt::WetAsphaltPlugin)
-        .add_systems(Startup, (setup_world, skidmarks::setup_effects_pool));
+    app.add_plugins((wet_asphalt::WetAsphaltPlugin, effects::EffectsPlugin))
+        .add_systems(Startup, (setup_world, effects::setup_effects_pool));
     add_sync_systems(app, false);
 }
 
 /// Registers staged world loading and gameplay-gated visual/HUD synchronization systems.
 pub fn add_staged_world_and_sync_systems(app: &mut App) {
-    app.add_plugins(wet_asphalt::WetAsphaltPlugin)
+    app.add_plugins((wet_asphalt::WetAsphaltPlugin, effects::EffectsPlugin))
         .init_state::<loading::AppState>()
         .add_plugins(loading::LoadingPlugin);
     add_sync_systems(app, true);
@@ -111,7 +111,12 @@ fn add_sync_systems(app: &mut App, gate_on_playing: bool) {
         sync_wet_asphalt_system,
         tick_impact_feedback_system,
         sync_camera_system,
-        sync_effects_system,
+        (
+            effects::sync_skidmarks_system,
+            effects::sync_terrain_tracks_system,
+            effects::sync_particles_system,
+            effects::sync_sparks_system,
+        ),
         sync_hud_system,
         dev_presets::sync_dev_preset_hud_system,
     )
@@ -127,7 +132,12 @@ fn add_sync_systems(app: &mut App, gate_on_playing: bool) {
         sync_wet_asphalt_system,
         tick_impact_feedback_system,
         sync_camera_system,
-        sync_effects_system,
+        (
+            effects::sync_skidmarks_system,
+            effects::sync_terrain_tracks_system,
+            effects::sync_particles_system,
+            effects::sync_sparks_system,
+        ),
         sync_hud_system,
     )
         .chain();
@@ -304,7 +314,7 @@ pub fn sync_ghost_car_system(
     fixed_time: Res<Time<Fixed>>,
     session: Res<SimSessionResource>,
     visual: Res<VisualSyncState>,
-    mut pool: ResMut<skidmarks::EffectsPool>,
+    mut ghost_trail: ResMut<effects::GhostTrailPool>,
     mut meshes: ResMut<Assets<Mesh>>,
     queries: ParamSet<(
         Query<(&mut Transform, &mut Visibility), With<car_mesh::GhostCarRoot>>,
@@ -340,7 +350,7 @@ pub fn sync_ghost_car_system(
         (_, curr) => curr,
     };
     car_mesh::sync_ghost_car(pose, queries);
-    skidmarks::update_ghost_trail(pose, &session.0.track, &mut pool, &mut meshes);
+    effects::update_ghost_trail(pose, &session.0.track, &mut ghost_trail, &mut meshes);
 }
 
 pub fn sync_wet_asphalt_system(
@@ -403,14 +413,14 @@ pub fn register_prop_impacts(shake: &mut camera::ImpactShake, session: &GameSess
 }
 
 /// Queues barrier impact sparks for the latest simulation step when a collision occurs.
-pub fn register_wall_sparks(pool: &mut skidmarks::EffectsPool, session: &GameSession) {
+pub fn register_wall_sparks(sparks: &mut effects::SparkPool, session: &GameSession) {
     let impact = session.car.wall_impact;
     if impact <= camera::MIN_IMPACT_SPEED {
         return;
     }
     let proj = session.track.project_point(session.car.pos);
     let wall_dir = proj.normal * proj.lateral.signum();
-    pool.queue_impact_sparks(session.car.pos, session.car.vel, wall_dir, impact);
+    sparks.queue_impact_sparks(session.car.pos, session.car.vel, wall_dir, impact);
 }
 
 /// Advances camera shake / kick / flash and updates the red impact vignette.
@@ -423,39 +433,6 @@ pub fn tick_impact_feedback_system(
         shake.tick(time.delta_secs());
     }
     hud::update_impact_vignette(shake.flash, &mut vignette);
-}
-
-pub fn sync_effects_system(
-    time: Res<Time>,
-    session: Res<SimSessionResource>,
-    visual: Res<VisualSyncState>,
-    mut pool: ResMut<skidmarks::EffectsPool>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut smoke_query: Query<
-        (
-            &mut Transform,
-            &mut Visibility,
-            &mut skidmarks::SmokePuff,
-            &mut MeshMaterial3d<StandardMaterial>,
-        ),
-        Without<skidmarks::ImpactSpark>,
-    >,
-    mut spark_query: Query<
-        (&mut Transform, &mut Visibility, &mut skidmarks::ImpactSpark),
-        Without<skidmarks::SmokePuff>,
-    >,
-) {
-    let car = visual.display_car.as_ref().unwrap_or(&session.0.car);
-    skidmarks::update_effects(
-        time.delta_secs().min(0.05),
-        car,
-        &session.0.params,
-        &session.0.track,
-        &mut pool,
-        &mut meshes,
-        &mut smoke_query,
-        &mut spark_query,
-    );
 }
 
 pub fn sync_hud_system(

@@ -38,11 +38,10 @@ mod native {
         audio::{AudioTelemetry, RaceAudioSynth, SAMPLE_RATE},
         camera::{CameraPreset, ChaseCamera, ImpactShake},
         configure_scene_resources,
+        effects::SparkPool,
         hud::StartPromptOverlay,
         loading::AppState,
-        register_prop_impacts, register_wall_impact, register_wall_sparks,
-        skidmarks::EffectsPool,
-        sync_hud_system,
+        register_prop_impacts, register_wall_impact, register_wall_sparks, sync_hud_system,
     };
     use sim::{
         BotDriver, CarInput, CarParams, GameSession, GhostRecording, HandlingPresetCollection,
@@ -609,7 +608,7 @@ Options:
         mut driver: ResMut<ProofDriver>,
         mut audio_rec: ResMut<ProofAudioRecorder>,
         mut shake: ResMut<ImpactShake>,
-        mut pool: ResMut<EffectsPool>,
+        mut sparks: ResMut<SparkPool>,
     ) {
         if !driver.sim_active {
             return;
@@ -636,7 +635,7 @@ Options:
         }
         register_wall_impact(&mut shake, &session.0);
         register_prop_impacts(&mut shake, &session.0);
-        register_wall_sparks(&mut pool, &session.0);
+        register_wall_sparks(&mut sparks, &session.0);
         audio_rec.record_step(&session.0, dt, event);
         driver.sim_time += dt;
         driver.peak_speed_kmh = driver.peak_speed_kmh.max(session.0.car.speed_kmh);
