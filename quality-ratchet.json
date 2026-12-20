@@ -1,7 +1,6 @@
 {
   "max_file_lines": 600,
   "file_line_caps": {
-    "crates/game/src/audio.rs": 1988,
     "crates/game/src/bin/car_studio.rs": 927,
     "crates/game/src/bin/record_proof.rs": 1104,
     "crates/game/src/camera.rs": 678,
@@ -18,7 +17,6 @@
     "crates/sim/src/track.rs": 1447
   },
   "expect_caps": {
-    "crates/game/src/audio.rs": 1,
     "crates/game/src/bin/car_studio.rs": 2,
     "crates/game/src/bin/record_proof.rs": 3,
     "crates/game/src/car_mesh/geometry.rs": 1,
@@ -39,6 +37,6 @@
   },
   "coverage_floors": {
     "sim": 93.0,
-    "game": 81.5
+    "game": 84.5
   }
 }
