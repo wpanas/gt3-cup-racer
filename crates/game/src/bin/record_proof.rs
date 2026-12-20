@@ -39,9 +39,9 @@ mod native {
         camera::{CameraPreset, ChaseCamera, ImpactShake},
         configure_scene_resources,
         effects::SparkPool,
-        hud::StartPromptOverlay,
+        hud::{HudSystems, StartPromptOverlay},
         loading::AppState,
-        register_prop_impacts, register_wall_impact, register_wall_sparks, sync_hud_system,
+        register_prop_impacts, register_wall_impact, register_wall_sparks,
     };
     use sim::{
         BotDriver, CarInput, CarParams, GameSession, GhostRecording, HandlingPresetCollection,
@@ -777,7 +777,7 @@ Options:
                 add_world_and_sync_systems(&mut app);
                 app.add_systems(FixedUpdate, step_proof_simulation);
             }
-            app.add_systems(Update, update_showcase_sequence.after(sync_hud_system));
+            app.add_systems(Update, update_showcase_sequence.after(HudSystems));
 
             app.finish();
             app.cleanup();
