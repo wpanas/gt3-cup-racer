@@ -73,7 +73,7 @@ Note: `bevy` in workspace `Cargo.toml` uses `default-features = false` with an e
   - New/small `.rs` files must stay at `<= 600` lines (`max_file_lines`).
   - Pre-existing oversized files (`file_line_caps`) and pre-existing `#[expect]` attributes (`expect_caps`) are grandfathered at their exact counts and may **only shrink**.
   - `coverage_floors` enforces minimum `cargo-llvm-cov` line coverage for `sim --lib` and `game --lib`.
-- **Zero-Ratchet-Regression Rule**: Agents must **never** raise `file_line_caps`, raise `expect_caps`, lower `coverage_floors`, or weaken `[workspace.lints]`/`clippy.toml` to pass checks. Split modules/functions and write unit tests instead. When a refactor shrinks a grandfathered file or removes `#[expect(...)]`, run `python3 scripts/quality-ratchet.py tighten` to lock in the improvement; when coverage rises, bump `coverage_floors` in `quality-ratchet.json`.
+- **Zero-Ratchet-Regression Rule**: Agents must **never** raise `file_line_caps`, raise `expect_caps`, lower `coverage_floors`, or weaken `[workspace.lints]`/`clippy.toml` to pass checks. Split modules/functions and write unit tests instead. When a refactor shrinks a grandfathered file or removes `#[expect(...)]`, run `python3 scripts/quality-ratchet.py tighten` to lock in the improvement; when coverage rises, bump `coverage_floors` in `quality-ratchet.json` (leave at least a 0.1% margin below the rounded 2-decimal percentage printed by `cargo-llvm-cov` if the hundredths digit is `0`, since the ratchet checks the unrounded float).
 - **Testability**: Keep deterministic simulation and math in `crates/sim`, and extract pure helper functions in `crates/game` so unit tests can cover logic without requiring a GPU or window.
 
 ### Pre-Merge Gate & Zero-Tolerance Policy
