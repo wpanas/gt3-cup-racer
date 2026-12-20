@@ -49,6 +49,9 @@ Use this procedure when splitting an oversized `.rs` file into a domain-aligned
    - Run `./scripts/check.sh fast` and confirm `sim-bench` metrics match the
      captured baseline.
    - Run `./scripts/check.sh full` (workspace tests, clippy, WASM, coverage).
+   - If line coverage drops below `coverage_floors`, run
+     `./scripts/cargo.sh llvm-cov -p <crate> --lib --show-missing-lines` to
+     pinpoint uncovered lines in the new submodules and add unit tests.
    - If line coverage rose, bump `coverage_floors` in `quality-ratchet.json`
      to `floor(printed_pct * 10) / 10` (or `0.1` lower if the hundredths digit
      is `0`, since `cargo-llvm-cov` prints a rounded 2-decimal percentage while
