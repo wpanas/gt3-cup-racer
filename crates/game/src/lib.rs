@@ -117,7 +117,13 @@ fn add_sync_systems(app: &mut App, gate_on_playing: bool) {
             effects::sync_particles_system,
             effects::sync_sparks_system,
         ),
-        sync_hud_system,
+        (
+            hud::sync_timing_hud_system,
+            hud::sync_telemetry_hud_system,
+            hud::sync_minimap_hud_system,
+            hud::sync_overlays_hud_system,
+        )
+            .in_set(hud::HudSystems),
         dev_presets::sync_dev_preset_hud_system,
     )
         .chain();
@@ -138,7 +144,13 @@ fn add_sync_systems(app: &mut App, gate_on_playing: bool) {
             effects::sync_particles_system,
             effects::sync_sparks_system,
         ),
-        sync_hud_system,
+        (
+            hud::sync_timing_hud_system,
+            hud::sync_telemetry_hud_system,
+            hud::sync_minimap_hud_system,
+            hud::sync_overlays_hud_system,
+        )
+            .in_set(hud::HudSystems),
     )
         .chain();
     if gate_on_playing {
@@ -433,47 +445,4 @@ pub fn tick_impact_feedback_system(
         shake.tick(time.delta_secs());
     }
     hud::update_impact_vignette(shake.flash, &mut vignette);
-}
-
-pub fn sync_hud_system(
-    session: Res<SimSessionResource>,
-    preset: Res<camera::CameraPreset>,
-    muted: Res<audio::AudioMuted>,
-    minimap_proj: Option<Res<hud::MinimapProjection>>,
-    mut cache: Local<hud::HudCache>,
-    texts: ParamSet<(
-        Query<(&mut Text, &mut TextColor), With<hud::LapTimeText>>,
-        Query<&mut Text, With<hud::BestTimeText>>,
-        Query<(&mut Text, &mut TextColor), With<hud::LastTimeText>>,
-        Query<(&mut Text, &mut TextColor), With<hud::DeltaText>>,
-        Query<&mut Text, With<hud::GearText>>,
-        Query<&mut Text, With<hud::SpeedText>>,
-        Query<&mut Text, With<hud::CameraPresetText>>,
-        Query<&mut Text, With<hud::MuteHintText>>,
-    )>,
-    leds_and_bars: ParamSet<(
-        Query<(&hud::RpmLedSegment, &mut BackgroundColor)>,
-        Query<(&mut Node, &mut BackgroundColor), With<hud::SlipBarFill>>,
-        Query<&mut Node, With<hud::MinimapPlayerDot>>,
-        Query<(&mut Node, &mut Visibility), With<hud::MinimapGhostDot>>,
-        Query<&mut Node, With<hud::ThrottleBarFill>>,
-        Query<&mut Node, With<hud::BrakeBarFill>>,
-    )>,
-    visibilities: ParamSet<(
-        Query<&mut Visibility, (With<hud::NewBestBanner>, Without<hud::MinimapGhostDot>)>,
-        Query<&mut Visibility, (With<hud::StartPromptOverlay>, Without<hud::MinimapGhostDot>)>,
-        Query<&mut Visibility, (With<hud::LapInvalidBanner>, Without<hud::MinimapGhostDot>)>,
-        Query<&mut Visibility, (With<hud::FlyingStartBanner>, Without<hud::MinimapGhostDot>)>,
-    )>,
-) {
-    hud::update_hud(
-        &session.0,
-        *preset,
-        muted.0,
-        minimap_proj.as_deref(),
-        &mut cache,
-        texts,
-        leds_and_bars,
-        visibilities,
-    );
 }
