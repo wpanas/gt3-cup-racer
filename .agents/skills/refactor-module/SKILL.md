@@ -57,3 +57,20 @@ Use this procedure when splitting an oversized `.rs` file into a domain-aligned
      is `0`, since `cargo-llvm-cov` prints a rounded 2-decimal percentage while
      the ratchet checks the unrounded float), then re-run
      `./scripts/check.sh coverage`.
+
+## Refactoring `crates/game/src/bin/` Binaries
+
+- Replace `src/bin/<name>.rs` with `src/bin/<name>/main.rs` plus focused sibling
+  modules, and update `[[bin]] path` in `crates/game/Cargo.toml`.
+- When extracting shared native-only helpers (e.g., headless Bevy/GPU setup)
+  into `crates/game/src/`, gate the module in `crates/game/src/lib.rs` with
+  `#[cfg(not(target_arch = "wasm32"))]`.
+- Library code counts toward `game --lib` `coverage_floors`, while binary code
+  does not. Separate pure config builders and `App::new()` + `Assets<T>` helpers
+  from GPU/window code so unit tests can keep coverage above the floor.
+- For fast targeted `game` tests, pass `--features dev-fast`
+  (`./scripts/cargo.sh test -p game --features dev-fast --lib <test>`) to reuse
+  the cached dynamic-linked Bevy build.
+- After refactoring rendering binaries (`car-studio`, `record-proof`), run
+  `./scripts/car-snapshot.sh` or `./scripts/record-proof.sh` to verify visual
+  output.
