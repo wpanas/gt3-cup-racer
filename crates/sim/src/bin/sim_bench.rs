@@ -1,3 +1,10 @@
+#![warn(
+    clippy::expect_used,
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::needless_pass_by_value
+)]
+
 use glam::Vec2;
 use sim::handling::{RecoveryStyle, run_recovery, standard_slides};
 use sim::{
@@ -55,6 +62,10 @@ fn run_oversteer_probe(params: &CarParams) -> (f32, f32, bool) {
     (max_slip_deg, max_yaw, hit_wall)
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "tech-debt: pre-existing benchmark runner; split in follow-up refactor"
+)]
 fn run_preset_benchmark(track: &Track, params: &CarParams, label: Option<&str>) -> BenchSummary {
     if let Some(name) = label {
         println!("\n=== Preset: {name} ===");
@@ -85,10 +96,14 @@ fn run_preset_benchmark(track: &Track, params: &CarParams, label: Option<&str>) 
     );
 
     // 2. Ghost interpolation sanity check
-    let ghost = session.best_ghost.as_ref().expect("Best ghost missing");
-    let mid = ghost
-        .sample_at_time(ghost.lap_time * 0.5)
-        .expect("Ghost mid-sample missing");
+    let Some(ghost) = session.best_ghost.as_ref() else {
+        eprintln!("Best ghost missing after 2-lap benchmark");
+        std::process::exit(1);
+    };
+    let Some(mid) = ghost.sample_at_time(ghost.lap_time * 0.5) else {
+        eprintln!("Ghost mid-sample missing");
+        std::process::exit(1);
+    };
     println!(
         "  Best ghost: {:.3}s ({} samples) | mid-lap pos=({:.1}, {:.1})",
         ghost.lap_time,
@@ -244,7 +259,15 @@ fn main() {
             println!("\n=== Preset Comparison ===");
             println!(
                 "{:<12} {:>8} {:>8} {:>10} {:>9} {:>7} {:>9} {:>8} {:>10}",
-                "ID", "Lap 1", "Lap 2", "MinCorner", "MaxSpd", "LatG", "OverSlip", "OffTrk", "Recovery"
+                "ID",
+                "Lap 1",
+                "Lap 2",
+                "MinCorner",
+                "MaxSpd",
+                "LatG",
+                "OverSlip",
+                "OffTrk",
+                "Recovery"
             );
             for (id, _name, s) in rows {
                 println!(

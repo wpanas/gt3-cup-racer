@@ -37,8 +37,11 @@ mod native {
         add_staged_world_and_sync_systems, add_world_and_sync_systems,
         audio::{AudioTelemetry, RaceAudioSynth, SAMPLE_RATE},
         camera::{CameraPreset, ChaseCamera, ImpactShake},
-        configure_scene_resources, hud::StartPromptOverlay, loading::AppState,
-        register_prop_impacts, register_wall_impact, register_wall_sparks, skidmarks::EffectsPool,
+        configure_scene_resources,
+        hud::StartPromptOverlay,
+        loading::AppState,
+        register_prop_impacts, register_wall_impact, register_wall_sparks,
+        skidmarks::EffectsPool,
         sync_hud_system,
     };
     use sim::{
@@ -108,7 +111,10 @@ mod native {
         no_ghost: bool,
         audio: bool,
         camera_preset: CameraPreset,
-        #[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]
+        #[cfg_attr(
+            not(feature = "dev-tools"),
+            expect(dead_code, reason = "read only when dev-tools is enabled")
+        )]
         preset_id: String,
         preset_params: CarParams,
     }
@@ -136,6 +142,10 @@ Options:
         );
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "tech-debt: pre-existing CLI parser; split in follow-up refactor"
+    )]
     fn parse_args() -> Result<Option<CliConfig>, String> {
         let mut scenario = Scenario::Race;
         let mut duration = 10.0_f32;
@@ -220,7 +230,9 @@ Options:
                     audio = false;
                 }
                 other => {
-                    return Err(format!("Unknown argument '{other}'. Pass --help for usage."));
+                    return Err(format!(
+                        "Unknown argument '{other}'. Pass --help for usage."
+                    ));
                 }
             }
         }
@@ -234,9 +246,8 @@ Options:
             )
         })?;
 
-        let out = out.unwrap_or_else(|| {
-            PathBuf::from(format!("proofs/proof_{}.mp4", scenario.as_str()))
-        });
+        let out =
+            out.unwrap_or_else(|| PathBuf::from(format!("proofs/proof_{}.mp4", scenario.as_str())));
 
         Ok(Some(CliConfig {
             scenario,
@@ -298,7 +309,7 @@ Options:
                 | None => {}
             }
 
-            let exact_frames = (dt as f64) * (SAMPLE_RATE as f64) + self.sample_remainder;
+            let exact_frames = f64::from(dt) * f64::from(SAMPLE_RATE) + self.sample_remainder;
             let num_frames = exact_frames.floor() as usize;
             self.sample_remainder = exact_frames - (num_frames as f64);
 
@@ -324,6 +335,10 @@ Options:
     }
 
     impl ProofDriver {
+        #[expect(
+            clippy::too_many_lines,
+            reason = "tech-debt: pre-existing scenario script; split in follow-up refactor"
+        )]
         fn next_input(&self, session: &GameSession) -> CarInput {
             match self.scenario {
                 Scenario::Race | Scenario::GhostFinish | Scenario::Showcase => {
@@ -483,11 +498,7 @@ Options:
         50.0
     }
 
-    fn fast_forward_session(
-        session: &mut GameSession,
-        driver: &mut ProofDriver,
-        seconds: f32,
-    ) {
+    fn fast_forward_session(session: &mut GameSession, driver: &mut ProofDriver, seconds: f32) {
         let steps = (seconds.max(0.0) / SIM_DT).round() as usize;
         for _ in 0..steps {
             let input = driver.next_input(session);
@@ -584,11 +595,7 @@ Options:
                     peak_rear_slip_deg: 0.0,
                 };
                 if cfg.skip > SHOWCASE_ORBIT_SECS {
-                    fast_forward_session(
-                        &mut session,
-                        &mut driver,
-                        cfg.skip - SHOWCASE_ORBIT_SECS,
-                    );
+                    fast_forward_session(&mut session, &mut driver, cfg.skip - SHOWCASE_ORBIT_SECS);
                 }
                 (session, driver)
             }
@@ -664,7 +671,9 @@ Options:
             }
         }
 
-        if !driver.showcase_released {
+        if driver.showcase_released {
+            auto_cam.0 = true;
+        } else {
             auto_cam.0 = false;
             let t = driver.showcase_time;
             let max_steer_angle = session.0.params.max_steer_angle;
@@ -691,8 +700,6 @@ Options:
             if let Ok(mut vis) = prompt_query.single_mut() {
                 *vis = Visibility::Hidden;
             }
-        } else {
-            auto_cam.0 = true;
         }
     }
 
@@ -726,9 +733,9 @@ Options:
                     .disable::<bevy::audio::AudioPlugin>(),
             );
 
-            app.insert_resource(TimeUpdateStrategy::ManualDuration(
-                Duration::from_secs_f64(1.0 / cfg.fps as f64),
-            ));
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
+                1.0 / f64::from(cfg.fps),
+            )));
 
             let audio_rec = ProofAudioRecorder::new(cfg.audio, &session);
             configure_scene_resources(&mut app, session);
@@ -771,10 +778,7 @@ Options:
                 add_world_and_sync_systems(&mut app);
                 app.add_systems(FixedUpdate, step_proof_simulation);
             }
-            app.add_systems(
-                Update,
-                update_showcase_sequence.after(sync_hud_system),
-            );
+            app.add_systems(Update, update_showcase_sequence.after(sync_hud_system));
 
             app.finish();
             app.cleanup();
@@ -843,6 +847,10 @@ Options:
         Ok(rgba.into_raw())
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "tech-debt: pre-existing runner; split in follow-up refactor"
+    )]
     pub fn run() -> Result<(), Box<dyn Error>> {
         let Some(cfg) = parse_args().map_err(|e| format!("Argument error: {e}"))? else {
             return Ok(());
@@ -1016,7 +1024,11 @@ Options:
         }
 
         if cfg.audio {
-            let audio_rec = headless.sub_apps.main.world().resource::<ProofAudioRecorder>();
+            let audio_rec = headless
+                .sub_apps
+                .main
+                .world()
+                .resource::<ProofAudioRecorder>();
             {
                 let file = std::fs::File::create(&tmp_audio)?;
                 let mut writer = BufWriter::new(file);
@@ -1027,13 +1039,7 @@ Options:
             }
 
             let mux_status = Command::new("ffmpeg")
-                .args([
-                    "-y",
-                    "-hide_banner",
-                    "-loglevel",
-                    "error",
-                    "-i",
-                ])
+                .args(["-y", "-hide_banner", "-loglevel", "error", "-i"])
                 .arg(&tmp_video)
                 .args([
                     "-f",
@@ -1062,8 +1068,8 @@ Options:
             let _ = std::fs::remove_file(&tmp_video);
             let _ = std::fs::remove_file(&tmp_audio);
 
-            let mux_status = mux_status
-                .map_err(|e| format!("Failed to spawn ffmpeg for audio muxing: {e}"))?;
+            let mux_status =
+                mux_status.map_err(|e| format!("Failed to spawn ffmpeg for audio muxing: {e}"))?;
             if !mux_status.success() {
                 return Err(format!("ffmpeg audio mux exited with status {mux_status}").into());
             }

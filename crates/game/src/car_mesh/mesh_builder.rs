@@ -360,7 +360,7 @@ pub fn merge_meshes(parts: &[Mesh]) -> Mesh {
 
         match mesh.indices() {
             Some(Indices::U16(idxs)) => {
-                indices.extend(idxs.iter().map(|&i| base + i as u32));
+                indices.extend(idxs.iter().map(|&i| base + u32::from(i)));
             }
             Some(Indices::U32(idxs)) => {
                 indices.extend(idxs.iter().map(|&i| base + i));

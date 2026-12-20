@@ -93,6 +93,7 @@ impl CarDesign {
 
     /// Clamps all dimensions, counts, and colors into safe, non-degenerate ranges so live edits
     /// never trigger NaNs, zero-division, or inverted mesh extrusions.
+    #[must_use]
     pub fn sanitized(mut self) -> Self {
         if self.name.trim().is_empty() {
             self.name = Self::default().name;
@@ -169,21 +170,28 @@ impl BodyDesign {
             self.x_max = self.x_min + 2.5;
         }
         self.waist_half_width = clamp_finite(self.waist_half_width, d.waist_half_width, 0.72, 1.30);
-        self.front_fender_flare = clamp_finite(self.front_fender_flare, d.front_fender_flare, -0.05, 0.30);
-        self.rear_haunch_flare = clamp_finite(self.rear_haunch_flare, d.rear_haunch_flare, -0.05, 0.35);
+        self.front_fender_flare =
+            clamp_finite(self.front_fender_flare, d.front_fender_flare, -0.05, 0.30);
+        self.rear_haunch_flare =
+            clamp_finite(self.rear_haunch_flare, d.rear_haunch_flare, -0.05, 0.35);
         let max_taper = (self.waist_half_width - 0.35).max(0.05);
         self.nose_taper = clamp_finite(self.nose_taper, d.nose_taper, 0.0, max_taper);
         self.tail_taper = clamp_finite(self.tail_taper, d.tail_taper, 0.0, max_taper);
-        self.nose_plan_pullback = clamp_finite(self.nose_plan_pullback, d.nose_plan_pullback, 0.0, 0.40);
-        self.tail_plan_pullback = clamp_finite(self.tail_plan_pullback, d.tail_plan_pullback, 0.0, 0.35);
+        self.nose_plan_pullback =
+            clamp_finite(self.nose_plan_pullback, d.nose_plan_pullback, 0.0, 0.40);
+        self.tail_plan_pullback =
+            clamp_finite(self.tail_plan_pullback, d.tail_plan_pullback, 0.0, 0.35);
         self.beltline_height = clamp_finite(self.beltline_height, d.beltline_height, 0.55, 1.15);
         self.nose_drop = clamp_finite(self.nose_drop, d.nose_drop, 0.0, 0.55);
-        self.front_fender_crown = clamp_finite(self.front_fender_crown, d.front_fender_crown, 0.0, 0.30);
-        self.rear_haunch_crown = clamp_finite(self.rear_haunch_crown, d.rear_haunch_crown, 0.0, 0.30);
+        self.front_fender_crown =
+            clamp_finite(self.front_fender_crown, d.front_fender_crown, 0.0, 0.30);
+        self.rear_haunch_crown =
+            clamp_finite(self.rear_haunch_crown, d.rear_haunch_crown, 0.0, 0.30);
         self.ducktail_kick = clamp_finite(self.ducktail_kick, d.ducktail_kick, -0.05, 0.25);
         self.sill_height = clamp_finite(self.sill_height, d.sill_height, 0.08, 0.32);
         self.flank_barrel = clamp_finite(self.flank_barrel, d.flank_barrel, 0.0, 0.12);
-        self.front_arch_radius = clamp_finite(self.front_arch_radius, d.front_arch_radius, 0.26, 0.58);
+        self.front_arch_radius =
+            clamp_finite(self.front_arch_radius, d.front_arch_radius, 0.26, 0.58);
         self.rear_arch_radius = clamp_finite(self.rear_arch_radius, d.rear_arch_radius, 0.26, 0.58);
         self.wheel_center_y = clamp_finite(self.wheel_center_y, d.wheel_center_y, 0.20, 0.55);
         self
@@ -220,7 +228,12 @@ impl CabinDesign {
         self.height_scale = clamp_finite(self.height_scale, d.height_scale, 0.65, 1.35);
         self.width_scale = clamp_finite(self.width_scale, d.width_scale, 0.70, 1.25);
         self.x_offset = clamp_finite(self.x_offset, d.x_offset, -0.35, 0.35);
-        self.roof_stripe_half_width = clamp_finite(self.roof_stripe_half_width, d.roof_stripe_half_width, 0.02, 0.45);
+        self.roof_stripe_half_width = clamp_finite(
+            self.roof_stripe_half_width,
+            d.roof_stripe_half_width,
+            0.02,
+            0.45,
+        );
         self.louver_count = self.louver_count.min(6);
         self
     }
@@ -287,10 +300,12 @@ impl AeroDesign {
         self.wing_chord_scale = clamp_finite(self.wing_chord_scale, d.wing_chord_scale, 0.45, 1.80);
         self.wing_tilt_rad = clamp_finite(self.wing_tilt_rad, d.wing_tilt_rad, -0.45, 0.25);
         self.endplate_scale = clamp_finite(self.endplate_scale, d.endplate_scale, 0.45, 1.80);
-        self.splitter_overhang = clamp_finite(self.splitter_overhang, d.splitter_overhang, -0.05, 0.25);
+        self.splitter_overhang =
+            clamp_finite(self.splitter_overhang, d.splitter_overhang, -0.05, 0.25);
         self.diffuser_strake_pairs = self.diffuser_strake_pairs.min(5);
         self.exhaust_spacing = clamp_finite(self.exhaust_spacing, d.exhaust_spacing, 0.05, 0.65);
-        self.exhaust_radius_scale = clamp_finite(self.exhaust_radius_scale, d.exhaust_radius_scale, 0.45, 2.0);
+        self.exhaust_radius_scale =
+            clamp_finite(self.exhaust_radius_scale, d.exhaust_radius_scale, 0.45, 2.0);
         self
     }
 }
@@ -339,9 +354,16 @@ impl WheelDesign {
         self.rear_half_track = clamp_finite(self.rear_half_track, d.rear_half_track, 0.65, 1.25);
         self.spoke_pairs = self.spoke_pairs.clamp(3, 12);
         self.spoke_spread_rad = clamp_finite(self.spoke_spread_rad, d.spoke_spread_rad, 0.04, 0.45);
-        self.spoke_half_width = clamp_finite(self.spoke_half_width, d.spoke_half_width, 0.005, 0.032);
-        self.center_lock_scale = clamp_finite(self.center_lock_scale, d.center_lock_scale, 0.40, 2.0);
-        self.rotor_radius = clamp_finite(self.rotor_radius, d.rotor_radius, 0.10, (self.radius - 0.12).max(0.11));
+        self.spoke_half_width =
+            clamp_finite(self.spoke_half_width, d.spoke_half_width, 0.005, 0.032);
+        self.center_lock_scale =
+            clamp_finite(self.center_lock_scale, d.center_lock_scale, 0.40, 2.0);
+        self.rotor_radius = clamp_finite(
+            self.rotor_radius,
+            d.rotor_radius,
+            0.10,
+            (self.radius - 0.12).max(0.11),
+        );
         self
     }
 }
@@ -403,22 +425,34 @@ impl LightDesign {
             0.0,
             10_000_000.0,
         );
-        self.headlight_beam_range =
-            clamp_finite(self.headlight_beam_range, d.headlight_beam_range, 5.0, 150.0);
+        self.headlight_beam_range = clamp_finite(
+            self.headlight_beam_range,
+            d.headlight_beam_range,
+            5.0,
+            150.0,
+        );
         self.headlight_beam_decal_alpha = clamp_finite(
             self.headlight_beam_decal_alpha,
             d.headlight_beam_decal_alpha,
             0.0,
             1.0,
         );
-        self.rear_light_bar_thickness =
-            clamp_finite(self.rear_light_bar_thickness, d.rear_light_bar_thickness, 0.01, 0.14);
+        self.rear_light_bar_thickness = clamp_finite(
+            self.rear_light_bar_thickness,
+            d.rear_light_bar_thickness,
+            0.01,
+            0.14,
+        );
         self.brake_off_color = clamp_rgb(self.brake_off_color, d.brake_off_color);
         self.brake_off_emissive = clamp_hdr_rgb(self.brake_off_emissive, d.brake_off_emissive);
         self.brake_on_color = clamp_rgb(self.brake_on_color, d.brake_on_color);
         self.brake_on_emissive = clamp_hdr_rgb(self.brake_on_emissive, d.brake_on_emissive);
-        self.brake_glow_intensity =
-            clamp_finite(self.brake_glow_intensity, d.brake_glow_intensity, 0.0, 2_000_000.0);
+        self.brake_glow_intensity = clamp_finite(
+            self.brake_glow_intensity,
+            d.brake_glow_intensity,
+            0.0,
+            2_000_000.0,
+        );
         self
     }
 }
@@ -478,7 +512,8 @@ impl MaterialDesign {
         let d = Self::default();
         self.paint_metallic = clamp_finite(self.paint_metallic, d.paint_metallic, 0.0, 1.0);
         self.paint_roughness = clamp_finite(self.paint_roughness, d.paint_roughness, 0.02, 1.0);
-        self.paint_reflectance = clamp_finite(self.paint_reflectance, d.paint_reflectance, 0.0, 1.0);
+        self.paint_reflectance =
+            clamp_finite(self.paint_reflectance, d.paint_reflectance, 0.0, 1.0);
         self.clearcoat = clamp_finite(self.clearcoat, d.clearcoat, 0.0, 1.0);
         self.clearcoat_roughness =
             clamp_finite(self.clearcoat_roughness, d.clearcoat_roughness, 0.01, 1.0);
@@ -562,20 +597,32 @@ impl LiveryDesign {
         self.accent_color = clamp_rgb(self.accent_color, d.accent_color);
         self.sill_carbon_color = clamp_rgb(self.sill_carbon_color, d.sill_carbon_color);
         self.sill_band_v = clamp_finite(self.sill_band_v, d.sill_band_v, 0.32, 0.50);
-        self.center_stripe_half_v =
-            clamp_finite(self.center_stripe_half_v, d.center_stripe_half_v, 0.005, 0.16);
+        self.center_stripe_half_v = clamp_finite(
+            self.center_stripe_half_v,
+            d.center_stripe_half_v,
+            0.005,
+            0.16,
+        );
         self.front_wrap_u = clamp_finite(self.front_wrap_u, d.front_wrap_u, 0.45, 0.98);
-        self.beltline_stripe_half_w =
-            clamp_finite(self.beltline_stripe_half_w, d.beltline_stripe_half_w, 0.002, 0.06);
-        self.wedge_pinstripe_half_w =
-            clamp_finite(self.wedge_pinstripe_half_w, d.wedge_pinstripe_half_w, 0.002, 0.06);
+        self.beltline_stripe_half_w = clamp_finite(
+            self.beltline_stripe_half_w,
+            d.beltline_stripe_half_w,
+            0.002,
+            0.06,
+        );
+        self.wedge_pinstripe_half_w = clamp_finite(
+            self.wedge_pinstripe_half_w,
+            d.wedge_pinstripe_half_w,
+            0.002,
+            0.06,
+        );
         self.roundel_u = clamp_finite(self.roundel_u, d.roundel_u, 0.25, 0.78);
         self.roundel_v_offset = clamp_finite(self.roundel_v_offset, d.roundel_v_offset, 0.22, 0.42);
         self.roundel_scale = clamp_finite(self.roundel_scale, d.roundel_scale, 0.45, 1.60);
         let digits: String = self
             .racing_number
             .chars()
-            .filter(|c| c.is_ascii_digit())
+            .filter(char::is_ascii_digit)
             .take(3)
             .collect();
         self.racing_number = digits;

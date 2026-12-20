@@ -182,7 +182,8 @@ pub fn generate_wet_asphalt_maps(size: usize) -> (Image, Image, Image) {
             let roughness = lerp(damp_rough, wet_rough, puddle_mask).clamp(0.10, 0.85);
 
             // Flatten aggregate height inside puddles so reflections gleam cleanly.
-            heights[y * size + x] = (fine_stone * 0.75 + mid_wear * 0.25) * (1.0 - puddle_mask * 0.92);
+            heights[y * size + x] =
+                (fine_stone * 0.75 + mid_wear * 0.25) * (1.0 - puddle_mask * 0.92);
 
             let idx = (y * size + x) * 4;
             albedo[idx] = (r * 255.0).round() as u8;
@@ -223,9 +224,12 @@ pub fn generate_mowed_grass_maps(size: usize) -> (Image, Image) {
             let stripe_phase = ((u + v) * std::f32::consts::TAU * 2.0).sin();
             let stripe = smoothstep(-0.35, 0.35, stripe_phase);
 
-            let r = lerp(0.075, 0.110, stripe) * lerp(0.82, 1.15, macro_var) + (blades - 0.5) * 0.025;
-            let g = lerp(0.205, 0.275, stripe) * lerp(0.85, 1.12, macro_var) + (blades - 0.5) * 0.040;
-            let b = lerp(0.085, 0.115, stripe) * lerp(0.84, 1.12, macro_var) + (blades - 0.5) * 0.020;
+            let r =
+                lerp(0.075, 0.110, stripe) * lerp(0.82, 1.15, macro_var) + (blades - 0.5) * 0.025;
+            let g =
+                lerp(0.205, 0.275, stripe) * lerp(0.85, 1.12, macro_var) + (blades - 0.5) * 0.040;
+            let b =
+                lerp(0.085, 0.115, stripe) * lerp(0.84, 1.12, macro_var) + (blades - 0.5) * 0.020;
 
             heights[y * size + x] = blades * 0.7 + macro_var * 0.3;
 
@@ -256,7 +260,8 @@ pub fn generate_raked_gravel_maps(size: usize) -> (Image, Image) {
             // Parallel raked grooves along v with slight organic waviness.
             let wobble = (periodic_noise(u, v, 4, 401) - 0.5) * 0.04;
             let groove = ((v + wobble) * std::f32::consts::TAU * 10.0).sin() * 0.5 + 0.5;
-            let pebble = periodic_noise(u, v, 56, 419) * 0.55 + hash2(x as i32, y as i32, 431) * 0.45;
+            let pebble =
+                periodic_noise(u, v, 56, 419) * 0.55 + hash2(x as i32, y as i32, 431) * 0.45;
             let patch = periodic_fbm(u, v, 5, 3, 449);
 
             let tone = lerp(0.86, 1.12, groove) * lerp(0.88, 1.12, patch) + (pebble - 0.5) * 0.14;
@@ -461,10 +466,26 @@ fn cubemap_dir(face: usize, u: f32, v: f32) -> Vec3 {
 fn build_night_cubemap_image(size: usize, specular: bool) -> Image {
     let mut bytes = Vec::with_capacity(size * size * 6 * 8);
     let lights = [
-        (Vec3::new(0.62, 0.62, 0.48).normalize(), Vec3::new(2.8, 2.5, 2.2), 0.978),
-        (Vec3::new(-0.62, 0.62, 0.48).normalize(), Vec3::new(2.4, 2.6, 3.0), 0.978),
-        (Vec3::new(0.54, 0.58, -0.61).normalize(), Vec3::new(2.6, 2.2, 2.4), 0.978),
-        (Vec3::new(-0.56, 0.56, -0.61).normalize(), Vec3::new(1.8, 2.4, 3.0), 0.976),
+        (
+            Vec3::new(0.62, 0.62, 0.48).normalize(),
+            Vec3::new(2.8, 2.5, 2.2),
+            0.978,
+        ),
+        (
+            Vec3::new(-0.62, 0.62, 0.48).normalize(),
+            Vec3::new(2.4, 2.6, 3.0),
+            0.978,
+        ),
+        (
+            Vec3::new(0.54, 0.58, -0.61).normalize(),
+            Vec3::new(2.6, 2.2, 2.4),
+            0.978,
+        ),
+        (
+            Vec3::new(-0.56, 0.56, -0.61).normalize(),
+            Vec3::new(1.8, 2.4, 3.0),
+            0.976,
+        ),
     ];
 
     for face in 0..6 {
@@ -541,9 +562,9 @@ mod tests {
     #[test]
     fn wet_asphalt_maps_have_puddle_roughness_contrast_and_valid_normals() {
         let (albedo, mr, normal) = generate_wet_asphalt_maps(64);
-        assert_eq!(albedo.data.as_ref().map(|d| d.len()), Some(64 * 64 * 4));
-        assert_eq!(mr.data.as_ref().map(|d| d.len()), Some(64 * 64 * 4));
-        assert_eq!(normal.data.as_ref().map(|d| d.len()), Some(64 * 64 * 4));
+        assert_eq!(albedo.data.as_ref().map(Vec::len), Some(64 * 64 * 4));
+        assert_eq!(mr.data.as_ref().map(Vec::len), Some(64 * 64 * 4));
+        assert_eq!(normal.data.as_ref().map(Vec::len), Some(64 * 64 * 4));
 
         let mr_bytes = mr.data.as_ref().unwrap();
         let mut min_rough = 255u8;
@@ -600,6 +621,9 @@ mod tests {
         let mist_bytes = mist.data.as_ref().unwrap();
         assert_eq!(mist_bytes.len(), 32 * 32 * 4);
         assert_eq!(mist_bytes[3], 0, "Mist corner pixel should have zero alpha");
-        assert!(mist_bytes[center_idx + 3] > 80, "Mist center should have non-zero alpha");
+        assert!(
+            mist_bytes[center_idx + 3] > 80,
+            "Mist center should have non-zero alpha"
+        );
     }
 }

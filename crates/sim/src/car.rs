@@ -100,6 +100,7 @@ fn clamp_finite(v: f32, default: f32, min: f32, max: f32) -> f32 {
 impl CarParams {
     /// Clamps all tunable parameters into safe, finite physical ranges so hot-reloaded JSON
     /// edits can never introduce NaNs, zero-division, or unstable simulation blowups.
+    #[must_use]
     pub fn sanitized(mut self) -> Self {
         let d = Self::default();
         self.mass = clamp_finite(self.mass, d.mass, 500.0, 3000.0);
@@ -108,8 +109,10 @@ impl CarParams {
         self.track_width = clamp_finite(self.track_width, d.track_width, 1.2, 2.6);
         self.cg_height = clamp_finite(self.cg_height, d.cg_height, 0.1, 1.0);
         self.rear_weight_bias = clamp_finite(self.rear_weight_bias, d.rear_weight_bias, 0.3, 0.7);
-        self.max_engine_force = clamp_finite(self.max_engine_force, d.max_engine_force, 2000.0, 30000.0);
-        self.max_brake_force = clamp_finite(self.max_brake_force, d.max_brake_force, 5000.0, 50000.0);
+        self.max_engine_force =
+            clamp_finite(self.max_engine_force, d.max_engine_force, 2000.0, 30000.0);
+        self.max_brake_force =
+            clamp_finite(self.max_brake_force, d.max_brake_force, 5000.0, 50000.0);
         self.brake_bias_front = clamp_finite(self.brake_bias_front, d.brake_bias_front, 0.4, 0.85);
         self.aero_drag = clamp_finite(self.aero_drag, d.aero_drag, 0.05, 2.0);
         self.aero_downforce = clamp_finite(self.aero_downforce, d.aero_downforce, 0.0, 12.0);
@@ -121,16 +124,20 @@ impl CarParams {
             0.2,
         );
         self.steer_rate = clamp_finite(self.steer_rate, d.steer_rate, 0.5, 12.0);
-        self.countersteer_assist = clamp_finite(self.countersteer_assist, d.countersteer_assist, 0.5, 6.0);
+        self.countersteer_assist =
+            clamp_finite(self.countersteer_assist, d.countersteer_assist, 0.5, 6.0);
         self.peak_slip_angle = clamp_finite(self.peak_slip_angle, d.peak_slip_angle, 0.05, 0.45);
-        self.lateral_grip_front = clamp_finite(self.lateral_grip_front, d.lateral_grip_front, 0.5, 3.5);
-        self.lateral_grip_rear = clamp_finite(self.lateral_grip_rear, d.lateral_grip_rear, 0.5, 3.5);
+        self.lateral_grip_front =
+            clamp_finite(self.lateral_grip_front, d.lateral_grip_front, 0.5, 3.5);
+        self.lateral_grip_rear =
+            clamp_finite(self.lateral_grip_rear, d.lateral_grip_rear, 0.5, 3.5);
         self.post_peak_grip_ratio =
             clamp_finite(self.post_peak_grip_ratio, d.post_peak_grip_ratio, 0.3, 1.0);
         self.combined_slip_factor =
             clamp_finite(self.combined_slip_factor, d.combined_slip_factor, 0.0, 0.95);
         self.yaw_damping = clamp_finite(self.yaw_damping, d.yaw_damping, 0.0, 3.0);
-        self.countersteer_bite = clamp_finite(self.countersteer_bite, d.countersteer_bite, 0.0, 1.0);
+        self.countersteer_bite =
+            clamp_finite(self.countersteer_bite, d.countersteer_bite, 0.0, 1.0);
         self.traction_control = clamp_finite(self.traction_control, d.traction_control, 0.0, 1.0);
         self.slide_stability = clamp_finite(self.slide_stability, d.slide_stability, 0.0, 12.0);
         self
@@ -149,6 +156,7 @@ pub struct CarInput {
 }
 
 impl CarInput {
+    #[must_use]
     pub fn clamped(self) -> Self {
         Self {
             throttle: self.throttle.clamp(0.0, 1.0),
@@ -306,6 +314,11 @@ const WALL_RESTITUTION_MIN_SPEED: f32 = 2.0;
 const WALL_RESTITUTION_MAX: f32 = 0.15;
 
 /// Advances the Porsche GT Cup vehicle simulation by `dt` seconds.
+#[expect(
+    clippy::too_many_lines,
+    clippy::cognitive_complexity,
+    reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
+)]
 pub fn step_car(
     state: &mut CarState,
     raw_input: CarInput,
@@ -532,14 +545,15 @@ pub fn step_car(
 
     let grav_fx = -params.mass * g * sin_pitch;
     let grav_fy = -params.mass * g * sin_roll;
-    let total_fx_local =
-        fx_rear + fx_front * steer_cos - fy_front * steer_sin + aero_drag_force + rolling_force + grav_fx;
+    let total_fx_local = fx_rear + fx_front * steer_cos - fy_front * steer_sin
+        + aero_drag_force
+        + rolling_force
+        + grav_fx;
     let total_fy_local = fy_rear + fy_front * steer_cos + fx_front * steer_sin + grav_fy;
 
     // Total yaw torque (positive = CCW / turning left).
     let front_lat_in_car = fy_front * steer_cos + fx_front * steer_sin;
-    let yaw_damp_torque =
-        params.yaw_damping * state.angular_vel * (450.0 + speed.min(40.0) * 32.0);
+    let yaw_damp_torque = params.yaw_damping * state.angular_vel * (450.0 + speed.min(40.0) * 32.0);
     let yaw_torque = lf * front_lat_in_car - lr * fy_rear - yaw_damp_torque;
 
     let accel_long = total_fx_local / params.mass;
@@ -1123,7 +1137,9 @@ mod tests {
             car.wall_impact
         );
         assert!(
-            car.wheel_surfaces.iter().any(|&s| s != SurfaceType::Asphalt),
+            car.wheel_surfaces
+                .iter()
+                .any(|&s| s != SurfaceType::Asphalt),
             "Expected off-asphalt wheel surfaces near barrier, got {:?}",
             car.wheel_surfaces
         );
@@ -1346,14 +1362,24 @@ mod tests {
             car_down.speed_kmh,
             car_up.speed_kmh
         );
-        assert!(car_up.road_pitch > 0.02, "Expected positive road_pitch uphill");
-        assert!(car_down.road_pitch < -0.02, "Expected negative road_pitch downhill");
+        assert!(
+            car_up.road_pitch > 0.02,
+            "Expected positive road_pitch uphill"
+        );
+        assert!(
+            car_down.road_pitch < -0.02,
+            "Expected negative road_pitch downhill"
+        );
 
         // Crest sample (minimum vertical_curvature < 0) should unload vertical_load_factor < 1.0 at speed.
         let crest_s = track
             .samples
             .iter()
-            .min_by(|a, b| a.vertical_curvature.partial_cmp(&b.vertical_curvature).unwrap())
+            .min_by(|a, b| {
+                a.vertical_curvature
+                    .partial_cmp(&b.vertical_curvature)
+                    .unwrap()
+            })
             .unwrap();
         assert!(crest_s.vertical_curvature < -0.001);
         let mut car_crest = CarState::at_start(&track);

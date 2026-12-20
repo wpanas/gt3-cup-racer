@@ -50,6 +50,10 @@ pub struct PropVisualState {
 }
 
 /// Spawns visual entities for all trackside braking boards and apex bollards/cones.
+#[expect(
+    clippy::too_many_lines,
+    reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
+)]
 pub fn spawn_track_props(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -204,17 +208,17 @@ pub fn spawn_track_props(
     });
 }
 
-#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
+)]
 pub fn sync_track_props_system(
     mut commands: Commands,
     session: Res<SimSessionResource>,
     assets: Option<Res<PropAssets>>,
     mut vis_state: Option<ResMut<PropVisualState>>,
     mut prop_query: Query<(&TrackPropVisual, &mut Transform, &mut Visibility)>,
-    mut base_query: Query<
-        (&TrackPropBaseVisual, &mut Transform),
-        Without<TrackPropVisual>,
-    >,
+    mut base_query: Query<(&TrackPropBaseVisual, &mut Transform), Without<TrackPropVisual>>,
     mut chunk_query: Query<
         (&DebrisChunkVisual, &mut Transform),
         (Without<TrackPropVisual>, Without<TrackPropBaseVisual>),
@@ -255,8 +259,8 @@ pub fn sync_track_props_system(
         if base.kind == PropKind::BrakeBoard {
             let base_rot = Quat::from_rotation_y(base.spawn_yaw);
             if prop.post_lean > 0.01 && prop.post_lean_dir.length_squared() > 1e-4 {
-                let lean_axis = Vec3::new(-prop.post_lean_dir.y, 0.0, prop.post_lean_dir.x)
-                    .normalize_or_zero();
+                let lean_axis =
+                    Vec3::new(-prop.post_lean_dir.y, 0.0, prop.post_lean_dir.x).normalize_or_zero();
                 let lean_rot = Quat::from_axis_angle(lean_axis, prop.post_lean * 0.55);
                 let stub_scale = if prop.state == PropState::Broken {
                     0.48

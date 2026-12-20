@@ -106,7 +106,10 @@ impl AudioTelemetry {
             curb_right_ratio: curb_right,
             grass_ratio: grass,
             gravel_ratio: gravel,
-            crowd_proximity: crate::grandstands::crowd_proximity_at(&session.track, session.car.pos),
+            crowd_proximity: crate::grandstands::crowd_proximity_at(
+                &session.track,
+                session.car.pos,
+            ),
             finish_hype: crate::grandstands::finish_approach_hype(session),
             is_racing: session.run_state != RunState::Ready,
             muted,
@@ -183,7 +186,8 @@ impl SharedAudioState {
         self.rpm.store(t.rpm.to_bits(), Ordering::Relaxed);
         self.throttle.store(t.throttle.to_bits(), Ordering::Relaxed);
         self.brake.store(t.brake.to_bits(), Ordering::Relaxed);
-        self.speed_kmh.store(t.speed_kmh.to_bits(), Ordering::Relaxed);
+        self.speed_kmh
+            .store(t.speed_kmh.to_bits(), Ordering::Relaxed);
         self.gear.store(u32::from(t.gear), Ordering::Relaxed);
         self.front_slip
             .store(t.front_slip.to_bits(), Ordering::Relaxed);
@@ -588,19 +592,23 @@ impl RaceAudioSynth {
     fn configure_static_filters(&mut self) {
         self.shift_pop_bp.set_bandpass(self.sample_rate, 260.0, 1.8);
         self.overrun_bp.set_bandpass(self.sample_rate, 340.0, 1.4);
-        self.tire_scrub_bp.set_bandpass(self.sample_rate, 640.0, 1.4);
+        self.tire_scrub_bp
+            .set_bandpass(self.sample_rate, 640.0, 1.4);
         self.curb_low_lp.set_lowpass(self.sample_rate, 340.0, 1.0);
-        self.curb_slap_bp.set_bandpass(self.sample_rate, 2200.0, 1.1);
+        self.curb_slap_bp
+            .set_bandpass(self.sample_rate, 2200.0, 1.1);
         self.grass_bp.set_bandpass(self.sample_rate, 420.0, 0.9);
         self.gravel_bp.set_bandpass(self.sample_rate, 2100.0, 1.1);
         self.wind_lp.set_lowpass(self.sample_rate, 260.0, 0.7);
         self.wind_bp.set_bandpass(self.sample_rate, 580.0, 0.9);
         self.impact_lp.set_lowpass(self.sample_rate, 340.0, 0.8);
-        self.prop_impact_bp.set_bandpass(self.sample_rate, 980.0, 1.3);
+        self.prop_impact_bp
+            .set_bandpass(self.sample_rate, 980.0, 1.3);
         self.crowd_f1_bp.set_bandpass(self.sample_rate, 720.0, 2.2);
         self.crowd_f2_bp.set_bandpass(self.sample_rate, 1480.0, 2.6);
         self.crowd_f3_bp.set_bandpass(self.sample_rate, 2650.0, 2.4);
-        self.crowd_clap_bp.set_bandpass(self.sample_rate, 2750.0, 1.4);
+        self.crowd_clap_bp
+            .set_bandpass(self.sample_rate, 2750.0, 1.4);
         self.crowd_lp_l.set_lowpass(self.sample_rate, 4200.0, 0.7);
         self.crowd_lp_r.set_lowpass(self.sample_rate, 4200.0, 0.7);
     }
@@ -768,15 +776,31 @@ impl RaceAudioSynth {
             .set_bandpass(self.sample_rate, 380.0 + 260.0 * curb_speed_norm, 3.2);
 
         let cheer_intensity = self.crowd_cheer_env.max(self.finish_hype_smooth * 0.85);
-        self.crowd_f2_bp.set_bandpass(
-            self.sample_rate,
-            1480.0 + 340.0 * cheer_intensity,
-            2.6,
-        );
+        self.crowd_f2_bp
+            .set_bandpass(self.sample_rate, 1480.0 + 340.0 * cheer_intensity, 2.6);
     }
 
     /// Synthesizes one stereo `[left, right]` frame at `sample_rate`.
+    #[expect(
+        clippy::too_many_lines,
+        clippy::cognitive_complexity,
+        reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
+    )]
     pub fn next_stereo_frame(&mut self) -> [f32; 2] {
+        // Additive flat-6 engine orders (k = 6 is primary firing order).
+        const ORDERS: [(f32, f32, f32); 10] = [
+            (2.0, 0.26, 0.15),
+            (3.0, 0.42, 0.28),
+            (6.0, 0.85, 0.35),
+            (9.0, 0.34, 0.40),
+            (12.0, 0.46, 0.55),
+            (15.0, 0.20, 0.60),
+            (18.0, 0.34, 0.75),
+            (24.0, 0.22, 0.90),
+            (30.0, 0.14, 1.00),
+            (36.0, 0.09, 1.05),
+        ];
+
         let dt = self.inv_sample_rate;
 
         if self.control_counter == 0 {
@@ -806,9 +830,11 @@ impl RaceAudioSynth {
         self.grass_smooth += (self.telemetry.grass_ratio - self.grass_smooth) * med_alpha;
         self.gravel_smooth += (self.telemetry.gravel_ratio - self.gravel_smooth) * med_alpha;
         let crowd_alpha = 1.0 - (-dt * 3.0).exp();
-        self.crowd_prox_smooth += (self.telemetry.crowd_proximity - self.crowd_prox_smooth) * crowd_alpha;
+        self.crowd_prox_smooth +=
+            (self.telemetry.crowd_proximity - self.crowd_prox_smooth) * crowd_alpha;
         let hype_alpha = 1.0 - (-dt * 5.5).exp();
-        self.finish_hype_smooth += (self.telemetry.finish_hype - self.finish_hype_smooth) * hype_alpha;
+        self.finish_hype_smooth +=
+            (self.telemetry.finish_hype - self.finish_hype_smooth) * hype_alpha;
         if self.crowd_cheer_timer > 0.0 {
             let dur = if self.crowd_cheer_is_best { 2.4 } else { 1.4 };
             let hold = if self.crowd_cheer_is_best { 0.85 } else { 0.45 };
@@ -870,20 +896,6 @@ impl RaceAudioSynth {
         let f_half = effective_rpm / 120.0;
         self.half_phase = (self.half_phase + f_half * dt).fract();
 
-        // Additive flat-6 engine orders (k = 6 is primary firing order).
-        const ORDERS: [(f32, f32, f32); 10] = [
-            (2.0, 0.26, 0.15),
-            (3.0, 0.42, 0.28),
-            (6.0, 0.85, 0.35),
-            (9.0, 0.34, 0.40),
-            (12.0, 0.46, 0.55),
-            (15.0, 0.20, 0.60),
-            (18.0, 0.34, 0.75),
-            (24.0, 0.22, 0.90),
-            (30.0, 0.14, 1.00),
-            (36.0, 0.09, 1.05),
-        ];
-
         let max_freq = self.sample_rate * 0.33;
         let mut engine_raw = 0.0f32;
         for (order, base_amp, load_scale) in ORDERS {
@@ -911,16 +923,13 @@ impl RaceAudioSynth {
         let shaped_engine = (drive * asym).tanh();
 
         let body_out = self.engine_body_lp.process(shaped_engine);
-        let intake_out = self.engine_intake_bp.process(shaped_engine) * (0.35 + 0.85 * load * rpm_norm);
+        let intake_out =
+            self.engine_intake_bp.process(shaped_engine) * (0.35 + 0.85 * load * rpm_norm);
 
         // Rev limiter ignition cut above 8450 RPM when on throttle.
         self.limiter_phase = (self.limiter_phase + 18.0 * dt).fract();
         let limiter_gain = if effective_rpm > 8450.0 && self.throttle_smooth > 0.5 {
-            if self.limiter_phase < 0.45 {
-                0.15
-            } else {
-                1.0
-            }
+            if self.limiter_phase < 0.45 { 0.15 } else { 1.0 }
         } else {
             1.0
         };
@@ -1020,7 +1029,7 @@ impl RaceAudioSynth {
 
         let eff_curb = self
             .curb_smooth
-            .max((self.curb_left_smooth + self.curb_right_smooth) * 0.5);
+            .max(f32::midpoint(self.curb_left_smooth, self.curb_right_smooth));
         let curb_presence = (eff_curb * 3.0).min(1.0).powf(0.45);
         let dual_axle_weight = ((eff_curb - 0.25) / 0.35).clamp(0.0, 1.0) * 0.35;
         let hit_env = (self.curb_hit_env + self.curb_rear_hit_env * dual_axle_weight).min(1.35);
@@ -1059,8 +1068,10 @@ impl RaceAudioSynth {
         }
         self.gravel_grain_phase = (self.gravel_grain_phase + self.gravel_grain_freq * dt).fract();
         let gravel_grain = (TAU * self.gravel_grain_phase).sin() * self.gravel_grain_env * 0.25;
-        let gravel_out =
-            (self.gravel_bp.process(noise_a) * 0.65 + gravel_grain) * self.gravel_smooth * surface_speed * 0.55;
+        let gravel_out = (self.gravel_bp.process(noise_a) * 0.65 + gravel_grain)
+            * self.gravel_smooth
+            * surface_speed
+            * 0.55;
 
         // Aero wind (decorrelated L/R).
         let wind_energy = (self.speed_smooth / 240.0).clamp(0.0, 1.1).powi(2);
@@ -1076,7 +1087,8 @@ impl RaceAudioSynth {
         self.impact_phase = (self.impact_phase + impact_freq * dt).fract();
         let impact_thud = (TAU * self.impact_phase).sin() * 0.75;
         let impact_crunch = self.impact_lp.process(noise_a) * 0.9;
-        let impact_out = (impact_thud + impact_crunch) * self.impact_env * self.impact_strength * 0.75;
+        let impact_out =
+            (impact_thud + impact_crunch) * self.impact_env * self.impact_strength * 0.75;
 
         let prop_freq = 140.0 + 180.0 * self.prop_impact_env;
         self.prop_impact_phase = (self.prop_impact_phase + prop_freq * dt).fract();
@@ -1113,10 +1125,14 @@ impl RaceAudioSynth {
         // ---------------------------------------------------------------------
         self.crowd_lfo_phase = (self.crowd_lfo_phase + 0.65 * dt).fract();
         let crowd_mod = 0.85 + 0.15 * (TAU * self.crowd_lfo_phase).sin();
-        let pass_level = self.crowd_prox_smooth * (0.28 + 0.72 * (self.speed_smooth / 150.0).clamp(0.0, 1.0));
+        let pass_level =
+            self.crowd_prox_smooth * (0.28 + 0.72 * (self.speed_smooth / 150.0).clamp(0.0, 1.0));
         let cheer_gain = if self.crowd_cheer_is_best { 0.54 } else { 0.34 };
         let cheer_intensity = self.crowd_cheer_env.max(self.finish_hype_smooth * 0.85);
-        let crowd_gain = (pass_level * 0.26 + self.finish_hype_smooth * 0.56 + self.crowd_cheer_env * cheer_gain).clamp(0.0, 0.66);
+        let crowd_gain = (pass_level * 0.26
+            + self.finish_hype_smooth * 0.56
+            + self.crowd_cheer_env * cheer_gain)
+            .clamp(0.0, 0.66);
         let crowd_level = (pass_level * 0.5 + cheer_intensity).clamp(0.0, 1.0);
 
         if crowd_level > 0.25
@@ -1266,11 +1282,11 @@ impl Source for RaceAudioDecoder {
     }
 
     fn channels(&self) -> ChannelCount {
-        ChannelCount::new(2).unwrap()
+        ChannelCount::new(2).expect("stereo channel count 2 is non-zero")
     }
 
     fn sample_rate(&self) -> SampleRate {
-        SampleRate::new(SAMPLE_RATE).unwrap()
+        SampleRate::new(SAMPLE_RATE).expect("SAMPLE_RATE is non-zero")
     }
 
     fn total_duration(&self) -> Option<Duration> {
@@ -1383,7 +1399,7 @@ mod tests {
         let (left, right) = render_stereo(synth, frames);
         left.into_iter()
             .zip(right)
-            .map(|(l, r)| (l + r) * 0.5)
+            .map(|(l, r)| f32::midpoint(l, r))
             .collect()
     }
 

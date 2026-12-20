@@ -1,3 +1,10 @@
+#![warn(
+    clippy::expect_used,
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::needless_pass_by_value
+)]
+
 pub mod bot;
 pub mod car;
 pub mod ghost;

@@ -166,7 +166,11 @@ fn body_uv(
     } else {
         0.22 + 0.28 * ((y_shoulder - y).max(0.0) / 0.70).clamp(0.0, 1.0)
     };
-    let v = if z >= 0.0 { 0.50 + v_half } else { 0.50 - v_half };
+    let v = if z >= 0.0 {
+        0.50 + v_half
+    } else {
+        0.50 - v_half
+    };
     [u, v]
 }
 
@@ -208,9 +212,7 @@ pub fn build_body_shell_with_design(front_x: f32, rear_x: f32, design: &CarDesig
 
         // High-resolution deck cross-section (10 stations from outer shoulder to centerline)
         // for smooth 911 rounded fender barrels and recessed center frunk hood.
-        let deck_z_fracs = [
-            0.92f32, 0.82, 0.72, 0.62, 0.52, 0.42, 0.32, 0.22, 0.11, 0.0,
-        ];
+        let deck_z_fracs = [0.92f32, 0.82, 0.72, 0.62, 0.52, 0.42, 0.32, 0.22, 0.11, 0.0];
         for &zf in &deck_z_fracs {
             let z = z_sh * zf;
             let center_ducktail = ducktail_lift * (1.0 - zf * zf);
@@ -288,10 +290,7 @@ pub fn build_underbody_and_wheel_wells_with_design(
 
     let liner_out = (b.waist_half_width - 0.16).max(0.55);
     let liner_in = (liner_out - 0.18).max(0.35);
-    for &(cx, r) in &[
-        (front_x, b.front_arch_radius),
-        (rear_x, b.rear_arch_radius),
-    ] {
+    for &(cx, r) in &[(front_x, b.front_arch_radius), (rear_x, b.rear_arch_radius)] {
         let arch_poly = build_arch_housing_poly(cx, r - 0.005, b.wheel_center_y, b.sill_height);
         parts.push(build_extruded_polygon_z(
             &arch_poly,
@@ -739,11 +738,12 @@ pub fn build_window_trim_and_louvers() -> Mesh {
 
 /// Builds the matte carbon aero kit from `CarDesign`: splitter, dive planes, side skirts,
 /// rear diffuser, quarter-intake scoops, and mirror stalks.
-pub fn build_aero_carbon_kit_with_design(
-    front_x: f32,
-    rear_x: f32,
-    design: &CarDesign,
-) -> Mesh {
+#[expect(
+    clippy::too_many_lines,
+    clippy::cognitive_complexity,
+    reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
+)]
+pub fn build_aero_carbon_kit_with_design(front_x: f32, rear_x: f32, design: &CarDesign) -> Mesh {
     let b = &design.body;
     let a = &design.aero;
     let mut parts = Vec::new();
@@ -753,13 +753,7 @@ pub fn build_aero_carbon_kit_with_design(
     if a.splitter_enabled {
         let x_start = b.x_max - 0.44;
         let x_tip = b.x_max + a.splitter_overhang;
-        let splitter_xs = [
-            x_start,
-            x_start + 0.16,
-            x_start + 0.30,
-            x_tip - 0.06,
-            x_tip,
-        ];
+        let splitter_xs = [x_start, x_start + 0.16, x_start + 0.30, x_tip - 0.06, x_tip];
         let mut splitter_rings = Vec::with_capacity(splitter_xs.len());
         let sill_drop = b.sill_height - 0.17;
         for (idx, &x) in splitter_xs.iter().enumerate() {
@@ -914,12 +908,7 @@ pub fn build_aero_carbon_kit_with_design(
                 (-z_out, -z_in)
             };
             parts.push(build_extruded_polygon_z(
-                &[
-                    (-0.74, 0.44),
-                    (-0.56, 0.48),
-                    (-0.58, 0.69),
-                    (-0.74, 0.72),
-                ],
+                &[(-0.74, 0.44), (-0.56, 0.48), (-0.58, 0.69), (-0.74, 0.72)],
                 z0,
                 z1,
                 SHARP_CREASE_RAD,
@@ -1073,8 +1062,16 @@ pub fn build_swan_neck_wing_carbon_with_design(design: &CarDesign) -> Mesh {
         for &z in &[-pylon_z, pylon_z] {
             let pylon_spine = [
                 (Vec3::new(-1.50 + dx * 0.5, 0.84, z), 0.052, 0.018),
-                (Vec3::new(-1.62 + dx * 0.7, 1.10 + dy * 0.5, z), 0.042, 0.017),
-                (Vec3::new(-1.74 + dx * 0.85, 1.30 + dy * 0.9, z), 0.034, 0.016),
+                (
+                    Vec3::new(-1.62 + dx * 0.7, 1.10 + dy * 0.5, z),
+                    0.042,
+                    0.017,
+                ),
+                (
+                    Vec3::new(-1.74 + dx * 0.85, 1.30 + dy * 0.9, z),
+                    0.034,
+                    0.016,
+                ),
                 (Vec3::new(-1.84 + dx, 1.38 + dy, z), 0.030, 0.016),
                 (Vec3::new(-1.93 + dx, 1.35 + dy, z), 0.028, 0.016),
                 (Vec3::new(-1.94 + dx, 1.31 + dy, z), 0.032, 0.016),
@@ -1107,12 +1104,7 @@ pub fn build_wing_endplates_with_design(design: &CarDesign) -> Mesh {
     let s = a.endplate_scale;
     let endplate_xy: Vec<(f32, f32)> = raw_xy
         .iter()
-        .map(|&(x, y)| {
-            (
-                a.wing_x + (x - base_cx) * s,
-                a.wing_y + (y - base_cy) * s,
-            )
-        })
+        .map(|&(x, y)| (a.wing_x + (x - base_cx) * s, a.wing_y + (y - base_cy) * s))
         .collect();
     let z_in = (a.wing_half_span - 0.005).max(0.2);
     let z_out = a.wing_half_span + 0.030;
@@ -1278,13 +1270,7 @@ pub fn build_brake_lights_mesh() -> Mesh {
     build_brake_lights_mesh_with_design(&CarDesign::default())
 }
 
-fn build_curved_rear_strip(
-    y0: f32,
-    y1: f32,
-    half_width: f32,
-    center_x: f32,
-    depth: f32,
-) -> Mesh {
+fn build_curved_rear_strip(y0: f32, y1: f32, half_width: f32, center_x: f32, depth: f32) -> Mesh {
     let segs = 12;
     let mut raw = RawMesh::default();
     let mut rings = Vec::with_capacity(segs + 1);
@@ -1337,16 +1323,20 @@ pub fn build_ghost_meshes_with_design(
 
 /// Builds the 3 clean outer hologram meshes for the ghost car (`body`, `greenhouse`, `wing`).
 pub fn build_ghost_meshes(front_x: f32, rear_x: f32) -> (Mesh, Mesh, Mesh) {
-    let (body, glass, wing) = build_ghost_meshes_with_design(front_x, rear_x, &CarDesign::default());
-    (body, glass, wing.expect("default CarDesign has wing enabled"))
+    let (body, glass, wing) =
+        build_ghost_meshes_with_design(front_x, rear_x, &CarDesign::default());
+    (
+        body,
+        glass,
+        wing.expect("default CarDesign has wing enabled"),
+    )
 }
 
 pub fn transform_mesh(mesh: &Mesh, tf: Transform) -> Mesh {
     use bevy::asset::RenderAssetUsages;
     use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 
-    let Some(VertexAttributeValues::Float32x3(pos_attr)) =
-        mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+    let Some(VertexAttributeValues::Float32x3(pos_attr)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION)
     else {
         return mesh.clone();
     };
@@ -1369,12 +1359,21 @@ pub fn transform_mesh(mesh: &Mesh, tf: Transform) -> Mesh {
             .and_then(|arr| arr.get(i))
             .copied()
             .unwrap_or([0.0, 1.0, 0.0]);
-        normals.push((tf.rotation * Vec3::from_array(n)).normalize_or_zero().to_array());
-        uvs.push(uv_attr.and_then(|arr| arr.get(i)).copied().unwrap_or([0.0, 0.0]));
+        normals.push(
+            (tf.rotation * Vec3::from_array(n))
+                .normalize_or_zero()
+                .to_array(),
+        );
+        uvs.push(
+            uv_attr
+                .and_then(|arr| arr.get(i))
+                .copied()
+                .unwrap_or([0.0, 0.0]),
+        );
     }
 
     let indices = match mesh.indices() {
-        Some(Indices::U16(v)) => v.iter().map(|&i| i as u32).collect(),
+        Some(Indices::U16(v)) => v.iter().map(|&i| u32::from(i)).collect(),
         Some(Indices::U32(v)) => v.clone(),
         None => (0..positions.len() as u32).collect(),
     };

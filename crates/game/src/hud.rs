@@ -86,8 +86,8 @@ impl MinimapProjection {
         let span_z = (max_z - min_z).max(1.0);
         let usable = (size_px - padding_px * 2.0).max(16.0);
         Self {
-            center_x: (min_x + max_x) * 0.5,
-            center_z: (min_z + max_z) * 0.5,
+            center_x: f32::midpoint(min_x, max_x),
+            center_z: f32::midpoint(min_z, max_z),
             scale: usable / span_x.max(span_z),
             size_px,
         }
@@ -113,12 +113,19 @@ pub struct CameraPresetText;
 #[derive(Component)]
 pub struct MuteHintText;
 
+#[derive(Default, PartialEq)]
+enum Cached<T> {
+    #[default]
+    Unset,
+    Set(T),
+}
+
 #[derive(Resource, Default)]
 pub struct HudCache {
     lap_time_bucket: Option<u64>,
-    best_time_ms: Option<Option<u64>>,
-    last_time_ms: Option<Option<u64>>,
-    delta_centis: Option<Option<(bool, u32)>>,
+    best_time_ms: Cached<Option<u64>>,
+    last_time_ms: Cached<Option<u64>>,
+    delta_centis: Cached<Option<(bool, u32)>>,
     gear: Option<u8>,
     speed_kmh: Option<i32>,
     camera_preset: Option<CameraPreset>,
@@ -136,7 +143,7 @@ pub struct HudCache {
     flying_start_visible: Option<bool>,
     run_state: Option<RunState>,
     player_dot_half_px: Option<(i16, i16)>,
-    ghost_dot_half_px: Option<Option<(i16, i16)>>,
+    ghost_dot_half_px: Cached<Option<(i16, i16)>>,
 }
 
 /// Full-screen red edge vignette that flashes on barrier impacts.
@@ -203,7 +210,11 @@ fn build_minimap_image(track: &Track, proj: &MinimapProjection) -> Image {
         );
     }
 
-    let pts: Vec<Vec2> = track.samples.iter().map(|s| proj.world_to_px(s.pos)).collect();
+    let pts: Vec<Vec2> = track
+        .samples
+        .iter()
+        .map(|s| proj.world_to_px(s.pos))
+        .collect();
     let (min_e, max_e) = track.elevation_bounds();
     let elev_span = max_e - min_e;
     let s0_px = pts[0];
@@ -269,17 +280,18 @@ fn build_minimap_image(track: &Track, proj: &MinimapProjection) -> Image {
     )
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
+)]
 pub fn spawn_hud(commands: &mut Commands, track: &Track, images: &mut Assets<Image>) {
     let panel_bg = BackgroundColor(Color::srgba(0.03, 0.05, 0.09, 0.84));
     let subtle_border = Color::srgba(1.0, 1.0, 1.0, 0.14);
     let accent_red = Color::srgb(0.92, 0.14, 0.16);
     let subtle_text = Color::srgb(0.68, 0.75, 0.84);
 
-    let minimap_proj = MinimapProjection::from_track(
-        track,
-        MINIMAP_SIZE_PX as f32,
-        MINIMAP_PADDING_PX,
-    );
+    let minimap_proj =
+        MinimapProjection::from_track(track, MINIMAP_SIZE_PX as f32, MINIMAP_PADDING_PX);
     let minimap_handle = images.add(build_minimap_image(track, &minimap_proj));
     let start_dot_px = minimap_proj.world_to_px(track.samples[0].pos);
     commands.insert_resource(minimap_proj);
@@ -740,7 +752,9 @@ pub fn spawn_hud(commands: &mut Commands, track: &Track, images: &mut Assets<Ima
                         TextColor(Color::WHITE),
                     ));
                     card.spawn((
-                        Text::new("A / D Steer   •   S Brake   •   C Camera   •   M Mute   •   R Restart"),
+                        Text::new(
+                            "A / D Steer   •   S Brake   •   C Camera   •   M Mute   •   R Restart",
+                        ),
                         TextFont {
                             font_size: FontSize::Px(14.0),
                             ..default()
@@ -751,7 +765,11 @@ pub fn spawn_hud(commands: &mut Commands, track: &Track, images: &mut Assets<Ima
         });
 }
 
-#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_lines,
+    clippy::cognitive_complexity,
+    reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
+)]
 pub fn update_hud(
     session: &GameSession,
     camera_preset: CameraPreset,
@@ -814,8 +832,8 @@ pub fn update_hud(
     }
 
     let best_ms = session.best_lap_time().map(to_ms);
-    if cache.best_time_ms != Some(best_ms) {
-        cache.best_time_ms = Some(best_ms);
+    if cache.best_time_ms != Cached::Set(best_ms) {
+        cache.best_time_ms = Cached::Set(best_ms);
         if let Ok(mut txt) = texts.p1().single_mut() {
             txt.0 = match best_ms {
                 Some(ms) => format!("BEST  {}", format_ms(ms)),
@@ -825,10 +843,10 @@ pub fn update_hud(
     }
 
     let last_ms = session.last_lap_time.map(to_ms);
-    if cache.last_time_ms != Some(last_ms)
+    if cache.last_time_ms != Cached::Set(last_ms)
         || cache.last_lap_invalidated != Some(session.last_lap_invalidated)
     {
-        cache.last_time_ms = Some(last_ms);
+        cache.last_time_ms = Cached::Set(last_ms);
         cache.last_lap_invalidated = Some(session.last_lap_invalidated);
         if let Ok((mut txt, mut color)) = texts.p2().single_mut() {
             if session.last_lap_invalidated {
@@ -847,9 +865,12 @@ pub fn update_hud(
     let delta_key = session
         .ghost_delta
         .map(|d| (d <= 0.0, (d.abs() * 100.0).round() as u32));
-    if cache.delta_centis != Some(delta_key) {
-        let prev_ahead = cache.delta_centis.flatten().map(|(ahead, _)| ahead);
-        cache.delta_centis = Some(delta_key);
+    if cache.delta_centis != Cached::Set(delta_key) {
+        let prev_ahead = match cache.delta_centis {
+            Cached::Set(Some((ahead, _))) => Some(ahead),
+            _ => None,
+        };
+        cache.delta_centis = Cached::Set(delta_key);
         let mut p3 = texts.p3();
         if let Ok((mut txt, mut color)) = p3.single_mut() {
             if let Some((ahead, centis)) = delta_key {
@@ -935,7 +956,7 @@ pub fn update_hud(
             if let Ok((mut node, mut bg)) = p1.single_mut() {
                 if cache.slip_pct_half != Some(slip_pct_half) {
                     cache.slip_pct_half = Some(slip_pct_half);
-                    node.width = Val::Percent(slip_pct_half as f32 * 0.5);
+                    node.width = Val::Percent(f32::from(slip_pct_half) * 0.5);
                 }
                 if cache.slip_hot != Some(slip_hot) {
                     cache.slip_hot = Some(slip_hot);
@@ -954,7 +975,7 @@ pub fn update_hud(
         if cache.throttle_pct_half != Some(throttle_half) {
             cache.throttle_pct_half = Some(throttle_half);
             if let Ok(mut node) = leds_and_bars.p4().single_mut() {
-                node.width = Val::Percent(throttle_half as f32 * 0.5);
+                node.width = Val::Percent(f32::from(throttle_half) * 0.5);
             }
         }
         if cache.braking != Some(session.car.is_braking) {
@@ -971,8 +992,8 @@ pub fn update_hud(
         if cache.player_dot_half_px != Some(p_key) {
             cache.player_dot_half_px = Some(p_key);
             if let Ok(mut node) = leds_and_bars.p2().single_mut() {
-                node.left = Val::Px(p_key.0 as f32 * 0.5 - 5.0);
-                node.top = Val::Px(p_key.1 as f32 * 0.5 - 5.0);
+                node.left = Val::Px(f32::from(p_key.0) * 0.5 - 5.0);
+                node.top = Val::Px(f32::from(p_key.1) * 0.5 - 5.0);
             }
         }
 
@@ -980,12 +1001,12 @@ pub fn update_hud(
             let g_px = proj.world_to_px(Vec2::new(g.x, g.z));
             ((g_px.x * 2.0).round() as i16, (g_px.y * 2.0).round() as i16)
         });
-        if cache.ghost_dot_half_px != Some(ghost_key) {
-            cache.ghost_dot_half_px = Some(ghost_key);
+        if cache.ghost_dot_half_px != Cached::Set(ghost_key) {
+            cache.ghost_dot_half_px = Cached::Set(ghost_key);
             if let Ok((mut node, mut vis)) = leds_and_bars.p3().single_mut() {
                 if let Some(gk) = ghost_key {
-                    node.left = Val::Px(gk.0 as f32 * 0.5 - 4.0);
-                    node.top = Val::Px(gk.1 as f32 * 0.5 - 4.0);
+                    node.left = Val::Px(f32::from(gk.0) * 0.5 - 4.0);
+                    node.top = Val::Px(f32::from(gk.1) * 0.5 - 4.0);
                     *vis = Visibility::Inherited;
                 } else {
                     *vis = Visibility::Hidden;
@@ -1060,11 +1081,8 @@ mod tests {
     #[test]
     fn minimap_projection_keeps_all_track_samples_within_padded_bounds() {
         let track = Track::stuttgart_cup_ring();
-        let proj = MinimapProjection::from_track(
-            &track,
-            MINIMAP_SIZE_PX as f32,
-            MINIMAP_PADDING_PX,
-        );
+        let proj =
+            MinimapProjection::from_track(&track, MINIMAP_SIZE_PX as f32, MINIMAP_PADDING_PX);
         for s in &track.samples {
             let px = proj.world_to_px(s.pos);
             assert!(
@@ -1083,14 +1101,16 @@ mod tests {
     #[test]
     fn minimap_image_contains_drawn_track_pixels() {
         let track = Track::stuttgart_cup_ring();
-        let proj = MinimapProjection::from_track(
-            &track,
-            MINIMAP_SIZE_PX as f32,
-            MINIMAP_PADDING_PX,
-        );
+        let proj =
+            MinimapProjection::from_track(&track, MINIMAP_SIZE_PX as f32, MINIMAP_PADDING_PX);
         let img = build_minimap_image(&track, &proj);
         let bytes = img.data.as_ref().expect("minimap image bytes");
-        let opaque_count = bytes.as_chunks::<4>().0.iter().filter(|px| px[3] > 200).count();
+        let opaque_count = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|px| px[3] > 200)
+            .count();
         assert!(
             opaque_count > 300,
             "Expected visible track ribbon on minimap, got {opaque_count} pixels"
@@ -1099,23 +1119,9 @@ mod tests {
 
     #[test]
     fn hud_spawn_and_update_schedule_runs_without_query_conflicts() {
-        let mut world = World::new();
-        world.insert_resource(Assets::<Image>::default());
-        let track = Track::stuttgart_cup_ring();
-        let session = GameSession::new(track.clone(), None);
-
-        let mut spawn_sched = Schedule::default();
-        spawn_sched.add_systems(move |mut commands: Commands, mut images: ResMut<Assets<Image>>| {
-            spawn_hud(&mut commands, &track, &mut images);
-        });
-        spawn_sched.run(&mut world);
-
         #[derive(Resource)]
         struct TestSession(GameSession);
-        world.insert_resource(TestSession(session));
 
-        let mut update_sched = Schedule::default();
-        #[allow(clippy::type_complexity)]
         fn run_update(
             session: Res<TestSession>,
             proj: Option<Res<MinimapProjection>>,
@@ -1156,6 +1162,23 @@ mod tests {
                 visibilities,
             );
         }
+
+        let mut world = World::new();
+        world.insert_resource(Assets::<Image>::default());
+        let track = Track::stuttgart_cup_ring();
+        let session = GameSession::new(track.clone(), None);
+
+        let mut spawn_sched = Schedule::default();
+        spawn_sched.add_systems(
+            move |mut commands: Commands, mut images: ResMut<Assets<Image>>| {
+                spawn_hud(&mut commands, &track, &mut images);
+            },
+        );
+        spawn_sched.run(&mut world);
+
+        world.insert_resource(TestSession(session));
+
+        let mut update_sched = Schedule::default();
         update_sched.add_systems(run_update);
         update_sched.run(&mut world);
     }

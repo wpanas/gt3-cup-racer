@@ -7,4 +7,7 @@ staged_files="$(git diff --cached --name-only)"
 if [[ -n "$staged_files" ]] && printf '%s\n' "$staged_files" | grep -qE '^(crates/sim/|Cargo\.toml$|Cargo\.lock$)'; then
     echo "pre-commit: sim or Cargo manifest changes detected, running check.sh fast..."
     exec "$REPO_ROOT/scripts/check.sh" fast
+elif [[ -n "$staged_files" ]] && printf '%s\n' "$staged_files" | grep -qE '(\.rs$|clippy\.toml$|rustfmt\.toml$|quality-ratchet\.json$)'; then
+    echo "pre-commit: Rust or quality config changes detected, running check.sh quality..."
+    exec "$REPO_ROOT/scripts/check.sh" quality
 fi

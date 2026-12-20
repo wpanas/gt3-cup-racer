@@ -99,6 +99,10 @@ impl Plugin for LoadingPlugin {
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
+)]
 fn spawn_loading_screen(mut commands: Commands) {
     let bg_color = Color::srgba(0.063, 0.078, 0.094, 1.0);
     let card_bg = Color::srgba(0.078, 0.098, 0.125, 0.96);
@@ -241,7 +245,6 @@ fn spawn_loading_screen(mut commands: Commands) {
         });
 }
 
-#[allow(clippy::too_many_arguments)]
 fn advance_loading_system(
     mut commands: Commands,
     time: Res<Time>,
@@ -284,12 +287,7 @@ fn advance_loading_system(
                 &mut images,
                 &session.0.track,
             );
-            props::spawn_track_props(
-                &mut commands,
-                &mut meshes,
-                &mut materials,
-                &session.0.props,
-            );
+            props::spawn_track_props(&mut commands, &mut meshes, &mut materials, &session.0.props);
             progress.stage = LoadingStage::Cars;
         }
         LoadingStage::Cars => {

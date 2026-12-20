@@ -109,6 +109,10 @@ pub struct PropWorld {
 
 impl PropWorld {
     /// Generates all trackside braking boards and corner apex bollards/cones for `track`.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
+    )]
     pub fn for_track(track: &Track) -> Self {
         let mut props = Vec::new();
         let n = track.samples.len();
@@ -259,6 +263,11 @@ impl PropWorld {
     }
 
     /// Advances all prop/debris physics and resolves car-prop, ground, barrier, and domino hits.
+    #[expect(
+        clippy::too_many_lines,
+        clippy::cognitive_complexity,
+        reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
+    )]
     pub fn step(&mut self, car: &mut CarState, track: &Track, dt: f32) {
         self.last_impacts.clear();
 
@@ -550,7 +559,7 @@ impl PropWorld {
             });
         }
 
-        let shard_count = 5 + (impact_speed > 24.0) as usize;
+        let shard_count = 5 + usize::from(impact_speed > 24.0);
         for i in 0..shard_count {
             let vel = Vec3::new(
                 car_vel.x * 0.75 + self.next_rand_range(-6.0, 6.0),
@@ -701,7 +710,10 @@ impl PropWorld {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "tech-debt: pre-existing helper with many parameters; group into config struct"
+)]
 fn step_rigid_body(
     pos: &mut Vec3,
     vel: &mut Vec3,
@@ -834,7 +846,10 @@ mod tests {
             .filter(|p| p.kind == PropKind::ApexBollard)
             .count();
 
-        assert!(board_count >= 9, "Expected braking boards, got {board_count}");
+        assert!(
+            board_count >= 9,
+            "Expected braking boards, got {board_count}"
+        );
         assert!(
             bollard_count >= 6,
             "Expected apex bollards, got {bollard_count}"
@@ -905,7 +920,10 @@ mod tests {
         let speed_after = car.vel.length();
 
         assert_eq!(world.props[board_idx].state, PropState::Broken);
-        assert!(speed_after < speed_before, "Car should feel subtle speed scrub");
+        assert!(
+            speed_after < speed_before,
+            "Car should feel subtle speed scrub"
+        );
         assert!(
             speed_after > speed_before * 0.96,
             "Speed scrub should remain subtle"

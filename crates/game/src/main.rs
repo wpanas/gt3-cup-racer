@@ -4,8 +4,9 @@ use game::dev_presets;
 use game::{
     SimSessionResource, VisualSyncState, add_staged_world_and_sync_systems, audio,
     camera::{self, CameraPreset, ChaseCamera, ImpactShake},
-    configure_scene_resources, loading::AppState, persistence, register_prop_impacts,
-    register_wall_impact, register_wall_sparks, skidmarks,
+    configure_scene_resources,
+    loading::AppState,
+    persistence, register_prop_impacts, register_wall_impact, register_wall_sparks, skidmarks,
 };
 use sim::{CarInput, GameSession, SessionEvent, Track};
 
@@ -86,16 +87,12 @@ fn read_car_input(keys: &ButtonInput<KeyCode>) -> CarInput {
     }
 }
 
-fn handle_camera_toggle(
-    keys: Res<ButtonInput<KeyCode>>,
-    mut preset: ResMut<CameraPreset>,
-) {
+fn handle_camera_toggle(keys: Res<ButtonInput<KeyCode>>, mut preset: ResMut<CameraPreset>) {
     if keys.just_pressed(KeyCode::KeyC) {
         *preset = preset.next();
     }
 }
 
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn handle_restart(
     keys: Res<ButtonInput<KeyCode>>,
     mut session: ResMut<SimSessionResource>,
@@ -131,7 +128,6 @@ fn handle_restart(
     }
 }
 
-#[cfg_attr(feature = "dev-tools", allow(clippy::too_many_arguments))]
 fn step_simulation(
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time<Fixed>>,

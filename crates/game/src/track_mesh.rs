@@ -12,6 +12,10 @@ use crate::{
     wet_asphalt::{WetAsphaltExtension, WetAsphaltMaterial, WetAsphaltMaterialHandle},
 };
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
+)]
 pub fn spawn_track_scene(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -61,13 +65,9 @@ pub fn spawn_track_scene(
         extension: WetAsphaltExtension::initial(),
     });
     commands.insert_resource(WetAsphaltMaterialHandle(asphalt_mat.clone()));
-    let asphalt_mesh = build_closed_ribbon_mesh(
-        &track.samples,
-        track.curb_width,
-        0.0,
-        24.0,
-        |s| (-s.half_width, s.half_width),
-    );
+    let asphalt_mesh = build_closed_ribbon_mesh(&track.samples, track.curb_width, 0.0, 24.0, |s| {
+        (-s.half_width, s.half_width)
+    });
     commands.spawn((
         Mesh3d(meshes.add(asphalt_mesh)),
         MeshMaterial3d(asphalt_mat),
@@ -239,7 +239,8 @@ pub fn spawn_track_scene(
         }
         let b_inward = Vec2::new(b_tan.y, -b_tan.x) * (-side);
         let pos = p_curr + b_inward * 0.65;
-        let y_base = s.surface_height_at_lateral(side * s.barrier_offset_for_side(side), track.curb_width);
+        let y_base =
+            s.surface_height_at_lateral(side * s.barrier_offset_for_side(side), track.curb_width);
         let angle = (-b_tan.y).atan2(b_tan.x);
         let tf = Transform::from_xyz(pos.x, y_base + 0.42, pos.y)
             .with_rotation(Quat::from_rotation_y(angle));
@@ -508,6 +509,10 @@ fn spawn_track_markings(
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
+)]
 fn spawn_start_gantry(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -622,7 +627,12 @@ fn spawn_start_gantry(
 
             // Five glowing red start-light pods facing the starting grid (-X side of gantry).
             let pod_housing = meshes.add(Cuboid::new(0.24, 0.56, 0.42));
-            let pod_lens = meshes.add(Sphere::new(0.12).mesh().ico(1).unwrap());
+            let pod_lens = meshes.add(
+                Sphere::new(0.12)
+                    .mesh()
+                    .ico(1)
+                    .expect("icosphere subdivision 1 is valid"),
+            );
             for i in 0..5 {
                 let z = (i as f32 - 2.0) * 1.15;
                 parent.spawn((
@@ -639,6 +649,10 @@ fn spawn_start_gantry(
         });
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
+)]
 fn spawn_floodlight_towers(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -771,6 +785,10 @@ fn spawn_floodlight_towers(
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
+)]
 fn spawn_scenic_props(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -812,15 +830,18 @@ fn spawn_scenic_props(
         if idx < 20 || idx > track.samples.len() - 20 {
             continue; // Keep start/finish pit & grandstand corridor clear.
         }
-        let side = if (idx / 11).is_multiple_of(2) { 1.0 } else { -1.0 };
+        let side = if (idx / 11).is_multiple_of(2) {
+            1.0
+        } else {
+            -1.0
+        };
         let base_dist = sample.barrier_offset_for_side(side) + 6.5 + ((idx * 17) % 10) as f32;
 
         for cluster_i in 0..2 {
             let s_off = if cluster_i == 0 { 0.0 } else { 2.8 };
             let d_off = if cluster_i == 0 { 0.0 } else { 3.2 };
-            let tree_pos = sample.pos
-                + sample.normal * (side * (base_dist + d_off))
-                + sample.tangent * s_off;
+            let tree_pos =
+                sample.pos + sample.normal * (side * (base_dist + d_off)) + sample.tangent * s_off;
 
             let proj = track.project_point(tree_pos);
             if proj.lateral.abs() < proj.barrier_offset + 3.5
@@ -831,8 +852,8 @@ fn spawn_scenic_props(
 
             let scale = 0.82 + (((idx + cluster_i * 5) * 7) % 6) as f32 * 0.11;
             let tree_y = track.terrain_height_at(tree_pos) - 0.25;
-            let tree_tf = Transform::from_xyz(tree_pos.x, tree_y, tree_pos.y)
-                .with_scale(Vec3::splat(scale));
+            let tree_tf =
+                Transform::from_xyz(tree_pos.x, tree_y, tree_pos.y).with_scale(Vec3::splat(scale));
 
             trunk_parts.push((&trunk_proto, tree_tf * Transform::from_xyz(0.0, 0.9, 0.0)));
             let target_foliage = match (idx / 11 + cluster_i) % 3 {
@@ -840,8 +861,14 @@ fn spawn_scenic_props(
                 1 => &mut foliage_mid_parts,
                 _ => &mut foliage_teal_parts,
             };
-            target_foliage.push((&cone_low_proto, tree_tf * Transform::from_xyz(0.0, 3.3, 0.0)));
-            target_foliage.push((&cone_high_proto, tree_tf * Transform::from_xyz(0.0, 5.1, 0.0)));
+            target_foliage.push((
+                &cone_low_proto,
+                tree_tf * Transform::from_xyz(0.0, 3.3, 0.0),
+            ));
+            target_foliage.push((
+                &cone_high_proto,
+                tree_tf * Transform::from_xyz(0.0, 5.1, 0.0),
+            ));
         }
     }
 
@@ -1012,6 +1039,10 @@ fn spawn_scenic_props(
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
+)]
 fn spawn_trackside_boards_and_marshals(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -1046,7 +1077,8 @@ fn spawn_trackside_boards_and_marshals(
         let idx = (m_idx * n) / 8 + 14;
         let sample = &track.samples[idx % n];
         let side = if m_idx % 2 == 0 { 1.0 } else { -1.0 };
-        let pos = sample.pos + sample.normal * (side * (sample.barrier_offset_for_side(side) + 1.1));
+        let pos =
+            sample.pos + sample.normal * (side * (sample.barrier_offset_for_side(side) + 1.1));
         let proj = track.project_point(pos);
         if proj.lateral.abs() < proj.barrier_offset + 0.6 {
             continue;
@@ -1096,21 +1128,20 @@ fn spawn_trackside_boards_and_marshals(
             continue;
         }
         let angle = (-s.tangent.y).atan2(s.tangent.x);
-        let y_chev =
-            s.surface_height_at_lateral(side * (s.barrier_offset_for_side(side) + 0.45), track.curb_width)
-                + 1.25;
-        let tf = Transform::from_xyz(pos.x, y_chev, pos.y)
-            .with_rotation(Quat::from_rotation_y(angle));
+        let y_chev = s.surface_height_at_lateral(
+            side * (s.barrier_offset_for_side(side) + 0.45),
+            track.curb_width,
+        ) + 1.25;
+        let tf =
+            Transform::from_xyz(pos.x, y_chev, pos.y).with_rotation(Quat::from_rotation_y(angle));
         chev_board_parts.push((&chev_board_proto, tf));
         chev_led_parts.push((
             &chev_led_proto,
-            tf * Transform::from_xyz(-0.35, 0.0, 0.0)
-                .with_rotation(Quat::from_rotation_z(0.32)),
+            tf * Transform::from_xyz(-0.35, 0.0, 0.0).with_rotation(Quat::from_rotation_z(0.32)),
         ));
         chev_led_parts.push((
             &chev_led_proto,
-            tf * Transform::from_xyz(0.35, 0.0, 0.0)
-                .with_rotation(Quat::from_rotation_z(0.32)),
+            tf * Transform::from_xyz(0.35, 0.0, 0.0).with_rotation(Quat::from_rotation_z(0.32)),
         ));
         let _ = idx;
     }
@@ -1240,6 +1271,10 @@ fn build_terrain_mesh(track: &Track) -> Mesh {
 /// Builds a track-aligned grass shoulder ribbon along one side (`side = +1.0` left, `-1.0` right),
 /// split at the banking crease (`half_width + curb_width`) so it conforms exactly to the track
 /// corridor and meets the sculpted terrain seamlessly outside the barriers.
+#[expect(
+    clippy::too_many_lines,
+    reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
+)]
 fn build_grass_shoulder_mesh(track: &Track, side: f32) -> Mesh {
     let samples = &track.samples;
     let n = samples.len();
@@ -1514,6 +1549,10 @@ fn build_closed_ribbon_mesh(
     mesh
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
+)]
 fn build_conditional_ribbon_mesh(
     samples: &[TrackSample],
     curb_width: f32,
@@ -1592,13 +1631,68 @@ fn build_conditional_ribbon_mesh(
         let b_cn = -b_cp;
 
         if a_r < a_cp - 1e-3 && a_l > a_cp + 1e-3 && b_r < b_cp - 1e-3 && b_l > b_cp + 1e-3 {
-            emit_quad(a, b, a_r, a_cp, b_r, b_cp, &mut positions, &mut normals, &mut uvs, &mut indices);
-            emit_quad(a, b, a_cp, a_l, b_cp, b_l, &mut positions, &mut normals, &mut uvs, &mut indices);
+            emit_quad(
+                a,
+                b,
+                a_r,
+                a_cp,
+                b_r,
+                b_cp,
+                &mut positions,
+                &mut normals,
+                &mut uvs,
+                &mut indices,
+            );
+            emit_quad(
+                a,
+                b,
+                a_cp,
+                a_l,
+                b_cp,
+                b_l,
+                &mut positions,
+                &mut normals,
+                &mut uvs,
+                &mut indices,
+            );
         } else if a_r < a_cn - 1e-3 && a_l > a_cn + 1e-3 && b_r < b_cn - 1e-3 && b_l > b_cn + 1e-3 {
-            emit_quad(a, b, a_r, a_cn, b_r, b_cn, &mut positions, &mut normals, &mut uvs, &mut indices);
-            emit_quad(a, b, a_cn, a_l, b_cn, b_l, &mut positions, &mut normals, &mut uvs, &mut indices);
+            emit_quad(
+                a,
+                b,
+                a_r,
+                a_cn,
+                b_r,
+                b_cn,
+                &mut positions,
+                &mut normals,
+                &mut uvs,
+                &mut indices,
+            );
+            emit_quad(
+                a,
+                b,
+                a_cn,
+                a_l,
+                b_cn,
+                b_l,
+                &mut positions,
+                &mut normals,
+                &mut uvs,
+                &mut indices,
+            );
         } else {
-            emit_quad(a, b, a_r, a_l, b_r, b_l, &mut positions, &mut normals, &mut uvs, &mut indices);
+            emit_quad(
+                a,
+                b,
+                a_r,
+                a_l,
+                b_r,
+                b_l,
+                &mut positions,
+                &mut normals,
+                &mut uvs,
+                &mut indices,
+            );
         }
     }
 
@@ -1887,9 +1981,21 @@ pub(crate) fn merge_transformed_meshes(parts: &[(&Mesh, Transform)]) -> Option<M
 
         let base = positions.len() as u32;
         let inv_scale = Vec3::new(
-            if tf.scale.x.abs() > 1e-6 { 1.0 / tf.scale.x } else { 1.0 },
-            if tf.scale.y.abs() > 1e-6 { 1.0 / tf.scale.y } else { 1.0 },
-            if tf.scale.z.abs() > 1e-6 { 1.0 / tf.scale.z } else { 1.0 },
+            if tf.scale.x.abs() > 1e-6 {
+                1.0 / tf.scale.x
+            } else {
+                1.0
+            },
+            if tf.scale.y.abs() > 1e-6 {
+                1.0 / tf.scale.y
+            } else {
+                1.0
+            },
+            if tf.scale.z.abs() > 1e-6 {
+                1.0 / tf.scale.z
+            } else {
+                1.0
+            },
         );
 
         for (idx, &p) in pos_attr.iter().enumerate() {
@@ -1912,7 +2018,7 @@ pub(crate) fn merge_transformed_meshes(parts: &[(&Mesh, Transform)]) -> Option<M
 
         match mesh.indices() {
             Some(Indices::U16(idxs)) => {
-                indices.extend(idxs.iter().map(|&i| base + i as u32));
+                indices.extend(idxs.iter().map(|&i| base + u32::from(i)));
             }
             Some(Indices::U32(idxs)) => {
                 indices.extend(idxs.iter().map(|&i| base + i));

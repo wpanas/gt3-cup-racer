@@ -34,3 +34,6 @@ web-sys = { version = "0.3", features = ["Window", "Storage", "Document", "Eleme
 
 [target.'cfg(target_os = "linux")'.dependencies]
 bevy = { workspace = true, features = ["x11", "wayland"] }
+
+[lints]
+workspace = true

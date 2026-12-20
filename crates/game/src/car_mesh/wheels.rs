@@ -78,12 +78,7 @@ pub fn build_rim_mesh_from_design(width: f32, is_right: bool, wheel: &WheelDesig
         (z_hub_face, z_hub_back)
     };
     let hub_r = 0.068 * rim_scale;
-    let hub_profile = [
-        (0.01f32, hz0),
-        (hub_r, hz0),
-        (hub_r, hz1),
-        (0.01, hz1),
-    ];
+    let hub_profile = [(0.01f32, hz0), (hub_r, hz0), (hub_r, hz1), (0.01, hz1)];
     parts.push(build_lathe_z(&hub_profile, 16, RIM_CREASE_RAD));
 
     // Twin Y-spokes angling outward from hub to rim lip.
@@ -118,14 +113,7 @@ pub fn build_rim_mesh(width: f32, is_right: bool) -> Mesh {
     build_rim_mesh_from_design(width, is_right, &WheelDesign::default())
 }
 
-fn build_spoke_beam(
-    r0: f32,
-    r1: f32,
-    z0: f32,
-    z1: f32,
-    half_width: f32,
-    half_depth: f32,
-) -> Mesh {
+fn build_spoke_beam(r0: f32, r1: f32, z0: f32, z1: f32, half_width: f32, half_depth: f32) -> Mesh {
     let mut raw = RawMesh::default();
     let hw0 = half_width * 1.15;
     let hw1 = half_width * 0.85;

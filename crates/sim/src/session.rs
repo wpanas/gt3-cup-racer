@@ -180,6 +180,11 @@ impl GameSession {
     }
 
     /// Advances the session by `dt` seconds and returns any notable lap/start event.
+    #[expect(
+        clippy::too_many_lines,
+        clippy::cognitive_complexity,
+        reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
+    )]
     pub fn step(&mut self, input: CarInput, dt: f32) -> Option<SessionEvent> {
         if self.new_best_flash_timer > 0.0 {
             self.new_best_flash_timer = (self.new_best_flash_timer - dt).max(0.0);
@@ -322,7 +327,8 @@ impl GameSession {
         if self.next_checkpoint < self.track.checkpoints.len() {
             let target_s = self.track.checkpoints[self.next_checkpoint] * len;
             // Allow crossing checkpoint normally (avoid false trigger near s=0 wrap).
-            if curr_s >= target_s && prev_s < target_s + 25.0 && (curr_s - prev_s).abs() < len * 0.5 {
+            if curr_s >= target_s && prev_s < target_s + 25.0 && (curr_s - prev_s).abs() < len * 0.5
+            {
                 self.next_checkpoint += 1;
             }
         }
@@ -347,9 +353,11 @@ impl GameSession {
                 event = Some(SessionEvent::InvalidatedLap(completed_time));
             } else {
                 self.last_lap_invalidated = false;
-                self.current_recording
-                    .samples
-                    .push(GhostSample::from_car(completed_time, len, &self.car));
+                self.current_recording.samples.push(GhostSample::from_car(
+                    completed_time,
+                    len,
+                    &self.car,
+                ));
                 self.current_recording.lap_time = completed_time;
 
                 let is_new_best = self
@@ -378,9 +386,11 @@ impl GameSession {
                 .push(GhostSample::from_car(0.0, 0.0, &self.car));
             self.next_sample_t = GHOST_SAMPLE_INTERVAL;
         } else if self.lap_time >= self.next_sample_t {
-            self.current_recording
-                .samples
-                .push(GhostSample::from_car(self.lap_time, curr_s, &self.car));
+            self.current_recording.samples.push(GhostSample::from_car(
+                self.lap_time,
+                curr_s,
+                &self.car,
+            ));
             self.next_sample_t += GHOST_SAMPLE_INTERVAL;
         }
 
@@ -412,6 +422,10 @@ mod tests {
     use super::*;
 
     #[test]
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "tech-debt: pre-existing integration test; split in follow-up refactor"
+    )]
     fn session_waits_for_throttle_launches_run_up_and_restart_preserves_best() {
         let track = Track::stuttgart_cup_ring();
         let mut session = GameSession::new(track.clone(), None);
@@ -420,7 +434,8 @@ mod tests {
         // Inject a best ghost to verify it stays hidden during Ready and RunUp.
         let mut pb = GhostRecording::new(track.id);
         pb.lap_time = 31.5;
-        pb.samples.push(GhostSample::from_car(0.0, 0.0, &session.car));
+        pb.samples
+            .push(GhostSample::from_car(0.0, 0.0, &session.car));
         session.best_ghost = Some(pb);
 
         // Steering or braking while Ready does not start the run-up.
@@ -470,7 +485,10 @@ mod tests {
                 break;
             }
         }
-        assert!(started, "Crossing Start/Finish from RunUp should emit Started");
+        assert!(
+            started,
+            "Crossing Start/Finish from RunUp should emit Started"
+        );
         assert_eq!(session.run_state, RunState::Racing);
         assert!(session.lap_time > 0.0 && session.lap_time <= dt);
         assert!(session.ghost_pose().is_some());
@@ -542,7 +560,12 @@ mod tests {
             .expect("Track should have a left corner with inside grass clearance")
     }
 
-    fn place_car_along_track(session: &mut GameSession, sample_idx: usize, lateral: f32, speed: f32) {
+    fn place_car_along_track(
+        session: &mut GameSession,
+        sample_idx: usize,
+        lateral: f32,
+        speed: f32,
+    ) {
         let s = &session.track.samples[sample_idx];
         session.run_state = RunState::Racing;
         session.car.pos = s.pos + s.normal * lateral;
@@ -629,7 +652,10 @@ mod tests {
             matches!(finish_event, Some(SessionEvent::InvalidatedLap(_))),
             "Crossing finish on an invalidated lap should emit InvalidatedLap, got {finish_event:?}"
         );
-        assert!(session.best_ghost.is_none(), "Invalidated lap must not set best ghost");
+        assert!(
+            session.best_ghost.is_none(),
+            "Invalidated lap must not set best ghost"
+        );
         assert!(session.last_lap_invalidated);
         assert!(!session.lap_invalidated, "Next lap should start clean");
     }

@@ -43,20 +43,22 @@ Note: `bevy` in workspace `Cargo.toml` uses `default-features = false` with an e
    ./scripts/check.sh fast
    ```
    Runs:
+   - `cargo fmt --all -- --check` + `quality-ratchet.py check-files` (`quality`)
    - `cargo test -p sim` (unit & invariant tests)
    - `cargo run -p sim --bin sim-bench` (2-lap bot telemetry, oversteer/rear-loss verification, determinism check)
    - `cargo clippy -p sim --all-targets -- -D warnings`
-2. **Full workspace + WASM check**:
+2. **Full workspace + WASM + coverage check**:
    ```sh
    ./scripts/check.sh full
    ```
    Runs:
-   - Everything in `fast` (`sim` standalone tests, `sim-bench`, `sim` standalone clippy)
+   - Everything in `fast` (`quality`, `sim` standalone tests, `sim-bench`, `sim` standalone clippy)
    - `cargo test --workspace --features game/dev-fast` (unit, integration, and doc tests across all workspace crates, including `crates/game` and any future members)
-   - `cargo clippy --workspace --features game/dev-fast --all-targets -- -D warnings`
-   - `cargo check -p game --target wasm32-unknown-unknown`
+   - `cargo clippy --workspace --features game/dev-fast --all-targets -- -D warnings` (plus `game/dev-tools`)
+   - `cargo check -p game --target wasm32-unknown-unknown` (default and `dev-tools`)
+   - `cargo llvm-cov` line-coverage ratchet for `sim --lib` and `game --lib` (`./scripts/check.sh coverage`)
 
-   Always run `./scripts/check.sh full` after changes outside `crates/sim` (or when adding new crates or tests) so no crate's tests or lints are skipped.
+   Always run `./scripts/check.sh full` after changes outside `crates/sim` (or when adding new crates or tests) so no crate's tests, lints, or coverage floors are skipped. Other available modes: `quality`, `native`, `wasm`, `coverage`, `web`, `web-release`, `all`.
 3. **Full WASM bundle build (`dist/`)**:
    ```sh
    ./scripts/check.sh web
@@ -64,6 +66,15 @@ Note: `bevy` in workspace `Cargo.toml` uses `default-features = false` with an e
 4. **Play locally**:
    - Native: `./scripts/run-native.sh`
    - Browser: `./scripts/run-web.sh` (serves `http://127.0.0.1:8080`)
+
+### Code Quality & Ratchet Policy
+- **Strict Lints & Formatting**: Root `Cargo.toml` (`[workspace.lints]`), `clippy.toml`, and `rustfmt.toml` enforce `rustfmt`, `clippy::pedantic`, `unwrap_used`, `panic`, `dbg_macro`, `todo`, `unimplemented`, `cognitive_complexity <= 20`, `too_many_lines <= 100`, `allow_attributes` (use `#[expect(..., reason = "...")]` only when unavoidable), and `unsafe_code`. `crates/sim` additionally enables `expect_used`, `too_many_arguments`, `type_complexity`, and `needless_pass_by_value`.
+- **File-Size, `#[expect]`, & Coverage Ratchet (`quality-ratchet.json`)**:
+  - New/small `.rs` files must stay at `<= 600` lines (`max_file_lines`).
+  - Pre-existing oversized files (`file_line_caps`) and pre-existing `#[expect]` attributes (`expect_caps`) are grandfathered at their exact counts and may **only shrink**.
+  - `coverage_floors` enforces minimum `cargo-llvm-cov` line coverage for `sim --lib` and `game --lib`.
+- **Zero-Ratchet-Regression Rule**: Agents must **never** raise `file_line_caps`, raise `expect_caps`, lower `coverage_floors`, or weaken `[workspace.lints]`/`clippy.toml` to pass checks. Split modules/functions and write unit tests instead. When a refactor shrinks a grandfathered file or removes `#[expect(...)]`, run `python3 scripts/quality-ratchet.py tighten` to lock in the improvement; when coverage rises, bump `coverage_floors` in `quality-ratchet.json`.
+- **Testability**: Keep deterministic simulation and math in `crates/sim`, and extract pure helper functions in `crates/game` so unit tests can cover logic without requiring a GPU or window.
 
 ### Pre-Merge Gate & Zero-Tolerance Policy
 - **Never ignore or dismiss a failing `./scripts/check.sh` check (including `sim-bench` or `clippy`) as "pre-existing" or "unrelated".** All checks must pass green before committing or merging; if `main` is broken, fix it or escalate as a blocker.

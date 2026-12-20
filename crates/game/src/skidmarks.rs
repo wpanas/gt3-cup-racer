@@ -249,6 +249,10 @@ fn build_particle_mist_mesh() -> Mesh {
     .with_inserted_indices(Indices::U32(vec![0, 2, 1, 1, 2, 3]))
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
+)]
 pub fn spawn_effects_pool(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -509,7 +513,7 @@ fn stamp_terrain_quad(
 /// Updates persistent grass and gravel wheel ribbon tracks for all four wheels.
 fn update_terrain_tracks(
     wheels: &[Vec2; 4],
-    wheel_surfaces: &[SurfaceType; 4],
+    wheel_surfaces: [SurfaceType; 4],
     wheel_elevations: &[f32; 4],
     pool: &mut EffectsPool,
     meshes: &mut Assets<Mesh>,
@@ -549,8 +553,9 @@ fn update_terrain_tracks(
                         Some(r) if r.dot(right) >= 0.2 => r,
                         _ => right,
                     };
-                    let corners =
-                        ribbon_quad_corners_sloped(prev.pos, prev.y, wpos, curr_y, right0, right, half_width);
+                    let corners = ribbon_quad_corners_sloped(
+                        prev.pos, prev.y, wpos, curr_y, right0, right, half_width,
+                    );
                     let layer = match surface {
                         SurfaceType::Grass => &mut pool.grass_tracks,
                         SurfaceType::Gravel => &mut pool.gravel_tracks,
@@ -619,7 +624,6 @@ fn compute_opacity_bucket(progress: f32, fade_in_frac: f32, peak_opacity: f32) -
         .clamp(0.0, (SMOKE_OPACITY_LEVELS - 1) as f32) as u8
 }
 
-#[allow(clippy::type_complexity)]
 fn emit_particle(
     pool: &mut EffectsPool,
     smoke_query: &mut Query<
@@ -680,52 +684,52 @@ pub fn update_ghost_trail(
     let tail_pos = Vec2::new(sample.x, sample.z) - fwd * 1.9;
     let tail_y = sample.y + 0.06;
 
-    match (pool.ghost_last_pos, pool.ghost_last_y) {
-        (Some(prev_pos), Some(_prev_y)) => {
-            let dist = (tail_pos - prev_pos).length();
-            if dist > 8.0 {
-                pool.ghost_last_pos = Some(tail_pos);
-                pool.ghost_last_y = Some(tail_y);
-                pool.ghost_last_right = Some(right);
-            } else if dist >= 0.55 {
-                let right0 = pool
-                    .ghost_last_right
-                    .filter(|r| r.dot(right) >= 0.3)
-                    .unwrap_or(right);
-                if let Some(mut mesh) = meshes.get_mut(&pool.ghost_trail_mesh)
-                    && let Some(VertexAttributeValues::Float32x3(positions)) =
-                        mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)
-                {
-                    for side_offset in [-0.66f32, 0.66f32] {
-                        let p0 = prev_pos + right0 * side_offset;
-                        let p1 = tail_pos + right * side_offset;
-                        let y0 = track.project_point(p0).elevation + 0.06;
-                        let y1 = track.project_point(p1).elevation + 0.06;
-                        let quad_idx = pool.ghost_trail_cursor;
-                        pool.ghost_trail_cursor =
-                            (pool.ghost_trail_cursor + 1) % MAX_GHOST_TRAIL_QUADS;
-                        let base = quad_idx * 4;
-                        if base + 3 < positions.len() {
-                            let corners =
-                                ribbon_quad_corners_sloped(p0, y0, p1, y1, right0, right, 0.085);
-                            positions[base..base + 4].copy_from_slice(&corners);
-                        }
+    if let (Some(prev_pos), Some(_prev_y)) = (pool.ghost_last_pos, pool.ghost_last_y) {
+        let dist = (tail_pos - prev_pos).length();
+        if dist > 8.0 {
+            pool.ghost_last_pos = Some(tail_pos);
+            pool.ghost_last_y = Some(tail_y);
+            pool.ghost_last_right = Some(right);
+        } else if dist >= 0.55 {
+            let right0 = pool
+                .ghost_last_right
+                .filter(|r| r.dot(right) >= 0.3)
+                .unwrap_or(right);
+            if let Some(mut mesh) = meshes.get_mut(&pool.ghost_trail_mesh)
+                && let Some(VertexAttributeValues::Float32x3(positions)) =
+                    mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)
+            {
+                for side_offset in [-0.66f32, 0.66f32] {
+                    let p0 = prev_pos + right0 * side_offset;
+                    let p1 = tail_pos + right * side_offset;
+                    let y0 = track.project_point(p0).elevation + 0.06;
+                    let y1 = track.project_point(p1).elevation + 0.06;
+                    let quad_idx = pool.ghost_trail_cursor;
+                    pool.ghost_trail_cursor = (pool.ghost_trail_cursor + 1) % MAX_GHOST_TRAIL_QUADS;
+                    let base = quad_idx * 4;
+                    if base + 3 < positions.len() {
+                        let corners =
+                            ribbon_quad_corners_sloped(p0, y0, p1, y1, right0, right, 0.085);
+                        positions[base..base + 4].copy_from_slice(&corners);
                     }
                 }
-                pool.ghost_last_pos = Some(tail_pos);
-                pool.ghost_last_y = Some(tail_y);
-                pool.ghost_last_right = Some(right);
             }
-        }
-        _ => {
             pool.ghost_last_pos = Some(tail_pos);
             pool.ghost_last_y = Some(tail_y);
             pool.ghost_last_right = Some(right);
         }
+    } else {
+        pool.ghost_last_pos = Some(tail_pos);
+        pool.ghost_last_y = Some(tail_y);
+        pool.ghost_last_right = Some(right);
     }
 }
 
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+#[expect(
+    clippy::too_many_lines,
+    clippy::cognitive_complexity,
+    reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
+)]
 pub fn update_effects(
     dt: f32,
     car: &CarState,
@@ -742,7 +746,10 @@ pub fn update_effects(
         ),
         Without<ImpactSpark>,
     >,
-    spark_query: &mut Query<(&mut Transform, &mut Visibility, &mut ImpactSpark), Without<SmokePuff>>,
+    spark_query: &mut Query<
+        (&mut Transform, &mut Visibility, &mut ImpactSpark),
+        Without<SmokePuff>,
+    >,
 ) {
     // 1. Animate active overlapping wet spray / drift vapor / dirt sheets.
     for (mut tf, mut vis, mut puff, mut mat_handle) in smoke_query.iter_mut() {
@@ -787,8 +794,10 @@ pub fn update_effects(
             }
             spark.velocity.y -= 18.0 * dt;
             tf.translation += spark.velocity * dt;
-            let ground_y =
-                track.project_point(Vec2::new(tf.translation.x, tf.translation.z)).elevation + 0.03;
+            let ground_y = track
+                .project_point(Vec2::new(tf.translation.x, tf.translation.z))
+                .elevation
+                + 0.03;
             if tf.translation.y < ground_y {
                 tf.translation.y = ground_y;
                 spark.velocity.y = spark.velocity.y.abs() * 0.42;
@@ -851,7 +860,7 @@ pub fn update_effects(
     let wheel_projs = wheels.map(|w| track.project_point(w));
     let wheel_surfaces = wheel_projs.map(|p| p.surface);
     let wheel_elevations = wheel_projs.map(|p| p.elevation);
-    update_terrain_tracks(&wheels, &wheel_surfaces, &wheel_elevations, pool, meshes);
+    update_terrain_tracks(&wheels, wheel_surfaces, &wheel_elevations, pool, meshes);
 
     let speed = car.vel.length();
     if speed < 3.0 {
@@ -981,8 +990,7 @@ pub fn update_effects(
         } else {
             car_right * car.rear_slip_angle.signum()
         };
-        let flow_xz = car.vel * 0.48
-            + slide_out * (1.4 + 2.4 * slip_intensity)
+        let flow_xz = car.vel * 0.48 + slide_out * (1.4 + 2.4 * slip_intensity)
             - car_fwd * (1.8 + 1.4 * slip_intensity);
         let flow_yaw = if flow_xz.length_squared() > 0.04 {
             (-flow_xz.y).atan2(flow_xz.x)
@@ -1006,7 +1014,11 @@ pub fn update_effects(
                     smoke_query,
                     ParticleSpec {
                         pos: Vec3::new(wpos.x, wheel_elevations[wi] + 0.18 + jy, wpos.y),
-                        velocity: Vec3::new(flow_xz.x + jx, 0.40 + 0.30 * slip_intensity, flow_xz.y + jz),
+                        velocity: Vec3::new(
+                            flow_xz.x + jx,
+                            0.40 + 0.30 * slip_intensity,
+                            flow_xz.y + jz,
+                        ),
                         yaw: flow_yaw,
                         max_age: 0.48 + 0.16 * slip_intensity,
                         start_len: 2.2 + 0.5 * slip_intensity,
@@ -1031,8 +1043,7 @@ pub fn update_effects(
             if wheel_surfaces[wi].is_paved() {
                 let side_sign = if wi == 0 { -1.0 } else { 1.0 };
                 let wpos = wheels[wi] - car_fwd * 0.35;
-                let spray_xz = car.vel * 0.38
-                    - car_fwd * 2.5
+                let spray_xz = car.vel * 0.38 - car_fwd * 2.5
                     + car_right * (side_sign * (1.1 + 0.8 * front_intensity));
                 emit_particle(
                     pool,
@@ -1070,10 +1081,26 @@ fn ribbon_quad_corners_sloped(
     half_width: f32,
 ) -> [[f32; 3]; 4] {
     [
-        [p0.x - right0.x * half_width, y0, p0.y - right0.y * half_width],
-        [p0.x + right0.x * half_width, y0, p0.y + right0.y * half_width],
-        [p1.x - right1.x * half_width, y1, p1.y - right1.y * half_width],
-        [p1.x + right1.x * half_width, y1, p1.y + right1.y * half_width],
+        [
+            p0.x - right0.x * half_width,
+            y0,
+            p0.y - right0.y * half_width,
+        ],
+        [
+            p0.x + right0.x * half_width,
+            y0,
+            p0.y + right0.y * half_width,
+        ],
+        [
+            p1.x - right1.x * half_width,
+            y1,
+            p1.y - right1.y * half_width,
+        ],
+        [
+            p1.x + right1.x * half_width,
+            y1,
+            p1.y + right1.y * half_width,
+        ],
     ]
 }
 
@@ -1164,8 +1191,14 @@ mod tests {
 
             let n1 = (v1 - v0).cross(v2 - v0);
             let n2 = (v1 - v2).cross(v3 - v2);
-            assert!(n1.y > 0.0, "Ribbon tri 1 normal not +Y at {deg} deg: {n1:?}");
-            assert!(n2.y > 0.0, "Ribbon tri 2 normal not +Y at {deg} deg: {n2:?}");
+            assert!(
+                n1.y > 0.0,
+                "Ribbon tri 1 normal not +Y at {deg} deg: {n1:?}"
+            );
+            assert!(
+                n2.y > 0.0,
+                "Ribbon tri 2 normal not +Y at {deg} deg: {n2:?}"
+            );
         }
     }
 
@@ -1313,7 +1346,7 @@ mod tests {
                 .resource::<EffectsPool>()
                 .wheel_anchors
                 .iter()
-                .all(|a| a.is_none()),
+                .all(Option::is_none),
             "Wheel anchors must reset on restart"
         );
 
@@ -1378,7 +1411,8 @@ mod tests {
             Query<(&mut Visibility, &mut SmokePuff), Without<ImpactSpark>>,
             Query<(&mut Visibility, &mut ImpactSpark), Without<SmokePuff>>,
         )>::new(&mut world);
-        let (mut pool, mut meshes, mut smoke_query, mut spark_query) = state.get_mut(&mut world).unwrap();
+        let (mut pool, mut meshes, mut smoke_query, mut spark_query) =
+            state.get_mut(&mut world).unwrap();
         clear_skidmarks(&mut pool, &mut meshes, &mut smoke_query, &mut spark_query);
 
         let visible_after_clear = world
@@ -1412,8 +1446,14 @@ mod tests {
                 }
             }
         }
-        assert!(spray_count >= 1, "Expected high-speed Spray alongside drift, got {spray_count}");
-        assert!(mist_count >= 1, "Expected DriftMist during drift, got {mist_count}");
+        assert!(
+            spray_count >= 1,
+            "Expected high-speed Spray alongside drift, got {spray_count}"
+        );
+        assert!(
+            mist_count >= 1,
+            "Expected DriftMist during drift, got {mist_count}"
+        );
     }
 
     #[test]
@@ -1436,7 +1476,10 @@ mod tests {
                 **vis != Visibility::Hidden && puff.kind == ParticleKind::DriftMistBrake
             })
             .count();
-        assert!(lit_count >= 1, "Expected DriftMistBrake when braking while drifting");
+        assert!(
+            lit_count >= 1,
+            "Expected DriftMistBrake when braking while drifting"
+        );
     }
 
     #[test]
@@ -1454,7 +1497,9 @@ mod tests {
         let front_count = world
             .query::<(&Visibility, &SmokePuff)>()
             .iter(&world)
-            .filter(|(vis, puff)| **vis != Visibility::Hidden && puff.kind == ParticleKind::FrontSpray)
+            .filter(|(vis, puff)| {
+                **vis != Visibility::Hidden && puff.kind == ParticleKind::FrontSpray
+            })
             .count();
         assert!(front_count >= 1, "Expected FrontSpray on heavy front slip");
     }
