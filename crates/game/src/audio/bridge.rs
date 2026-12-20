@@ -64,6 +64,16 @@ impl Default for AudioTelemetry {
 impl AudioTelemetry {
     /// Extracts audio telemetry from the active simulation session.
     pub fn from_session(session: &GameSession, muted: bool) -> Self {
+        let placements = crate::grandstands::compute_grandstand_placements(&session.track);
+        Self::from_session_with_grandstands(session, muted, &placements)
+    }
+
+    /// Extracts audio telemetry using precomputed grandstand placements.
+    pub fn from_session_with_grandstands(
+        session: &GameSession,
+        muted: bool,
+        placements: &[crate::grandstands::GrandstandPlacement],
+    ) -> Self {
         let mut asphalt = 0.0f32;
         let mut curb = 0.0f32;
         let mut curb_left = 0.0f32;
@@ -101,10 +111,7 @@ impl AudioTelemetry {
             curb_right_ratio: curb_right,
             grass_ratio: grass,
             gravel_ratio: gravel,
-            crowd_proximity: crate::grandstands::crowd_proximity_at(
-                &session.track,
-                session.car.pos,
-            ),
+            crowd_proximity: crate::grandstands::crowd_proximity_in(placements, session.car.pos),
             finish_hype: crate::grandstands::finish_approach_hype(session),
             is_racing: session.run_state != RunState::Ready,
             muted,

@@ -54,6 +54,11 @@ fn sync_audio_system(
     session: Res<SimSessionResource>,
     muted: Res<AudioMuted>,
     audio: Res<AudioControl>,
+    grandstands: Option<Res<crate::grandstands::GrandstandPlacements>>,
 ) {
-    audio.push_telemetry(AudioTelemetry::from_session(&session.0, muted.0));
+    let telemetry = match grandstands {
+        Some(gs) => AudioTelemetry::from_session_with_grandstands(&session.0, muted.0, &gs.0),
+        None => AudioTelemetry::from_session(&session.0, muted.0),
+    };
+    audio.push_telemetry(telemetry);
 }

@@ -244,6 +244,7 @@ pub(super) fn spawn_pine_groves(
 
     let mut trunk_parts = Vec::new();
     let mut foliage_parts: [Vec<(&Mesh, Transform)>; 3] = Default::default();
+    let grandstand_placements = crate::grandstands::compute_grandstand_placements(track);
 
     for (idx, sample) in track.samples.iter().enumerate().step_by(11) {
         if idx < 20 || idx > track.samples.len() - 20 {
@@ -267,7 +268,10 @@ pub(super) fn spawn_pine_groves(
 
             let proj = track.project_point(tree_pos);
             if proj.lateral.abs() < proj.barrier_offset + 3.5
-                || crate::grandstands::is_inside_any_grandstand_footprint(track, tree_pos)
+                || crate::grandstands::is_inside_any_grandstand_footprint_in(
+                    &grandstand_placements,
+                    tree_pos,
+                )
             {
                 continue;
             }
