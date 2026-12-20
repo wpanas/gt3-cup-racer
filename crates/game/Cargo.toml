@@ -15,7 +15,7 @@ path = "src/bin/record_proof/main.rs"
 
 [[bin]]
 name = "car-studio"
-path = "src/bin/car_studio.rs"
+path = "src/bin/car_studio/main.rs"
 
 [features]
 default = []

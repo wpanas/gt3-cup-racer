@@ -5,6 +5,8 @@ pub mod car_mesh;
 pub mod dev_presets;
 pub mod effects;
 pub mod grandstands;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod headless;
 pub mod hud;
 pub mod loading;
 pub mod persistence;

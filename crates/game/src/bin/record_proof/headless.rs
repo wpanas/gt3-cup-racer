@@ -1,28 +1,19 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
-use std::time::Duration;
 
 use bevy::{
     app::SubApps,
-    asset::RenderAssetUsages,
     prelude::*,
-    render::{
-        RenderPlugin,
-        render_resource::{PollType, TextureFormat, TextureUsages},
-        renderer::RenderDevice,
-        view::screenshot::{Screenshot, ScreenshotCaptured},
-    },
-    time::TimeUpdateStrategy,
-    window::ExitCondition,
-    winit::WinitPlugin,
+    render::view::screenshot::{Screenshot, ScreenshotCaptured},
 };
 use game::{
-    AutoChaseCamera, OffscreenRenderTarget, SimSessionResource, VisualSyncState,
-    add_staged_world_and_sync_systems, add_world_and_sync_systems,
+    AutoChaseCamera, SimSessionResource, VisualSyncState, add_staged_world_and_sync_systems,
+    add_world_and_sync_systems,
     camera::{ChaseCamera, ImpactShake},
     configure_scene_resources,
     effects::SparkPool,
+    headless,
     hud::{HudSystems, StartPromptOverlay},
     loading::AppState,
     register_prop_impacts, register_wall_impact, register_wall_sparks,
@@ -43,29 +34,7 @@ impl HeadlessApp {
         session: GameSession,
         driver: ProofDriver,
     ) -> (Self, Handle<Image>) {
-        let mut app = App::new();
-
-        let window_plugin = WindowPlugin {
-            primary_window: None,
-            exit_condition: ExitCondition::DontExit,
-            ..default()
-        };
-        let render_plugin = RenderPlugin {
-            synchronous_pipeline_compilation: true,
-            ..default()
-        };
-
-        app.add_plugins(
-            DefaultPlugins
-                .set(window_plugin)
-                .set(render_plugin)
-                .disable::<WinitPlugin>()
-                .disable::<bevy::audio::AudioPlugin>(),
-        );
-
-        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
-            1.0 / f64::from(cfg.fps),
-        )));
+        let mut app = headless::create_headless_app(f64::from(cfg.fps));
 
         let audio_rec = ProofAudioRecorder::new(cfg.audio, &session);
         configure_scene_resources(&mut app, session);
@@ -81,17 +50,8 @@ impl HeadlessApp {
         app.insert_resource(cfg.camera_preset);
         app.insert_resource(audio_rec);
 
-        let mut target_image =
-            Image::new_target_texture(cfg.width, cfg.height, TextureFormat::Rgba8UnormSrgb, None);
-        target_image.asset_usage = RenderAssetUsages::RENDER_WORLD;
-        target_image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
-        let target_handle = app
-            .world_mut()
-            .resource_mut::<Assets<Image>>()
-            .add(target_image);
-
         let is_loading = driver.scenario == Scenario::Loading;
-        app.insert_resource(OffscreenRenderTarget(target_handle.clone()));
+        let target_handle = headless::attach_offscreen_target(&mut app, cfg.width, cfg.height);
         app.insert_resource(driver);
 
         if is_loading {
@@ -114,17 +74,7 @@ impl HeadlessApp {
     }
 
     pub(crate) fn update_and_wait(&mut self) {
-        self.sub_apps.update();
-        self.sub_apps
-            .main
-            .world()
-            .resource::<RenderDevice>()
-            .wgpu_device()
-            .poll(PollType::Wait {
-                submission_index: None,
-                timeout: None,
-            })
-            .expect("wgpu device poll failed");
+        headless::update_and_wait(&mut self.sub_apps);
     }
 
     pub(crate) fn set_sim_active(&mut self, active: bool) {
@@ -163,7 +113,7 @@ impl HeadlessApp {
                 .spawn(Screenshot::image(target_handle.clone()))
                 .observe(move |trigger: On<ScreenshotCaptured>| {
                     let img = &trigger.image;
-                    match extract_rgba_bytes(img, width, height) {
+                    match headless::extract_rgba_bytes(img, width, height) {
                         Ok(bytes) => {
                             if let Some(ref p_path) = poster_path
                                 && let Err(err) =
@@ -318,32 +268,4 @@ fn update_showcase_sequence(
     if let Ok(mut vis) = prompt_query.single_mut() {
         *vis = Visibility::Hidden;
     }
-}
-
-fn extract_rgba_bytes(image: &Image, width: u32, height: u32) -> Result<Vec<u8>, String> {
-    let expected_len = (width as usize) * (height as usize) * 4;
-    if matches!(
-        image.texture_descriptor.format,
-        TextureFormat::Rgba8Unorm | TextureFormat::Rgba8UnormSrgb
-    ) && let Some(ref data) = image.data
-        && data.len() == expected_len
-    {
-        return Ok(data.clone());
-    }
-
-    let dyn_img = image
-        .clone()
-        .try_into_dynamic()
-        .map_err(|e| format!("Failed to convert captured frame: {e:?}"))?;
-    let rgba = dyn_img.to_rgba8();
-    if rgba.width() != width || rgba.height() != height {
-        return Err(format!(
-            "Captured frame dimensions {}x{} do not match expected {}x{}",
-            rgba.width(),
-            rgba.height(),
-            width,
-            height
-        ));
-    }
-    Ok(rgba.into_raw())
 }

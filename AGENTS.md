@@ -26,6 +26,7 @@ All scripts in `scripts/` source `scripts/env.sh`, which shares a single `CARGO_
 ```sh
 ./scripts/check.sh fast
 ./scripts/cargo.sh test -p sim <test-name>
+./scripts/cargo.sh test -p game --features dev-fast --lib <test-name>
 ```
 
 To wipe the shared build cache if ever needed (macOS):
@@ -33,7 +34,7 @@ To wipe the shared build cache if ever needed (macOS):
 rm -rf ~/Library/Caches/gt3-cup-racer/target
 ```
 
-Note: Native dev runs use `--features dev-fast` (`bevy/dynamic_linking`) via `./scripts/run-native.sh`. Never enable `dev-fast` for `wasm32` or release builds.
+Note: Native dev runs use `--features dev-fast` (`bevy/dynamic_linking`) via `./scripts/run-native.sh`. Always pass `--features dev-fast` for ad-hoc native `cargo test`/`check` commands on `game` to avoid recompiling static Bevy. Never enable `dev-fast` for `wasm32` or release builds.
 
 Note: `bevy` in workspace `Cargo.toml` uses `default-features = false` with an explicit minimal feature set (and target-scoped `webgl2` / `x11` / `wayland` in `crates/game/Cargo.toml`) to minimize dependency bloat. If you add new engine subsystems (audio, glTF, gizmos, post-processing, etc.), enable the corresponding Bevy feature in workspace `Cargo.toml`. In `[profile.dev]`, workspace crates and proc-macros/build scripts compile at `opt-level = 0`, while runtime-hot math, ECS, rendering, and UI dependencies are selectively optimized at `opt-level = 2`.
 
