@@ -1,0 +1,326 @@
+use std::f32::consts::FRAC_PI_2;
+
+use bevy::{light::NotShadowCaster, prelude::*};
+
+use super::{
+    animation::{CameraFlash, CrowdWaveGroup, GrandstandFlag},
+    architecture::{ArchitectureBatches, StandMetrics},
+    hash_u32,
+    materials::GrandstandMaterials,
+    placement::GrandstandPlacement,
+};
+use crate::track_mesh::merge_transformed_meshes;
+
+/// Shared unit meshes and handles for spectators, flags, and camera flashes.
+pub(super) struct CrowdPrototypes {
+    pub torso: Mesh,
+    pub head: Mesh,
+    pub flag_pole: Mesh,
+    pub flag_pennant: Handle<Mesh>,
+    pub flash: Handle<Mesh>,
+}
+
+impl CrowdPrototypes {
+    pub(super) fn create(meshes: &mut Assets<Mesh>) -> Self {
+        Self {
+            torso: Mesh::from(Cuboid::new(0.36, 0.52, 0.24)),
+            head: Mesh::from(Cuboid::new(0.22, 0.22, 0.22)),
+            flag_pole: Cylinder::new(0.035, 2.1).mesh().resolution(6).build(),
+            flag_pennant: meshes.add(Cuboid::new(0.95, 0.56, 0.04)),
+            flash: meshes.add(Cuboid::new(0.26, 0.26, 0.26)),
+        }
+    }
+}
+
+pub(super) struct FlagSpawnSpec {
+    pub pole_tf: Transform,
+    pub pennant_tf: Transform,
+    pub color_idx: usize,
+    pub phase: f32,
+}
+
+pub(super) struct FlashSpawnSpec {
+    pub transform: Transform,
+    pub rng_state: u32,
+    pub cooldown: f32,
+}
+
+pub(super) type PhaseBodyBatches<'a> = [Vec<Vec<(&'a Mesh, Transform)>>; 4];
+pub(super) type PhaseHeadBatches<'a> = [Vec<(&'a Mesh, Transform)>; 4];
+
+pub(super) fn collect_stand_crowd<'a>(
+    stand_idx: usize,
+    p: &GrandstandPlacement,
+    base_tf: Transform,
+    m: &StandMetrics,
+    protos: &'a CrowdPrototypes,
+    fan_count: usize,
+) -> (PhaseBodyBatches<'a>, PhaseHeadBatches<'a>) {
+    let mut phase_bodies: PhaseBodyBatches<'a> = Default::default();
+    let mut phase_heads: PhaseHeadBatches<'a> = Default::default();
+
+    for t in 0..p.tiers {
+        let ty = m.plinth_h + (t as f32 + 0.5) * m.tier_rise + 0.42;
+        let tz = m.front_z - 1.1 - (t as f32 + 0.5) * m.tier_run;
+
+        let mut x = -p.length * 0.5 + 1.2;
+        let mut seat_counter = 0usize;
+        while x < p.length * 0.5 - 1.2 {
+            seat_counter += 1;
+            if m.aisle_xs
+                .iter()
+                .any(|&ax| (x - ax).abs() < m.aisle_w * 0.58)
+            {
+                x += 0.95;
+                continue;
+            }
+
+            let hash = hash_u32(
+                (stand_idx as u32)
+                    .wrapping_mul(73_856_093)
+                    .wrapping_add((t as u32).wrapping_mul(19_349_663))
+                    .wrapping_add((seat_counter as u32).wrapping_mul(83_492_791)),
+            );
+            // ~84% occupancy for organic crowd spacing.
+            if (hash & 0xFF) < 214 {
+                let jitter_x = (((hash >> 8) & 0xF) as f32 / 15.0 - 0.5) * 0.22;
+                let jitter_z = (((hash >> 12) & 0xF) as f32 / 15.0 - 0.5) * 0.16;
+                let scale_y = 0.88 + (((hash >> 16) & 0xF) as f32 / 15.0) * 0.22;
+                let phase_idx = ((hash >> 20) & 0x3) as usize;
+                let color_idx = ((hash >> 22) & 0x3) as usize % fan_count;
+
+                if phase_bodies[phase_idx].is_empty() {
+                    phase_bodies[phase_idx] = vec![Vec::new(); fan_count];
+                }
+                let spec_tf = base_tf
+                    * Transform::from_xyz(x + jitter_x, ty, tz + jitter_z)
+                        .with_scale(Vec3::new(1.0, scale_y, 1.0));
+                phase_bodies[phase_idx][color_idx].push((&protos.torso, spec_tf));
+                phase_heads[phase_idx]
+                    .push((&protos.head, spec_tf * Transform::from_xyz(0.0, 0.38, 0.0)));
+            }
+            x += 0.94;
+        }
+    }
+
+    (phase_bodies, phase_heads)
+}
+
+pub(super) fn spawn_stand_crowd(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    mats: &GrandstandMaterials,
+    stand_idx: usize,
+    p: &GrandstandPlacement,
+    base_tf: Transform,
+    metrics: &StandMetrics,
+    protos: &CrowdPrototypes,
+) {
+    let (phase_bodies, phase_heads) =
+        collect_stand_crowd(stand_idx, p, base_tf, metrics, protos, mats.fans.len());
+
+    for phase_idx in 0..4 {
+        if phase_heads[phase_idx].is_empty() {
+            continue;
+        }
+        let phase = phase_idx as f32 * FRAC_PI_2;
+        commands
+            .spawn((
+                CrowdWaveGroup {
+                    base_y: 0.0,
+                    phase,
+                    stand_center: Vec2::new(p.pos.x, p.pos.y),
+                },
+                Transform::default(),
+                Visibility::default(),
+            ))
+            .with_children(|parent| {
+                for (c_idx, parts) in phase_bodies[phase_idx].iter().enumerate() {
+                    if let Some(mesh) = merge_transformed_meshes(parts) {
+                        parent.spawn((
+                            Mesh3d(meshes.add(mesh)),
+                            MeshMaterial3d(mats.fans[c_idx].clone()),
+                            NotShadowCaster,
+                        ));
+                    }
+                }
+                if let Some(head_mesh) = merge_transformed_meshes(&phase_heads[phase_idx]) {
+                    parent.spawn((
+                        Mesh3d(meshes.add(head_mesh)),
+                        MeshMaterial3d(mats.head.clone()),
+                        NotShadowCaster,
+                    ));
+                }
+            });
+    }
+}
+
+pub(super) fn compute_flag_specs(
+    stand_idx: usize,
+    p: &GrandstandPlacement,
+    base_tf: Transform,
+    m: &StandMetrics,
+    fan_count: usize,
+) -> Vec<FlagSpawnSpec> {
+    let num_flags = if p.is_main { 4 } else { 2 };
+    (0..num_flags)
+        .map(|f_idx| {
+            let fx = -p.length * 0.36
+                + (f_idx as f32 / (num_flags - 1).max(1) as f32) * (p.length * 0.72);
+            let fz = m.front_z - 0.55;
+            let fy = m.plinth_h + 0.95;
+
+            FlagSpawnSpec {
+                pole_tf: base_tf * Transform::from_xyz(fx, fy + 0.95, fz),
+                pennant_tf: base_tf * Transform::from_xyz(fx + 0.48, fy + 1.68, fz),
+                color_idx: (stand_idx + f_idx) % fan_count,
+                phase: stand_idx as f32 * 1.3 + f_idx as f32 * 1.7,
+            }
+        })
+        .collect()
+}
+
+pub(super) fn spawn_stand_flags<'a>(
+    commands: &mut Commands,
+    batches: &mut ArchitectureBatches<'a>,
+    mats: &GrandstandMaterials,
+    stand_idx: usize,
+    p: &GrandstandPlacement,
+    base_tf: Transform,
+    metrics: &StandMetrics,
+    protos: &'a CrowdPrototypes,
+) {
+    for spec in compute_flag_specs(stand_idx, p, base_tf, metrics, mats.fans.len()) {
+        batches.steel.push((&protos.flag_pole, spec.pole_tf));
+        commands.spawn((
+            Mesh3d(protos.flag_pennant.clone()),
+            MeshMaterial3d(mats.fans[spec.color_idx].clone()),
+            spec.pennant_tf,
+            NotShadowCaster,
+            GrandstandFlag {
+                base_rot: spec.pennant_tf.rotation,
+                phase: spec.phase,
+                stand_center: Vec2::new(p.pos.x, p.pos.y),
+            },
+        ));
+    }
+}
+
+pub(super) fn compute_flash_specs(
+    stand_idx: usize,
+    p: &GrandstandPlacement,
+    base_tf: Transform,
+    m: &StandMetrics,
+) -> Vec<FlashSpawnSpec> {
+    let num_flashes = if p.is_main { 6 } else { 3 };
+    (0..num_flashes)
+        .map(|fl_idx| {
+            let seed = hash_u32(
+                (stand_idx as u32 + 1)
+                    .wrapping_mul(104_729)
+                    .wrapping_add((fl_idx as u32 + 1).wrapping_mul(7919)),
+            );
+            let frac = (fl_idx as f32 + 0.5) / num_flashes as f32;
+            let fl_x = -p.length * 0.42 + frac * (p.length * 0.84);
+            let tier = (seed as usize) % p.tiers;
+            let fl_y = m.plinth_h + (tier as f32 + 0.5) * m.tier_rise + 0.75;
+            let fl_z = m.front_z - 1.1 - (tier as f32 + 0.5) * m.tier_run + 0.18;
+            let transform =
+                (base_tf * Transform::from_xyz(fl_x, fl_y, fl_z)).with_scale(Vec3::ZERO);
+
+            FlashSpawnSpec {
+                transform,
+                rng_state: seed.max(1),
+                cooldown: 0.3 + ((seed % 100) as f32 / 100.0) * 2.2,
+            }
+        })
+        .collect()
+}
+
+pub(super) fn spawn_stand_flashes(
+    commands: &mut Commands,
+    mats: &GrandstandMaterials,
+    stand_idx: usize,
+    p: &GrandstandPlacement,
+    base_tf: Transform,
+    metrics: &StandMetrics,
+    protos: &CrowdPrototypes,
+) {
+    for spec in compute_flash_specs(stand_idx, p, base_tf, metrics) {
+        commands.spawn((
+            Mesh3d(protos.flash.clone()),
+            MeshMaterial3d(mats.flash.clone()),
+            spec.transform,
+            NotShadowCaster,
+            CameraFlash {
+                stand_center: Vec2::new(p.pos.x, p.pos.y),
+                rng_state: spec.rng_state,
+                cooldown: spec.cooldown,
+                active_left: 0.0,
+            },
+        ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_stand(is_main: bool) -> GrandstandPlacement {
+        GrandstandPlacement {
+            pos: Vec2::new(8.0, -148.5),
+            yaw: 0.0,
+            length: if is_main { 60.0 } else { 28.0 },
+            depth: if is_main { 12.5 } else { 9.5 },
+            tiers: if is_main { 5 } else { 4 },
+            has_vip_suites: is_main,
+            has_jumbotron: is_main,
+            is_main,
+        }
+    }
+
+    #[test]
+    fn collect_stand_crowd_is_deterministic_and_populates_phases() {
+        let mut meshes = Assets::default();
+        let protos = CrowdPrototypes::create(&mut meshes);
+        let p = test_stand(true);
+        let m = StandMetrics::from_placement(&p);
+
+        let (bodies_a, heads_a) = collect_stand_crowd(0, &p, Transform::IDENTITY, &m, &protos, 4);
+        let (bodies_b, heads_b) = collect_stand_crowd(0, &p, Transform::IDENTITY, &m, &protos, 4);
+
+        for phase in 0..4 {
+            assert_eq!(heads_a[phase].len(), heads_b[phase].len());
+            assert_eq!(bodies_a[phase].len(), bodies_b[phase].len());
+            assert_ne!(heads_a[phase].len(), 0);
+            let body_total: usize = bodies_a[phase].iter().map(Vec::len).sum();
+            assert_eq!(body_total, heads_a[phase].len());
+        }
+    }
+
+    #[test]
+    fn flag_and_flash_specs_match_main_and_corner_counts() {
+        let main = test_stand(true);
+        let corner = test_stand(false);
+        let m_main = StandMetrics::from_placement(&main);
+        let m_corner = StandMetrics::from_placement(&corner);
+
+        assert_eq!(
+            compute_flag_specs(0, &main, Transform::IDENTITY, &m_main, 4).len(),
+            4
+        );
+        assert_eq!(
+            compute_flag_specs(1, &corner, Transform::IDENTITY, &m_corner, 4).len(),
+            2
+        );
+
+        let main_flashes = compute_flash_specs(0, &main, Transform::IDENTITY, &m_main);
+        assert_eq!(main_flashes.len(), 6);
+        assert!(main_flashes.iter().all(|f| f.transform.scale == Vec3::ZERO));
+        assert!(main_flashes.iter().all(|f| f.cooldown >= 0.3));
+        assert_eq!(
+            compute_flash_specs(1, &corner, Transform::IDENTITY, &m_corner).len(),
+            3
+        );
+    }
+}
