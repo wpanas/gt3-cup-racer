@@ -1,15 +1,12 @@
 use bevy::prelude::*;
 use std::f32::consts::TAU;
 
-use super::design::WheelDesign;
-use super::geometry::transform_mesh;
-use super::mesh_builder::{RawMesh, build_extruded_polygon_z, build_lathe_z, merge_meshes};
+use super::super::design::WheelDesign;
+use super::mesh_builder::{
+    RawMesh, build_extruded_polygon_z, build_lathe_z, merge_meshes, transform_mesh,
+};
 
 pub const WHEEL_RADIUS: f32 = 0.34;
-pub const FRONT_TIRE_WIDTH: f32 = 0.25;
-pub const REAR_TIRE_WIDTH: f32 = 0.29;
-pub const FRONT_WHEEL_HALF_TRACK: f32 = 0.89;
-pub const REAR_WHEEL_HALF_TRACK: f32 = 0.92;
 
 const TIRE_CREASE_RAD: f32 = 0.90;
 const RIM_CREASE_RAD: f32 = 0.65;
@@ -49,24 +46,25 @@ pub fn build_rim_mesh_from_design(width: f32, is_right: bool, wheel: &WheelDesig
     let z_hub_face = sign * (hw * 0.54);
     let z_hub_back = sign * (hw * 0.14);
 
-    let mut rim_profile = vec![
-        (outer_bead_r, -hw * 0.80),
-        (outer_bead_r, hw * 0.80),
-        (inner_lip_r, hw * 0.84),
-        (inner_lip_r, hw * 0.66),
-        (barrel_r, -hw * 0.78),
-        (outer_bead_r, -hw * 0.80),
-    ];
-    if !is_right {
-        rim_profile = vec![
+    let rim_profile = if is_right {
+        vec![
+            (outer_bead_r, -hw * 0.80),
+            (outer_bead_r, hw * 0.80),
+            (inner_lip_r, hw * 0.84),
+            (inner_lip_r, hw * 0.66),
+            (barrel_r, -hw * 0.78),
+            (outer_bead_r, -hw * 0.80),
+        ]
+    } else {
+        vec![
             (outer_bead_r, -hw * 0.80),
             (outer_bead_r, hw * 0.80),
             (barrel_r, hw * 0.78),
             (inner_lip_r, -hw * 0.66),
             (inner_lip_r, -hw * 0.84),
             (outer_bead_r, -hw * 0.80),
-        ];
-    }
+        ]
+    };
 
     let mut parts = Vec::new();
     parts.push(build_lathe_z(&rim_profile, 20, RIM_CREASE_RAD));
@@ -106,11 +104,6 @@ pub fn build_rim_mesh_from_design(width: f32, is_right: bool, wheel: &WheelDesig
     }
 
     merge_meshes(&parts)
-}
-
-/// Builds a concave 5-twin-spoke (10-spoke) gunmetal GT3 wheel rim centered at origin, axis along `Z`.
-pub fn build_rim_mesh(width: f32, is_right: bool) -> Mesh {
-    build_rim_mesh_from_design(width, is_right, &WheelDesign::default())
 }
 
 fn build_spoke_beam(r0: f32, r1: f32, z0: f32, z1: f32, half_width: f32, half_depth: f32) -> Mesh {
@@ -156,11 +149,6 @@ pub fn build_center_lock_mesh_from_design(width: f32, is_right: bool, wheel: &Wh
     build_lathe_z(&profile, 6, 0.35)
 }
 
-/// Builds the machined center-lock nut at the wheel hub center.
-pub fn build_center_lock_mesh(width: f32, is_right: bool) -> Mesh {
-    build_center_lock_mesh_from_design(width, is_right, &WheelDesign::default())
-}
-
 /// Builds a metallic ventilated brake rotor disc from `WheelDesign`.
 pub fn build_brake_rotor_mesh_from_design(is_right: bool, wheel: &WheelDesign) -> Mesh {
     let sign = if is_right { 1.0f32 } else { -1.0f32 };
@@ -177,11 +165,6 @@ pub fn build_brake_rotor_mesh_from_design(is_right: bool, wheel: &WheelDesign) -
         (inner_r, za),
     ];
     build_lathe_z(&profile, 20, RIM_CREASE_RAD)
-}
-
-/// Builds a metallic ventilated brake rotor disc recessed behind the wheel spokes.
-pub fn build_brake_rotor_mesh(is_right: bool) -> Mesh {
-    build_brake_rotor_mesh_from_design(is_right, &WheelDesign::default())
 }
 
 /// Builds a stationary painted multi-piston brake caliper scaled to `WheelDesign::rotor_radius`.
@@ -201,9 +184,4 @@ pub fn build_brake_caliper_mesh_from_design(is_right: bool, wheel: &WheelDesign)
         (0.128 * s, 0.065 * s),
     ];
     build_extruded_polygon_z(&poly_xy, za, zb, RIM_CREASE_RAD)
-}
-
-/// Builds a stationary painted multi-piston brake caliper straddling the upper-forward rotor arc.
-pub fn build_brake_caliper_mesh(is_right: bool) -> Mesh {
-    build_brake_caliper_mesh_from_design(is_right, &WheelDesign::default())
 }

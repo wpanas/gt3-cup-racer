@@ -1,0 +1,145 @@
+mod look;
+mod shape;
+
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+pub use look::{LightDesign, LiveryDesign, MaterialDesign};
+pub use shape::{AeroDesign, BodyDesign, CabinDesign, WheelDesign};
+
+pub const DEFAULT_CAR_DESIGN_PATH: &str = "assets/car_design.json";
+pub const EMBEDDED_CAR_DESIGN_JSON: &str = include_str!("../../../../../assets/car_design.json");
+
+pub(super) fn clamp_finite(v: f32, default: f32, min: f32, max: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(min, max)
+    } else {
+        default
+    }
+}
+
+pub(super) fn clamp_rgb(c: [f32; 3], default: [f32; 3]) -> [f32; 3] {
+    [
+        clamp_finite(c[0], default[0], 0.0, 1.0),
+        clamp_finite(c[1], default[1], 0.0, 1.0),
+        clamp_finite(c[2], default[2], 0.0, 1.0),
+    ]
+}
+
+pub(super) fn clamp_hdr_rgb(c: [f32; 3], default: [f32; 3]) -> [f32; 3] {
+    [
+        clamp_finite(c[0], default[0], 0.0, 100.0),
+        clamp_finite(c[1], default[1], 0.0, 100.0),
+        clamp_finite(c[2], default[2], 0.0, 100.0),
+    ]
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CarDesign {
+    pub name: String,
+    pub body: BodyDesign,
+    pub cabin: CabinDesign,
+    pub aero: AeroDesign,
+    pub wheels: WheelDesign,
+    pub lights: LightDesign,
+    pub materials: MaterialDesign,
+    pub livery: LiveryDesign,
+}
+
+impl Default for CarDesign {
+    fn default() -> Self {
+        Self {
+            name: "Porsche 911 GT3 Cup #91".to_string(),
+            body: BodyDesign::default(),
+            cabin: CabinDesign::default(),
+            aero: AeroDesign::default(),
+            wheels: WheelDesign::default(),
+            lights: LightDesign::default(),
+            materials: MaterialDesign::default(),
+            livery: LiveryDesign::default(),
+        }
+    }
+}
+
+impl CarDesign {
+    /// Returns the embedded default design parsed from `assets/car_design.json`.
+    pub fn embedded() -> Self {
+        Self::from_json_str(EMBEDDED_CAR_DESIGN_JSON).unwrap_or_default()
+    }
+
+    /// Parses a `CarDesign` from a JSON string, applying partial defaults and safety sanitization.
+    pub fn from_json_str(s: &str) -> Result<Self, String> {
+        let parsed: Self =
+            serde_json::from_str(s).map_err(|e| format!("CarDesign JSON parse error: {e}"))?;
+        Ok(parsed.sanitized())
+    }
+
+    /// Loads and validates a `CarDesign` from a file path on disk.
+    pub fn load_from_path(path: &Path) -> Result<Self, String> {
+        let content = std::fs::read_to_string(path)
+            .map_err(|e| format!("Failed to read {}: {e}", path.display()))?;
+        Self::from_json_str(&content)
+    }
+
+    /// Loads `assets/car_design.json` from disk on native if present & valid, else falls back
+    /// to the embedded compile-time JSON (and always uses embedded on `wasm32`).
+    pub fn load_default_or_disk() -> Self {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let p = Path::new(DEFAULT_CAR_DESIGN_PATH);
+            if p.exists()
+                && let Ok(design) = Self::load_from_path(p)
+            {
+                return design;
+            }
+        }
+        Self::embedded()
+    }
+
+    /// Clamps all dimensions, counts, and colors into safe, non-degenerate ranges so live edits
+    /// never trigger NaNs, zero-division, or inverted mesh extrusions.
+    #[must_use]
+    pub fn sanitized(mut self) -> Self {
+        if self.name.trim().is_empty() {
+            self.name = Self::default().name;
+        }
+        self.body = self.body.sanitized();
+        self.cabin = self.cabin.sanitized();
+        self.aero = self.aero.sanitized();
+        self.wheels = self.wheels.sanitized();
+        self.lights = self.lights.sanitized();
+        self.materials = self.materials.sanitized();
+        self.livery = self.livery.sanitized();
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn embedded_car_design_json_matches_rust_default() {
+        let parsed = CarDesign::from_json_str(EMBEDDED_CAR_DESIGN_JSON)
+            .expect("embedded assets/car_design.json must parse");
+        assert_eq!(parsed, CarDesign::default());
+    }
+
+    #[test]
+    fn partial_json_override_merges_with_defaults_and_sanitizes() {
+        let partial = r#"{
+            "livery": { "racing_number": "7aB", "primary_color": [0.1, 0.5, 2.0] },
+            "aero": { "wing_enabled": false, "wing_half_span": 99.0 },
+            "wheels": { "radius": -5.0, "spoke_pairs": 1 }
+        }"#;
+        let parsed = CarDesign::from_json_str(partial).expect("partial json should parse");
+        assert_eq!(parsed.livery.racing_number, "7");
+        assert_eq!(parsed.livery.primary_color, [0.1, 0.5, 1.0]);
+        assert!(!parsed.aero.wing_enabled);
+        assert!(parsed.aero.wing_half_span <= 1.30);
+        assert!(parsed.wheels.radius >= 0.24);
+        assert!(parsed.wheels.spoke_pairs >= 3);
+        assert_eq!(parsed.body, CarDesign::default().body);
+    }
+}
