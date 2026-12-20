@@ -29,13 +29,6 @@ impl RawMesh {
         self.indices.extend_from_slice(&[a, b, c, a, c, d]);
     }
 
-    pub fn append(&mut self, other: &RawMesh) {
-        let base = self.positions.len() as u32;
-        self.positions.extend_from_slice(&other.positions);
-        self.uvs.extend_from_slice(&other.uvs);
-        self.indices.extend(other.indices.iter().map(|&i| base + i));
-    }
-
     /// Computes area-weighted normals split across edges sharper than `crease_angle_rad`.
     pub fn build_creased(&self, crease_angle_rad: f32) -> Mesh {
         let cos_threshold = crease_angle_rad.cos();
@@ -370,6 +363,60 @@ pub fn merge_meshes(parts: &[Mesh]) -> Mesh {
             }
         }
     }
+
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+    .with_inserted_indices(Indices::U32(indices))
+}
+
+/// Applies a rigid/affine `Transform` to all vertices and normals of a `Mesh`.
+pub fn transform_mesh(mesh: &Mesh, tf: Transform) -> Mesh {
+    let Some(VertexAttributeValues::Float32x3(pos_attr)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+    else {
+        return mesh.clone();
+    };
+    let norm_attr = match mesh.attribute(Mesh::ATTRIBUTE_NORMAL) {
+        Some(VertexAttributeValues::Float32x3(n)) => Some(n.as_slice()),
+        _ => None,
+    };
+    let uv_attr = match mesh.attribute(Mesh::ATTRIBUTE_UV_0) {
+        Some(VertexAttributeValues::Float32x2(u)) => Some(u.as_slice()),
+        _ => None,
+    };
+
+    let mut positions = Vec::with_capacity(pos_attr.len());
+    let mut normals = Vec::with_capacity(pos_attr.len());
+    let mut uvs = Vec::with_capacity(pos_attr.len());
+
+    for (i, &p) in pos_attr.iter().enumerate() {
+        positions.push(tf.transform_point(Vec3::from_array(p)).to_array());
+        let n = norm_attr
+            .and_then(|arr| arr.get(i))
+            .copied()
+            .unwrap_or([0.0, 1.0, 0.0]);
+        normals.push(
+            (tf.rotation * Vec3::from_array(n))
+                .normalize_or_zero()
+                .to_array(),
+        );
+        uvs.push(
+            uv_attr
+                .and_then(|arr| arr.get(i))
+                .copied()
+                .unwrap_or([0.0, 0.0]),
+        );
+    }
+
+    let indices = match mesh.indices() {
+        Some(Indices::U16(v)) => v.iter().map(|&i| u32::from(i)).collect(),
+        Some(Indices::U32(v)) => v.clone(),
+        None => (0..positions.len() as u32).collect(),
+    };
 
     Mesh::new(
         PrimitiveTopology::TriangleList,

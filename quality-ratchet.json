@@ -4,9 +4,6 @@
     "crates/game/src/bin/car_studio.rs": 927,
     "crates/game/src/bin/record_proof.rs": 1103,
     "crates/game/src/camera.rs": 678,
-    "crates/game/src/car_mesh/design.rs": 631,
-    "crates/game/src/car_mesh/geometry.rs": 1389,
-    "crates/game/src/car_mesh/mod.rs": 1719,
     "crates/game/src/grandstands.rs": 1068,
     "crates/game/src/textures.rs": 629,
     "crates/sim/src/car.rs": 1396,
@@ -17,9 +14,6 @@
   "expect_caps": {
     "crates/game/src/bin/car_studio.rs": 2,
     "crates/game/src/bin/record_proof.rs": 3,
-    "crates/game/src/car_mesh/geometry.rs": 1,
-    "crates/game/src/car_mesh/livery.rs": 1,
-    "crates/game/src/car_mesh/mod.rs": 1,
     "crates/game/src/dev_presets.rs": 1,
     "crates/game/src/grandstands.rs": 1,
     "crates/game/src/loading.rs": 1,
@@ -33,6 +27,6 @@
   },
   "coverage_floors": {
     "sim": 93.0,
-    "game": 86.0
+    "game": 87.0
   }
 }
