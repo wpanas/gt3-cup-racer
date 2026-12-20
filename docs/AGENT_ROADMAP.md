@@ -1,0 +1,172 @@
+# Agent-Effectiveness Roadmap
+
+Improvements that make coding agents (and humans) more effective in this repo.
+Captured from a codebase review on 2026-12-20 (against `origin/main` at `76502bb`).
+
+**How to use:** pick one item per session, implement it, run the required
+`./scripts/check.sh` gates, then update its **Status** below (and add a short
+note with the commit/PR). Do not delete finished items; mark them `done`.
+
+Status values: `todo` | `in-progress` | `done` | `dropped`
+
+| ID | Item | Impact | Status |
+| --- | --- | --- | --- |
+| R1 | Fix doc drift in `AGENTS.md` + add drift guard | High | todo |
+| R2 | Turn `sim-bench` telemetry into hard assertions + baseline | High | todo |
+| R3 | Git unusable in default sandbox for worktrees | High | todo |
+| R4 | Shared target cache thrashes with parallel worktrees | High | todo |
+| R5 | Module map + `//!` docs for `crates/game` | Medium | todo |
+| R6 | Concise, actionable `check.sh` output | Medium | todo |
+| R7 | Pin the Rust toolchain | Medium | todo |
+| R8 | Automated visual regression for proofs/snapshots | Medium | todo |
+| R9 | Cheaper, path-aware `pre-push` hook | Medium | todo |
+| R10 | `scripts/doctor.sh` environment check | Small | todo |
+| R11 | Task-specific skills (handling, HUD, props) | Small | todo |
+| R12 | Document persistence side effects | Small | todo |
+
+---
+
+## High impact
+
+### R1. Fix doc drift in `AGENTS.md` and add a drift guard
+Agents trust `AGENTS.md` literally; stale facts send them in the wrong direction.
+
+Findings at review time:
+- References non-existent paths: `crates/sim/src/car.rs`, `crates/sim/src/track.rs`,
+  `crates/game/src/car_mesh.rs`. Actual locations: `crates/sim/src/car/params.rs`
+  (`CarParams`), `crates/sim/src/track/`, `crates/game/src/car_mesh/runtime/materials.rs`
+  (`gt_metallic_paint_material`).
+- Claims `[profile.dev]` optimizes hot deps at `opt-level = 2`. In reality that is
+  the `[profile.dev-play]` profile (used by `run-native.sh` / `record-proof.sh`);
+  `dev` is `opt-level = 0` everywhere.
+- Describes grandfathered `file_line_caps` / `expect_caps`, but both are now empty
+  in `quality-ratchet.json`. The `.agents/skills/refactor-module` skill is framed
+  around those caps and should be generalized (e.g. "split any file approaching
+  600 lines").
+
+Proposed work:
+- Correct the facts above.
+- Add a check (in `check.sh quality`, via `quality-ratchet.py` or a new script)
+  that every backticked repo path in `AGENTS.md` and `.agents/skills/**/SKILL.md`
+  exists, and that referenced symbols (e.g. `CarParams`, `gt_metallic_paint_material`)
+  are greppable.
+
+### R2. Turn `sim-bench` telemetry into hard assertions plus a committed baseline
+`crates/sim/src/bin/sim_bench.rs` only asserts: 2 laps finished, off-track < 5%,
+oversteer slip 18-60 deg, no wall hit, determinism.
+
+Not enforced although `AGENTS.md` documents targets:
+- Lap time ~40-52 s.
+- Clean-lap peak rear slip ~6-14 deg (review run printed **5.5 deg** and passed).
+- Keyboard-stability slips (printed only).
+- Slide recovery count (only printed with `--preset`).
+
+Suspicious: Lap 1 and Lap 2 are bit-identical (47.533 s) although documented as
+standing-start vs flying lap. Either the bench or the doc is wrong; investigate.
+
+Proposed work:
+- Commit `bench-baseline.json` with bounds/tolerances per metric (and per preset).
+- Add `--json` output and `--check-baseline` mode printing a compact diff, e.g.
+  `lap1 47.53 -> 49.10 (+3.3%, tolerance 2%)`.
+- Wire `--check-baseline` into `check.sh fast`; add an explicit
+  `--update-baseline` for intentional tuning changes (reviewed in diffs).
+
+### R3. Git is unusable in the default sandbox for worktrees
+In a worktree, `.git` is a file pointing to
+`/Users/wpanas/Development/racing-game/.git/worktrees/<name>`, outside the
+workspace. Sandboxed `git status` / `git diff` / `git log` fail with
+`fatal: not a git repository`, so agents work blind or repeatedly request
+unsandboxed runs.
+
+Proposed work:
+- Allow read/write to the main repo `.git` directory in the agent sandbox config
+  (user-side setting), and/or
+- Document the limitation and the sanctioned workaround in `AGENTS.md`.
+
+### R4. Shared target cache thrashes with parallel worktrees
+`scripts/env.sh` deletes `sim`/`game` build fingerprints whenever a different
+worktree builds (`.last-worktree` marker). Two agents in two worktrees invalidate
+each other on every build and also serialize on Cargo's target-dir lock.
+
+Options to evaluate:
+- Per-worktree `CARGO_TARGET_DIR` with `sccache` for shared dependency artifacts.
+- Cargo `build.build-dir` to split shared intermediate artifacts from
+  per-worktree final artifacts.
+- Measure: cold vs warm `check.sh fast` / `full` with two worktrees building
+  concurrently, before and after.
+
+---
+
+## Medium impact
+
+### R5. Module map and `//!` docs for `crates/game`
+`crates/game` is ~25k lines across ~24 directories; at review time 117 of 123
+`.rs` files had no `//!` module doc.
+
+Proposed work:
+- Add a one-line `//!` purpose to every module.
+- Add an "Where to change X" table (HUD, camera, audio, track mesh, props,
+  grandstands, effects, persistence, loading, dev presets) to `AGENTS.md` or a
+  `crates/game/README.md`.
+- Optionally enforce "first line is `//!`" in `quality-ratchet.py` as a ratchet.
+
+### R6. Concise, actionable `check.sh` output
+Full cargo test logs flood agent context.
+
+Proposed work:
+- Add a quiet mode (e.g. `CHECK_QUIET=1` or `--summary`) printing one line per
+  step (pass/fail + duration), and on failure only the first error block.
+- Print remediation hints, e.g. coverage below floor ->
+  `./scripts/cargo.sh llvm-cov -p <crate> --lib --show-missing-lines`.
+
+### R7. Pin the Rust toolchain
+No `rust-toolchain.toml`; CI uses `dtolnay/rust-toolchain@stable` (local was
+cargo 1.100.1 at review time). A new stable can add clippy lints that break
+`-D warnings` with no code change.
+
+Proposed work:
+- Add `rust-toolchain.toml` (channel, `clippy`, `rustfmt`, `llvm-tools-preview`,
+  `wasm32-unknown-unknown`), make CI honor it, bump deliberately.
+
+### R8. Automated visual regression for proofs and snapshots
+Visual verification depends on the agent eyeballing a PNG via `read_file`.
+
+Proposed work:
+- Commit reference posters for deterministic scenarios / car angles.
+- Add a perceptual diff mode to `record-proof` / `car-snapshot` with a threshold
+  that emits pass/fail and a diff image under `proofs/`.
+
+### R9. Cheaper, path-aware `pre-push` hook
+`.githooks/pre-push` always runs `check.sh full` (including coverage). Slow hooks
+tempt agents toward workarounds.
+
+Proposed work:
+- Make it path-aware like `pre-merge-commit` (only `full` when changes touch
+  outside `crates/sim`; `fast` otherwise; skip for docs-only pushes).
+
+---
+
+## Small
+
+### R10. `scripts/doctor.sh`
+Single command that checks for `cargo-llvm-cov`, `trunk`, `ffmpeg`,
+`wasm32-unknown-unknown` target, installed hooks (`core.hooksPath`), shared cache
+writability, and Metal GPU availability; prints exact fix commands.
+
+### R11. Task-specific skills
+Add `.agents/skills/` entries for common workflows:
+- **tune-handling**: capture bench baseline -> edit `CarParams` -> `sim-bench`
+  diff -> `record-proof.sh --scenario oversteer --poster ...`.
+- **add-hud-element**: where HUD lives, pure-helper + unit-test pattern,
+  proof capture.
+- **add-track-prop**: sim collision (`crates/sim/src/props`) + game sync
+  (`crates/game/src/props`).
+
+### R12. Document persistence side effects
+Document where `ghost_best.json` (native) and `localStorage` (web) are written,
+which tools/scripts touch them, and how agents avoid polluting local state.
+
+---
+
+## Change log
+- 2026-12-20: Roadmap created from agent-effectiveness review.

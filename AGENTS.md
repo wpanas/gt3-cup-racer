@@ -10,6 +10,9 @@ Before reading/editing files or starting any task (especially in a newly created
 - In a worktree, run `./scripts/sync-main.sh` outside the sandbox (`BypassSandbox: true`) because `.git` points to the main repository's `.git` directory and `git fetch` requires network access.
 - If the working tree already has uncommitted changes, commit/stash or resolve them before syncing; never silently proceed on an outdated `main`.
 
+## Improvement Roadmap
+Planned agent-effectiveness improvements are tracked in [`docs/AGENT_ROADMAP.md`](docs/AGENT_ROADMAP.md). When working on a roadmap item, update its status and change log there in the same commit.
+
 ## Architecture
 - `crates/sim`: Pure-Rust deterministic racing simulation (`glam`, `serde`, `serde_json` only — **zero Bevy/GPU dependencies**). Contains track geometry, Porsche GT Cup vehicle physics, ghost recording/interpolation, session loop, and an automated `BotDriver` + `sim-bench` telemetry harness.
 - `crates/game`: Thin Bevy `0.20.1` rendering, input, audio-free HUD, skidmarks, camera, and persistence shell targeting both **native desktop (macOS Metal)** and **web (`wasm32-unknown-unknown` via `trunk`)**.
