@@ -5,11 +5,10 @@
     "crates/game/src/dev_presets.rs": 1,
     "crates/game/src/loading.rs": 1,
     "crates/game/src/png.rs": 1,
-    "crates/game/src/props.rs": 2,
     "crates/sim/src/bin/sim_bench.rs": 1
   },
   "coverage_floors": {
     "sim": 98.0,
-    "game": 87.8
+    "game": 89.8
   }
 }
