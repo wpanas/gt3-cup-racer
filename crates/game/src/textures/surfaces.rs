@@ -1,0 +1,212 @@
+//! Tileable procedural PBR track surface textures (asphalt, grass, gravel, curb).
+
+use bevy::{prelude::*, render::render_resource::TextureFormat};
+
+use super::noise::{
+    hash2, heightfield_to_normal_map, lerp, make_repeating_image, periodic_fbm, periodic_noise,
+    smoothstep,
+};
+
+/// Generates rain-slicked wet racing asphalt: albedo, glTF metallic-roughness (`G = roughness`),
+/// and micro-aggregate normal map (smoothed flat inside puddles).
+pub fn generate_wet_asphalt_maps(size: usize) -> (Image, Image, Image) {
+    let mut albedo = vec![0u8; size * size * 4];
+    let mut mr = vec![0u8; size * size * 4];
+    let mut heights = vec![0.0f32; size * size];
+
+    for y in 0..size {
+        let v = y as f32 / size as f32;
+        for x in 0..size {
+            let u = x as f32 / size as f32;
+
+            // Low-frequency organic puddle basins.
+            let macro_puddle = periodic_fbm(u, v, 2, 4, 11);
+            let puddle_mask = smoothstep(0.47, 0.63, macro_puddle);
+
+            // Medium surface wear & micro-aggregate grain.
+            let mid_wear = periodic_fbm(u, v, 8, 3, 29);
+            let grit = hash2(x as i32, y as i32, 71);
+            let fine_stone = periodic_noise(u, v, 64, 103) * 0.65 + grit * 0.35;
+
+            // Wet puddles look slightly darker & richer; damp asphalt has subtle silver-grey mineral glint.
+            let base_luma = lerp(0.115, 0.165, mid_wear) + (fine_stone - 0.5) * 0.045;
+            let puddle_darken = lerp(1.0, 0.68, puddle_mask);
+            let r = (base_luma * puddle_darken * 0.96).clamp(0.03, 0.35);
+            let g = (base_luma * puddle_darken * 0.99).clamp(0.03, 0.36);
+            let b = (base_luma * puddle_darken * 1.08).clamp(0.04, 0.40);
+
+            // Roughness: glossy rain puddles (0.14-0.185) vs. damp coarse tarmac (0.44-0.60).
+            let damp_rough = lerp(0.42, 0.60, mid_wear) + (fine_stone - 0.5) * 0.08;
+            let wet_rough = 0.14 + fine_stone * 0.045;
+            let roughness = lerp(damp_rough, wet_rough, puddle_mask).clamp(0.10, 0.85);
+
+            // Flatten aggregate height inside puddles so reflections gleam cleanly.
+            heights[y * size + x] =
+                (fine_stone * 0.75 + mid_wear * 0.25) * (1.0 - puddle_mask * 0.92);
+
+            let idx = (y * size + x) * 4;
+            albedo[idx] = (r * 255.0).round() as u8;
+            albedo[idx + 1] = (g * 255.0).round() as u8;
+            albedo[idx + 2] = (b * 255.0).round() as u8;
+            albedo[idx + 3] = 255;
+
+            // glTF metallic-roughness convention: G = roughness, B = metallic (0 for asphalt).
+            let rough_u8 = (roughness * 255.0).round() as u8;
+            mr[idx] = 255;
+            mr[idx + 1] = rough_u8;
+            mr[idx + 2] = 0;
+            mr[idx + 3] = 255;
+        }
+    }
+
+    (
+        make_repeating_image(size, TextureFormat::Rgba8UnormSrgb, albedo),
+        make_repeating_image(size, TextureFormat::Rgba8Unorm, mr),
+        heightfield_to_normal_map(&heights, size, 0.80),
+    )
+}
+
+/// Generates mowed stadium grass with diagonal mowing stripes and organic turf variation.
+pub fn generate_mowed_grass_maps(size: usize) -> (Image, Image) {
+    let mut albedo = vec![0u8; size * size * 4];
+    let mut heights = vec![0.0f32; size * size];
+
+    for y in 0..size {
+        let v = y as f32 / size as f32;
+        for x in 0..size {
+            let u = x as f32 / size as f32;
+
+            let macro_var = periodic_fbm(u, v, 4, 3, 211);
+            let blades = periodic_noise(u, v, 48, 307) * 0.6 + hash2(x as i32, y as i32, 313) * 0.4;
+
+            // Diagonal stadium mower stripes (periodic along u + v).
+            let stripe_phase = ((u + v) * std::f32::consts::TAU * 2.0).sin();
+            let stripe = smoothstep(-0.35, 0.35, stripe_phase);
+
+            let r =
+                lerp(0.075, 0.110, stripe) * lerp(0.82, 1.15, macro_var) + (blades - 0.5) * 0.025;
+            let g =
+                lerp(0.205, 0.275, stripe) * lerp(0.85, 1.12, macro_var) + (blades - 0.5) * 0.040;
+            let b =
+                lerp(0.085, 0.115, stripe) * lerp(0.84, 1.12, macro_var) + (blades - 0.5) * 0.020;
+
+            heights[y * size + x] = blades * 0.7 + macro_var * 0.3;
+
+            let idx = (y * size + x) * 4;
+            albedo[idx] = (r.clamp(0.02, 0.45) * 255.0).round() as u8;
+            albedo[idx + 1] = (g.clamp(0.04, 0.55) * 255.0).round() as u8;
+            albedo[idx + 2] = (b.clamp(0.02, 0.45) * 255.0).round() as u8;
+            albedo[idx + 3] = 255;
+        }
+    }
+
+    (
+        make_repeating_image(size, TextureFormat::Rgba8UnormSrgb, albedo),
+        heightfield_to_normal_map(&heights, size, 1.6),
+    )
+}
+
+/// Generates raked gravel trap texture with parallel rake lines and stone pebble grain.
+pub fn generate_raked_gravel_maps(size: usize) -> (Image, Image) {
+    let mut albedo = vec![0u8; size * size * 4];
+    let mut heights = vec![0.0f32; size * size];
+
+    for y in 0..size {
+        let v = y as f32 / size as f32;
+        for x in 0..size {
+            let u = x as f32 / size as f32;
+
+            // Parallel raked grooves along v with slight organic waviness.
+            let wobble = (periodic_noise(u, v, 4, 401) - 0.5) * 0.04;
+            let groove = ((v + wobble) * std::f32::consts::TAU * 10.0).sin() * 0.5 + 0.5;
+            let pebble =
+                periodic_noise(u, v, 56, 419) * 0.55 + hash2(x as i32, y as i32, 431) * 0.45;
+            let patch = periodic_fbm(u, v, 5, 3, 449);
+
+            let tone = lerp(0.86, 1.12, groove) * lerp(0.88, 1.12, patch) + (pebble - 0.5) * 0.14;
+            let r = (0.52 * tone).clamp(0.18, 0.85);
+            let g = (0.45 * tone).clamp(0.15, 0.78);
+            let b = (0.34 * tone).clamp(0.10, 0.65);
+
+            heights[y * size + x] = groove * 0.55 + pebble * 0.45;
+
+            let idx = (y * size + x) * 4;
+            albedo[idx] = (r * 255.0).round() as u8;
+            albedo[idx + 1] = (g * 255.0).round() as u8;
+            albedo[idx + 2] = (b * 255.0).round() as u8;
+            albedo[idx + 3] = 255;
+        }
+    }
+
+    (
+        make_repeating_image(size, TextureFormat::Rgba8UnormSrgb, albedo),
+        heightfield_to_normal_map(&heights, size, 3.0),
+    )
+}
+
+/// Generates weathered painted curb surface detail (multiplied against red/white curb base colors).
+pub fn generate_weathered_curb_map(size: usize) -> Image {
+    let mut albedo = vec![0u8; size * size * 4];
+    for y in 0..size {
+        let v = y as f32 / size as f32;
+        for x in 0..size {
+            let u = x as f32 / size as f32;
+            let grit = periodic_noise(u, v, 24, 509) * 0.6 + hash2(x as i32, y as i32, 521) * 0.4;
+            // Subtle dark rubber scuffing near the inner curb edge.
+            let scuff = smoothstep(0.65, 0.98, v) * periodic_fbm(u, v, 6, 3, 541) * 0.35;
+            let shade = (0.86 + grit * 0.18 - scuff).clamp(0.45, 1.0);
+            let c = (shade * 255.0).round() as u8;
+            let idx = (y * size + x) * 4;
+            albedo[idx] = c;
+            albedo[idx + 1] = c;
+            albedo[idx + 2] = c;
+            albedo[idx + 3] = 255;
+        }
+    }
+    make_repeating_image(size, TextureFormat::Rgba8UnormSrgb, albedo)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wet_asphalt_maps_have_puddle_roughness_contrast_and_valid_normals() {
+        let (albedo, mr, normal) = generate_wet_asphalt_maps(64);
+        assert_eq!(albedo.data.as_ref().map(Vec::len), Some(64 * 64 * 4));
+        assert_eq!(mr.data.as_ref().map(Vec::len), Some(64 * 64 * 4));
+        assert_eq!(normal.data.as_ref().map(Vec::len), Some(64 * 64 * 4));
+
+        let mr_bytes = mr.data.as_ref().unwrap();
+        let mut min_rough = 255u8;
+        let mut max_rough = 0u8;
+        for px in mr_bytes.as_chunks::<4>().0 {
+            min_rough = min_rough.min(px[1]);
+            max_rough = max_rough.max(px[1]);
+            assert_eq!(px[2], 0, "Asphalt metallic channel should stay 0");
+        }
+        assert!(
+            min_rough < 55 && max_rough > 110,
+            "Expected puddle vs damp roughness contrast, got min={min_rough}, max={max_rough}"
+        );
+
+        let n_bytes = normal.data.as_ref().unwrap();
+        for px in n_bytes.as_chunks::<4>().0 {
+            assert!(px[2] >= 128, "Normal Z should face +Z in tangent space");
+            assert_eq!(px[3], 255);
+        }
+    }
+
+    #[test]
+    fn grass_gravel_and_curb_maps_generate_expected_sizes() {
+        let (grass, grass_n) = generate_mowed_grass_maps(64);
+        let (gravel, gravel_n) = generate_raked_gravel_maps(64);
+        let curb = generate_weathered_curb_map(32);
+
+        assert_eq!(grass.data.as_ref().unwrap().len(), 64 * 64 * 4);
+        assert_eq!(grass_n.data.as_ref().unwrap().len(), 64 * 64 * 4);
+        assert_eq!(gravel.data.as_ref().unwrap().len(), 64 * 64 * 4);
+        assert_eq!(gravel_n.data.as_ref().unwrap().len(), 64 * 64 * 4);
+        assert_eq!(curb.data.as_ref().unwrap().len(), 32 * 32 * 4);
+    }
+}
