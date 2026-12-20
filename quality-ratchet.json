@@ -7,8 +7,7 @@
     "crates/game/src/textures.rs": 629,
     "crates/sim/src/car.rs": 1396,
     "crates/sim/src/props.rs": 1010,
-    "crates/sim/src/session.rs": 875,
-    "crates/sim/src/track.rs": 1447
+    "crates/sim/src/session.rs": 875
   },
   "expect_caps": {
     "crates/game/src/bin/car_studio.rs": 2,
@@ -20,11 +19,10 @@
     "crates/sim/src/bin/sim_bench.rs": 1,
     "crates/sim/src/car.rs": 1,
     "crates/sim/src/props.rs": 3,
-    "crates/sim/src/session.rs": 2,
-    "crates/sim/src/track.rs": 2
+    "crates/sim/src/session.rs": 2
   },
   "coverage_floors": {
-    "sim": 93.0,
+    "sim": 94.8,
     "game": 87.8
   }
 }
