@@ -3,8 +3,7 @@
   "file_line_caps": {
     "crates/game/src/bin/car_studio.rs": 927,
     "crates/game/src/bin/record_proof.rs": 1103,
-    "crates/game/src/camera.rs": 678,
-    "crates/game/src/textures.rs": 629
+    "crates/game/src/camera.rs": 678
   },
   "expect_caps": {
     "crates/game/src/bin/car_studio.rs": 2,
