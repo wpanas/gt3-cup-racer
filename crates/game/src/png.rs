@@ -5,7 +5,7 @@ const PNG_SIGNATURE: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];
 fn crc32_ieee(data: &[u8]) -> u32 {
     let mut crc = 0xFFFF_FFFF_u32;
     for &byte in data {
-        crc ^= byte as u32;
+        crc ^= u32::from(byte);
         for _ in 0..8 {
             let mask = (crc & 1).wrapping_neg();
             crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
@@ -19,7 +19,7 @@ fn adler32(data: &[u8]) -> u32 {
     let mut a = 1_u32;
     let mut b = 0_u32;
     for &byte in data {
-        a = (a + byte as u32) % MOD_ADLER;
+        a = (a + u32::from(byte)) % MOD_ADLER;
         b = (b + a) % MOD_ADLER;
     }
     (b << 16) | a
@@ -37,7 +37,9 @@ fn write_chunk(out: &mut Vec<u8>, chunk_type: [u8; 4], data: &[u8]) {
 /// Encodes an RGBA8 image buffer into a valid PNG byte stream using pure Rust (stored DEFLATE).
 pub fn encode_rgba_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
     if width == 0 || height == 0 {
-        return Err(format!("PNG dimensions must be non-zero, got {width}x{height}"));
+        return Err(format!(
+            "PNG dimensions must be non-zero, got {width}x{height}"
+        ));
     }
     let expected_len = (width as usize)
         .checked_mul(height as usize)
@@ -62,8 +64,8 @@ pub fn encode_rgba_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, 
     }
 
     // Wrap raw scanlines in RFC 1950 zlib stream with RFC 1951 uncompressed stored blocks.
-    const MAX_BLOCK: usize = 65_535;
-    let num_blocks = raw_scanlines.len().div_ceil(MAX_BLOCK).max(1);
+    let max_block: usize = 65_535;
+    let num_blocks = raw_scanlines.len().div_ceil(max_block).max(1);
     let mut zlib = Vec::with_capacity(2 + raw_scanlines.len() + num_blocks * 5 + 4);
     zlib.push(0x78); // CMF: DEFLATE, 32K window
     zlib.push(0x01); // FLG: FCHECK valid, no dict, fastest
@@ -71,7 +73,7 @@ pub fn encode_rgba_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, 
     if raw_scanlines.is_empty() {
         zlib.extend_from_slice(&[0x01, 0x00, 0x00, 0xFF, 0xFF]);
     } else {
-        let chunks = raw_scanlines.chunks(MAX_BLOCK);
+        let chunks = raw_scanlines.chunks(max_block);
         let total_chunks = chunks.len();
         for (idx, block) in chunks.enumerate() {
             let bfinal = u8::from(idx + 1 == total_chunks);
@@ -112,12 +114,10 @@ pub fn save_rgba_png(path: &Path, width: u32, height: u32, rgba: &[u8]) -> Resul
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("Failed to create directory {}: {e}", parent.display()))?;
     }
-    std::fs::write(path, bytes)
-        .map_err(|e| format!("Failed to write PNG {}: {e}", path.display()))
+    std::fs::write(path, bytes).map_err(|e| format!("Failed to write PNG {}: {e}", path.display()))
 }
 
 /// Copies `src` RGBA8 pixels into `dst` at `(dst_x, dst_y)`, clipping safely to `dst` bounds.
-#[allow(clippy::too_many_arguments)]
 pub fn blit_rgba(
     dst: &mut [u8],
     dst_w: u32,
@@ -137,7 +137,9 @@ pub fn blit_rgba(
     let dst_stride = (dst_w as usize) * 4;
     let row_bytes = copy_w * 4;
 
-    if src.len() < copy_h * src_stride || dst.len() < (dst_y as usize + copy_h - 1) * dst_stride + (dst_x as usize) * 4 + row_bytes {
+    if src.len() < copy_h * src_stride
+        || dst.len() < (dst_y as usize + copy_h - 1) * dst_stride + (dst_x as usize) * 4 + row_bytes
+    {
         return;
     }
 
@@ -149,51 +151,141 @@ pub fn blit_rgba(
 }
 
 /// 5x7 uppercase bitmap glyph rows (bit 4 = leftmost pixel, bit 0 = rightmost pixel).
+#[expect(
+    clippy::too_many_lines,
+    reason = "tech-debt: pre-existing oversized glyph table; split in follow-up refactor"
+)]
 fn glyph_5x7(ch: char) -> [u8; 7] {
     match ch.to_ascii_uppercase() {
-        'A' => [0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
-        'B' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110],
-        'C' => [0b01110, 0b10001, 0b10000, 0b10000, 0b10000, 0b10001, 0b01110],
-        'D' => [0b11100, 0b10010, 0b10001, 0b10001, 0b10001, 0b10010, 0b11100],
-        'E' => [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111],
-        'F' => [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000],
-        'G' => [0b01110, 0b10001, 0b10000, 0b10111, 0b10001, 0b10001, 0b01110],
-        'H' => [0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
-        'I' => [0b01110, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
-        'J' => [0b00111, 0b00010, 0b00010, 0b00010, 0b10010, 0b10010, 0b01100],
-        'K' => [0b10001, 0b10010, 0b10100, 0b11000, 0b10100, 0b10010, 0b10001],
-        'L' => [0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b11111],
-        'M' => [0b10001, 0b11011, 0b10101, 0b10101, 0b10001, 0b10001, 0b10001],
-        'N' => [0b10001, 0b11001, 0b10101, 0b10011, 0b10001, 0b10001, 0b10001],
-        'O' => [0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
-        'P' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000, 0b10000],
-        'Q' => [0b01110, 0b10001, 0b10001, 0b10001, 0b10101, 0b10010, 0b01101],
-        'R' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001],
-        'S' => [0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110],
-        'T' => [0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100],
-        'U' => [0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
-        'V' => [0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01010, 0b00100],
-        'W' => [0b10001, 0b10001, 0b10001, 0b10101, 0b10101, 0b11011, 0b10001],
-        'X' => [0b10001, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001, 0b10001],
-        'Y' => [0b10001, 0b10001, 0b01010, 0b00100, 0b00100, 0b00100, 0b00100],
-        'Z' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111],
-        '0' => [0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110],
-        '1' => [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
-        '2' => [0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111],
-        '3' => [0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110],
-        '4' => [0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010],
-        '5' => [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110],
-        '6' => [0b01110, 0b10000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110],
-        '7' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000],
-        '8' => [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110],
-        '9' => [0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00001, 0b01110],
-        '/' => [0b00001, 0b00010, 0b00010, 0b00100, 0b01000, 0b01000, 0b10000],
-        '[' => [0b01110, 0b01000, 0b01000, 0b01000, 0b01000, 0b01000, 0b01110],
-        ']' => [0b01110, 0b00010, 0b00010, 0b00010, 0b00010, 0b00010, 0b01110],
-        '-' => [0b00000, 0b00000, 0b00000, 0b11111, 0b00000, 0b00000, 0b00000],
-        ':' => [0b00000, 0b00100, 0b00100, 0b00000, 0b00100, 0b00100, 0b00000],
-        '.' => [0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b01100, 0b01100],
-        '#' => [0b01010, 0b11111, 0b01010, 0b01010, 0b11111, 0b01010, 0b00000],
+        'A' => [
+            0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001,
+        ],
+        'B' => [
+            0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110,
+        ],
+        'C' => [
+            0b01110, 0b10001, 0b10000, 0b10000, 0b10000, 0b10001, 0b01110,
+        ],
+        'D' => [
+            0b11100, 0b10010, 0b10001, 0b10001, 0b10001, 0b10010, 0b11100,
+        ],
+        'E' => [
+            0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111,
+        ],
+        'F' => [
+            0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000,
+        ],
+        'G' => [
+            0b01110, 0b10001, 0b10000, 0b10111, 0b10001, 0b10001, 0b01110,
+        ],
+        'H' => [
+            0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001,
+        ],
+        'I' => [
+            0b01110, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110,
+        ],
+        'J' => [
+            0b00111, 0b00010, 0b00010, 0b00010, 0b10010, 0b10010, 0b01100,
+        ],
+        'K' => [
+            0b10001, 0b10010, 0b10100, 0b11000, 0b10100, 0b10010, 0b10001,
+        ],
+        'L' => [
+            0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b11111,
+        ],
+        'M' => [
+            0b10001, 0b11011, 0b10101, 0b10101, 0b10001, 0b10001, 0b10001,
+        ],
+        'N' => [
+            0b10001, 0b11001, 0b10101, 0b10011, 0b10001, 0b10001, 0b10001,
+        ],
+        'O' => [
+            0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110,
+        ],
+        'P' => [
+            0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000, 0b10000,
+        ],
+        'Q' => [
+            0b01110, 0b10001, 0b10001, 0b10001, 0b10101, 0b10010, 0b01101,
+        ],
+        'R' => [
+            0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001,
+        ],
+        'S' => [
+            0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110,
+        ],
+        'T' => [
+            0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100,
+        ],
+        'U' => [
+            0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110,
+        ],
+        'V' => [
+            0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01010, 0b00100,
+        ],
+        'W' => [
+            0b10001, 0b10001, 0b10001, 0b10101, 0b10101, 0b11011, 0b10001,
+        ],
+        'X' => [
+            0b10001, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001, 0b10001,
+        ],
+        'Y' => [
+            0b10001, 0b10001, 0b01010, 0b00100, 0b00100, 0b00100, 0b00100,
+        ],
+        'Z' => [
+            0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111,
+        ],
+        '0' => [
+            0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110,
+        ],
+        '1' => [
+            0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110,
+        ],
+        '2' => [
+            0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111,
+        ],
+        '3' => [
+            0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110,
+        ],
+        '4' => [
+            0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010,
+        ],
+        '5' => [
+            0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110,
+        ],
+        '6' => [
+            0b01110, 0b10000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110,
+        ],
+        '7' => [
+            0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000,
+        ],
+        '8' => [
+            0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110,
+        ],
+        '9' => [
+            0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00001, 0b01110,
+        ],
+        '/' => [
+            0b00001, 0b00010, 0b00010, 0b00100, 0b01000, 0b01000, 0b10000,
+        ],
+        '[' => [
+            0b01110, 0b01000, 0b01000, 0b01000, 0b01000, 0b01000, 0b01110,
+        ],
+        ']' => [
+            0b01110, 0b00010, 0b00010, 0b00010, 0b00010, 0b00010, 0b01110,
+        ],
+        '-' => [
+            0b00000, 0b00000, 0b00000, 0b11111, 0b00000, 0b00000, 0b00000,
+        ],
+        ':' => [
+            0b00000, 0b00100, 0b00100, 0b00000, 0b00100, 0b00100, 0b00000,
+        ],
+        '.' => [
+            0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b01100, 0b01100,
+        ],
+        '#' => [
+            0b01010, 0b11111, 0b01010, 0b01010, 0b11111, 0b01010, 0b00000,
+        ],
         _ => [0b00000; 7],
     }
 }
@@ -233,9 +325,9 @@ pub fn draw_label_badge(
         for px in bx0..bx1 {
             let idx = ((py * img_w + px) as usize) * 4;
             // Blend dark charcoal backdrop (alpha ~72%).
-            rgba[idx] = ((rgba[idx] as u16 * 72 + 12 * 183) / 255) as u8;
-            rgba[idx + 1] = ((rgba[idx + 1] as u16 * 72 + 15 * 183) / 255) as u8;
-            rgba[idx + 2] = ((rgba[idx + 2] as u16 * 72 + 20 * 183) / 255) as u8;
+            rgba[idx] = ((u16::from(rgba[idx]) * 72 + 12 * 183) / 255) as u8;
+            rgba[idx + 1] = ((u16::from(rgba[idx + 1]) * 72 + 15 * 183) / 255) as u8;
+            rgba[idx + 2] = ((u16::from(rgba[idx + 2]) * 72 + 20 * 183) / 255) as u8;
             rgba[idx + 3] = 255;
         }
     }
@@ -294,9 +386,15 @@ mod tests {
             let len = u32::from_be_bytes(png[pos..pos + 4].try_into().unwrap()) as usize;
             let ctype: [u8; 4] = png[pos + 4..pos + 8].try_into().unwrap();
             let payload = &png[pos + 8..pos + 8 + len];
-            let crc_read = u32::from_be_bytes(png[pos + 8 + len..pos + 12 + len].try_into().unwrap());
+            let crc_read =
+                u32::from_be_bytes(png[pos + 8 + len..pos + 12 + len].try_into().unwrap());
             let crc_calc = crc32_ieee(&png[pos + 4..pos + 8 + len]);
-            assert_eq!(crc_read, crc_calc, "CRC mismatch on {:?}", std::str::from_utf8(&ctype));
+            assert_eq!(
+                crc_read,
+                crc_calc,
+                "CRC mismatch on {:?}",
+                std::str::from_utf8(&ctype)
+            );
 
             if &ctype == b"IHDR" {
                 assert_eq!(len, 13);

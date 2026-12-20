@@ -130,7 +130,7 @@ fn make_headlight_beam_texture() -> Image {
         for x in 0..SIZE {
             let nx = x as f32 / (SIZE - 1) as f32 * 2.0 - 1.0;
             // Beam originates near -X (bumper) and fans forward toward +X with a crisp xenon core + halo.
-            let t = ((nx + 1.0) * 0.5).clamp(0.0, 1.0);
+            let t = f32::midpoint(nx, 1.0).clamp(0.0, 1.0);
             let half_width = 0.12 + 0.68 * t;
             let lateral = (ny.abs() / half_width).clamp(0.0, 1.0);
             let core_lat = (ny.abs() / (0.08 + 0.34 * t)).clamp(0.0, 1.0);
@@ -139,8 +139,7 @@ fn make_headlight_beam_texture() -> Image {
             let entry_fade = (t / 0.08).clamp(0.0, 1.0);
             let distance_falloff = (-t * 2.55).exp() * (1.0 - t).powf(1.3);
             let edge_fade = (1.0 - nx.abs()).min(1.0 - ny.abs()).clamp(0.0, 0.28) / 0.28;
-            let alpha =
-                (entry_fade * distance_falloff * (core + halo) * edge_fade).clamp(0.0, 1.0);
+            let alpha = (entry_fade * distance_falloff * (core + halo) * edge_fade).clamp(0.0, 1.0);
             let blue_tint = (1.0 - core).clamp(0.0, 1.0);
             let idx = (y * SIZE + x) * 4;
             data[idx] = (255.0 - blue_tint * 42.0).round() as u8;
@@ -330,6 +329,10 @@ pub fn spawn_player_car(
     );
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
+)]
 pub fn spawn_player_car_with_design(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -468,11 +471,8 @@ pub fn spawn_player_car_with_design(
         ..default()
     });
     let headlight_beam_length = 24.0;
-    let headlight_beam_quad = meshes.add(
-        Plane3d::default()
-            .mesh()
-            .size(headlight_beam_length, 7.2),
-    );
+    let headlight_beam_quad =
+        meshes.add(Plane3d::default().mesh().size(headlight_beam_length, 7.2));
 
     let front_x = params.wheelbase * params.rear_weight_bias;
     let rear_x = -params.wheelbase * (1.0 - params.rear_weight_bias);
@@ -527,8 +527,12 @@ pub fn spawn_player_car_with_design(
     ));
     let rotor_l = meshes.add(wheels::build_brake_rotor_mesh_from_design(false, wheel_cfg));
     let rotor_r = meshes.add(wheels::build_brake_rotor_mesh_from_design(true, wheel_cfg));
-    let caliper_l = meshes.add(wheels::build_brake_caliper_mesh_from_design(false, wheel_cfg));
-    let caliper_r = meshes.add(wheels::build_brake_caliper_mesh_from_design(true, wheel_cfg));
+    let caliper_l = meshes.add(wheels::build_brake_caliper_mesh_from_design(
+        false, wheel_cfg,
+    ));
+    let caliper_r = meshes.add(wheels::build_brake_caliper_mesh_from_design(
+        true, wheel_cfg,
+    ));
 
     let decal_x = design.body.x_min - 1.02;
     let glow_light_x = design.body.x_min - 0.42;
@@ -681,179 +685,191 @@ pub fn spawn_player_car_with_design(
             }
 
             // Suspension-tilting sculpted body hierarchy.
-            root.spawn((
-                CarBodyTilt,
-                Transform::default(),
-                Visibility::default(),
-            ))
-            .with_children(|body| {
-                body.spawn((
-                    Mesh3d(meshes.add(geometry::build_body_shell_with_design(
-                        front_x, rear_x, design,
-                    ))),
-                    MeshMaterial3d(body_livery_paint),
-                    Transform::default(),
-                ));
-                body.spawn((
-                    Mesh3d(meshes.add(geometry::build_underbody_and_wheel_wells_with_design(
-                        front_x, rear_x, design,
-                    ))),
-                    MeshMaterial3d(carbon_mat.clone()),
-                    Transform::default(),
-                ));
-                if design.body.arch_lips_enabled {
+            root.spawn((CarBodyTilt, Transform::default(), Visibility::default()))
+                .with_children(|body| {
                     body.spawn((
-                        Mesh3d(meshes.add(geometry::build_fender_arch_lips_with_design(
+                        Mesh3d(meshes.add(geometry::build_body_shell_with_design(
                             front_x, rear_x, design,
                         ))),
+                        MeshMaterial3d(body_livery_paint),
+                        Transform::default(),
+                    ));
+                    body.spawn((
+                        Mesh3d(
+                            meshes.add(geometry::build_underbody_and_wheel_wells_with_design(
+                                front_x, rear_x, design,
+                            )),
+                        ),
                         MeshMaterial3d(carbon_mat.clone()),
                         Transform::default(),
                     ));
-                }
-                body.spawn((
-                    Mesh3d(meshes.add(geometry::build_greenhouse_glass_with_design(design))),
-                    MeshMaterial3d(glass_mat),
-                    Transform::default(),
-                ));
-                body.spawn((
-                    Mesh3d(meshes.add(geometry::build_roof_and_pillars_with_design(design))),
-                    MeshMaterial3d(body_paint.clone()),
-                    Transform::default(),
-                ));
-                if design.cabin.roof_stripe_enabled {
-                    body.spawn((
-                        Mesh3d(meshes.add(geometry::build_roof_center_stripe_with_design(design))),
-                        MeshMaterial3d(white_paint.clone()),
-                        Transform::default(),
-                    ));
-                }
-                body.spawn((
-                    Mesh3d(meshes.add(geometry::build_window_trim_and_louvers_with_design(design))),
-                    MeshMaterial3d(rear_panel_mat.clone()),
-                    Transform::default(),
-                ));
-
-                let a = &design.aero;
-                if a.splitter_enabled
-                    || a.dive_planes_enabled
-                    || a.side_skirts_enabled
-                    || a.diffuser_enabled
-                    || a.quarter_intakes_enabled
-                    || a.mirrors_enabled
-                {
-                    body.spawn((
-                        Mesh3d(meshes.add(geometry::build_aero_carbon_kit_with_design(
-                            front_x, rear_x, design,
-                        ))),
-                        MeshMaterial3d(carbon_mat.clone()),
-                        Transform::default(),
-                    ));
-                }
-                if a.mirrors_enabled {
-                    body.spawn((
-                        Mesh3d(meshes.add(geometry::build_side_mirror_caps_with_design(design))),
-                        MeshMaterial3d(body_paint),
-                        Transform::default(),
-                    ));
-                }
-                if a.exhaust_tips_enabled {
-                    body.spawn((
-                        Mesh3d(meshes.add(geometry::build_exhaust_tips_with_design(design))),
-                        MeshMaterial3d(exhaust_mat),
-                        Transform::default(),
-                    ));
-                    let flame_mesh = meshes.add(Cone::new(0.082, 0.52).mesh().resolution(8).build());
-                    let flame_mat = materials.add(StandardMaterial {
-                        base_color: Color::srgb(0.95, 0.88, 1.0),
-                        emissive: LinearRgba::rgb(12.0, 14.5, 30.0),
-                        unlit: true,
-                        ..default()
-                    });
-                    for side in [-1.0f32, 1.0f32] {
+                    if design.body.arch_lips_enabled {
                         body.spawn((
-                            ExhaustFlame,
-                            Mesh3d(flame_mesh.clone()),
-                            MeshMaterial3d(flame_mat.clone()),
-                            Transform::from_xyz(
-                                design.body.x_min - 0.16,
-                                0.22,
-                                side * a.exhaust_spacing,
-                            )
-                            .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2))
-                            .with_scale(Vec3::ZERO),
-                            NotShadowCaster,
-                            NotShadowReceiver,
-                        ));
-                    }
-                }
-                if a.wing_enabled {
-                    body.spawn((
-                        Mesh3d(meshes.add(geometry::build_swan_neck_wing_carbon_with_design(
-                            design,
-                        ))),
-                        MeshMaterial3d(carbon_mat),
-                        Transform::default(),
-                    ));
-                    if a.wing_endplates_enabled {
-                        body.spawn((
-                            Mesh3d(meshes.add(geometry::build_wing_endplates_with_design(design))),
-                            MeshMaterial3d(white_paint),
+                            Mesh3d(meshes.add(geometry::build_fender_arch_lips_with_design(
+                                front_x, rear_x, design,
+                            ))),
+                            MeshMaterial3d(carbon_mat.clone()),
                             Transform::default(),
                         ));
                     }
-                }
-                if light_cfg.headlights_enabled {
                     body.spawn((
-                        Mesh3d(meshes.add(geometry::build_headlight_housings_with_design(design))),
+                        Mesh3d(meshes.add(geometry::build_greenhouse_glass_with_design(design))),
+                        MeshMaterial3d(glass_mat),
+                        Transform::default(),
+                    ));
+                    body.spawn((
+                        Mesh3d(meshes.add(geometry::build_roof_and_pillars_with_design(design))),
+                        MeshMaterial3d(body_paint.clone()),
+                        Transform::default(),
+                    ));
+                    if design.cabin.roof_stripe_enabled {
+                        body.spawn((
+                            Mesh3d(
+                                meshes.add(geometry::build_roof_center_stripe_with_design(design)),
+                            ),
+                            MeshMaterial3d(white_paint.clone()),
+                            Transform::default(),
+                        ));
+                    }
+                    body.spawn((
+                        Mesh3d(
+                            meshes.add(geometry::build_window_trim_and_louvers_with_design(design)),
+                        ),
                         MeshMaterial3d(rear_panel_mat.clone()),
                         Transform::default(),
                     ));
-                    body.spawn((
-                        Mesh3d(meshes.add(geometry::build_headlight_lenses_with_design(design))),
-                        MeshMaterial3d(headlight_mat),
-                        Transform::default(),
-                    ));
-                    for side in [-1.0f32, 1.0f32] {
-                        let origin = Vec3::new(1.92, 0.56, side * light_cfg.headlight_z);
-                        let target = Vec3::new(22.0, 0.0, side * light_cfg.headlight_z * 1.25);
+
+                    let a = &design.aero;
+                    if a.splitter_enabled
+                        || a.dive_planes_enabled
+                        || a.side_skirts_enabled
+                        || a.diffuser_enabled
+                        || a.quarter_intakes_enabled
+                        || a.mirrors_enabled
+                    {
                         body.spawn((
-                            HeadlightSpotLight,
-                            SpotLight {
-                                color: srgb_from_array(light_cfg.headlight_color),
-                                intensity: light_cfg.headlight_beam_intensity,
-                                range: light_cfg.headlight_beam_range,
-                                radius: 0.14,
-                                inner_angle: 0.20,
-                                outer_angle: 0.54,
-                                shadow_maps_enabled: false,
-                                ..default()
-                            },
-                            Transform::from_translation(origin).looking_at(target, Vec3::Y),
+                            Mesh3d(meshes.add(geometry::build_aero_carbon_kit_with_design(
+                                front_x, rear_x, design,
+                            ))),
+                            MeshMaterial3d(carbon_mat.clone()),
+                            Transform::default(),
                         ));
                     }
-                }
-                body.spawn((
-                    Mesh3d(meshes.add(geometry::build_rear_light_panel_with_design(design))),
-                    MeshMaterial3d(rear_panel_mat),
-                    Transform::default(),
-                ));
-                body.spawn((
-                    Mesh3d(meshes.add(geometry::build_brake_lights_mesh_with_design(design))),
-                    MeshMaterial3d(brake_light_mat),
-                    Transform::default(),
-                ));
-                body.spawn((
-                    BrakeGlowLight,
-                    PointLight {
-                        color: srgb_from_array(light_cfg.brake_on_color),
-                        intensity: 0.0,
-                        range: 9.0,
-                        radius: 0.35,
-                        ..default()
-                    },
-                    Transform::from_xyz(glow_light_x, 0.72, 0.0),
-                ));
-            });
+                    if a.mirrors_enabled {
+                        body.spawn((
+                            Mesh3d(
+                                meshes.add(geometry::build_side_mirror_caps_with_design(design)),
+                            ),
+                            MeshMaterial3d(body_paint),
+                            Transform::default(),
+                        ));
+                    }
+                    if a.exhaust_tips_enabled {
+                        body.spawn((
+                            Mesh3d(meshes.add(geometry::build_exhaust_tips_with_design(design))),
+                            MeshMaterial3d(exhaust_mat),
+                            Transform::default(),
+                        ));
+                        let flame_mesh =
+                            meshes.add(Cone::new(0.082, 0.52).mesh().resolution(8).build());
+                        let flame_mat = materials.add(StandardMaterial {
+                            base_color: Color::srgb(0.95, 0.88, 1.0),
+                            emissive: LinearRgba::rgb(12.0, 14.5, 30.0),
+                            unlit: true,
+                            ..default()
+                        });
+                        for side in [-1.0f32, 1.0f32] {
+                            body.spawn((
+                                ExhaustFlame,
+                                Mesh3d(flame_mesh.clone()),
+                                MeshMaterial3d(flame_mat.clone()),
+                                Transform::from_xyz(
+                                    design.body.x_min - 0.16,
+                                    0.22,
+                                    side * a.exhaust_spacing,
+                                )
+                                .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2))
+                                .with_scale(Vec3::ZERO),
+                                NotShadowCaster,
+                                NotShadowReceiver,
+                            ));
+                        }
+                    }
+                    if a.wing_enabled {
+                        body.spawn((
+                            Mesh3d(
+                                meshes
+                                    .add(geometry::build_swan_neck_wing_carbon_with_design(design)),
+                            ),
+                            MeshMaterial3d(carbon_mat),
+                            Transform::default(),
+                        ));
+                        if a.wing_endplates_enabled {
+                            body.spawn((
+                                Mesh3d(
+                                    meshes.add(geometry::build_wing_endplates_with_design(design)),
+                                ),
+                                MeshMaterial3d(white_paint),
+                                Transform::default(),
+                            ));
+                        }
+                    }
+                    if light_cfg.headlights_enabled {
+                        body.spawn((
+                            Mesh3d(
+                                meshes.add(geometry::build_headlight_housings_with_design(design)),
+                            ),
+                            MeshMaterial3d(rear_panel_mat.clone()),
+                            Transform::default(),
+                        ));
+                        body.spawn((
+                            Mesh3d(
+                                meshes.add(geometry::build_headlight_lenses_with_design(design)),
+                            ),
+                            MeshMaterial3d(headlight_mat),
+                            Transform::default(),
+                        ));
+                        for side in [-1.0f32, 1.0f32] {
+                            let origin = Vec3::new(1.92, 0.56, side * light_cfg.headlight_z);
+                            let target = Vec3::new(22.0, 0.0, side * light_cfg.headlight_z * 1.25);
+                            body.spawn((
+                                HeadlightSpotLight,
+                                SpotLight {
+                                    color: srgb_from_array(light_cfg.headlight_color),
+                                    intensity: light_cfg.headlight_beam_intensity,
+                                    range: light_cfg.headlight_beam_range,
+                                    radius: 0.14,
+                                    inner_angle: 0.20,
+                                    outer_angle: 0.54,
+                                    shadow_maps_enabled: false,
+                                    ..default()
+                                },
+                                Transform::from_translation(origin).looking_at(target, Vec3::Y),
+                            ));
+                        }
+                    }
+                    body.spawn((
+                        Mesh3d(meshes.add(geometry::build_rear_light_panel_with_design(design))),
+                        MeshMaterial3d(rear_panel_mat),
+                        Transform::default(),
+                    ));
+                    body.spawn((
+                        Mesh3d(meshes.add(geometry::build_brake_lights_mesh_with_design(design))),
+                        MeshMaterial3d(brake_light_mat),
+                        Transform::default(),
+                    ));
+                    body.spawn((
+                        BrakeGlowLight,
+                        PointLight {
+                            color: srgb_from_array(light_cfg.brake_on_color),
+                            intensity: 0.0,
+                            range: 9.0,
+                            radius: 0.35,
+                            ..default()
+                        },
+                        Transform::from_xyz(glow_light_x, 0.72, 0.0),
+                    ));
+                });
         });
 }
 
@@ -912,11 +928,7 @@ pub fn spawn_ghost_car_with_design(
         geometry::build_ghost_meshes_with_design(front_x, rear_x, design);
 
     commands
-        .spawn((
-            GhostCarRoot,
-            Transform::default(),
-            Visibility::Hidden,
-        ))
+        .spawn((GhostCarRoot, Transform::default(), Visibility::Hidden))
         .with_children(|root| {
             root.spawn((
                 Mesh3d(ghost_halo_quad),
@@ -927,41 +939,36 @@ pub fn spawn_ghost_car_with_design(
                 NotShadowReceiver,
                 NoFrustumCulling,
             ));
-            root.spawn((
-                GhostCarTilt,
-                Transform::default(),
-                Visibility::default(),
-            ))
-            .with_children(|body| {
-                body.spawn((
-                    Mesh3d(meshes.add(body_mesh)),
-                    MeshMaterial3d(ghost_mat.clone()),
-                    Transform::default(),
-                    NotShadowCaster,
-                    NotShadowReceiver,
-                ));
-                body.spawn((
-                    Mesh3d(meshes.add(glass_mesh)),
-                    MeshMaterial3d(ghost_mat),
-                    Transform::default(),
-                    NotShadowCaster,
-                    NotShadowReceiver,
-                ));
-                if let Some(wing_mesh) = wing_mesh {
+            root.spawn((GhostCarTilt, Transform::default(), Visibility::default()))
+                .with_children(|body| {
                     body.spawn((
-                        Mesh3d(meshes.add(wing_mesh)),
-                        MeshMaterial3d(ghost_wing_mat),
+                        Mesh3d(meshes.add(body_mesh)),
+                        MeshMaterial3d(ghost_mat.clone()),
                         Transform::default(),
                         NotShadowCaster,
                         NotShadowReceiver,
                     ));
-                }
-            });
+                    body.spawn((
+                        Mesh3d(meshes.add(glass_mesh)),
+                        MeshMaterial3d(ghost_mat),
+                        Transform::default(),
+                        NotShadowCaster,
+                        NotShadowReceiver,
+                    ));
+                    if let Some(wing_mesh) = wing_mesh {
+                        body.spawn((
+                            Mesh3d(meshes.add(wing_mesh)),
+                            MeshMaterial3d(ghost_wing_mat),
+                            Transform::default(),
+                            NotShadowCaster,
+                            NotShadowReceiver,
+                        ));
+                    }
+                });
         });
 }
 
 /// Despawns existing player & ghost car hierarchies and respawns them with `design`.
-#[allow(clippy::too_many_arguments)]
 pub fn respawn_cars_with_design(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -988,7 +995,6 @@ pub fn poll_car_design_hot_reload_system() {}
 
 /// Polls the watched `CarDesign` JSON file on native targets and hot-reloads the car meshes on save.
 #[cfg(not(target_arch = "wasm32"))]
-#[allow(clippy::too_many_arguments)]
 pub fn poll_car_design_hot_reload_system(
     time: Res<Time>,
     mut hot_reload: ResMut<CarDesignHotReload>,
@@ -1033,8 +1039,7 @@ pub fn poll_car_design_hot_reload_system(
 
             let params = session
                 .as_ref()
-                .map(|s| s.0.params.clone())
-                .unwrap_or_default();
+                .map_or_else(CarParams::default, |s| s.0.params.clone());
             let existing_players: Vec<Entity> = player_query.iter().collect();
             let existing_ghosts: Vec<Entity> = ghost_query.iter().collect();
             respawn_cars_with_design(
@@ -1055,7 +1060,6 @@ pub fn poll_car_design_hot_reload_system(
     }
 }
 
-#[allow(clippy::type_complexity)]
 pub fn sync_player_car(
     car: &CarState,
     dt: f32,
@@ -1083,8 +1087,7 @@ pub fn sync_player_car(
         wheel_radius = brake_mat.wheel_radius;
 
         let downshift = car.gear < brake_mat.last_gear && car.speed_kmh > 30.0;
-        let lift_pop =
-            brake_mat.last_throttle > 0.65 && car.throttle < 0.1 && car.rpm > 4800.0;
+        let lift_pop = brake_mat.last_throttle > 0.65 && car.throttle < 0.1 && car.rpm > 4800.0;
         if downshift || lift_pop {
             brake_mat.flame_timer = 0.12;
         } else {
@@ -1129,7 +1132,11 @@ pub fn sync_player_car(
     }
 
     let flame_scale = if flame_pulse > 0.01 {
-        Vec3::new(0.75 + 0.45 * flame_pulse, 0.7 + 0.75 * flame_pulse, 0.75 + 0.45 * flame_pulse)
+        Vec3::new(
+            0.75 + 0.45 * flame_pulse,
+            0.7 + 0.75 * flame_pulse,
+            0.75 + 0.45 * flame_pulse,
+        )
     } else {
         Vec3::ZERO
     };
@@ -1153,7 +1160,6 @@ pub fn sync_player_car(
     }
 }
 
-#[allow(clippy::type_complexity)]
 pub fn sync_ghost_car(
     ghost_pose: Option<GhostSample>,
     mut queries: ParamSet<(
@@ -1174,7 +1180,8 @@ pub fn sync_ghost_car(
     }
     if let Some(sample) = ghost_pose {
         for mut tilt in queries.p1().iter_mut() {
-            tilt.rotation = Quat::from_rotation_z(sample.pitch) * Quat::from_rotation_x(sample.roll);
+            tilt.rotation =
+                Quat::from_rotation_z(sample.pitch) * Quat::from_rotation_x(sample.roll);
         }
     }
 }
@@ -1256,7 +1263,10 @@ mod tests {
             }
         }
 
-        assert!(top_cnt > 0 && top_sum / top_cnt as f32 > 0.45, "{label}: top normals not +Y");
+        assert!(
+            top_cnt > 0 && top_sum / top_cnt as f32 > 0.45,
+            "{label}: top normals not +Y"
+        );
         assert!(
             right_cnt > 0 && right_sum / right_cnt as f32 > 0.40,
             "{label}: right flank normals not +Z"
@@ -1313,8 +1323,14 @@ mod tests {
         assert_outward_normals(&glass, "greenhouse_glass", 0.65);
 
         let meshes_to_check = [
-            ("underbody", geometry::build_underbody_and_wheel_wells(front_x, rear_x)),
-            ("arch_lips", geometry::build_fender_arch_lips(front_x, rear_x)),
+            (
+                "underbody",
+                geometry::build_underbody_and_wheel_wells(front_x, rear_x),
+            ),
+            (
+                "arch_lips",
+                geometry::build_fender_arch_lips(front_x, rear_x),
+            ),
             ("roof_pillars", geometry::build_roof_and_pillars()),
             ("roof_stripe", geometry::build_roof_center_stripe()),
             ("window_trim", geometry::build_window_trim_and_louvers()),
@@ -1327,10 +1343,22 @@ mod tests {
             ("headlight_lenses", geometry::build_headlight_lenses()),
             ("rear_panel", geometry::build_rear_light_panel()),
             ("brake_lights", geometry::build_brake_lights_mesh()),
-            ("tire", wheels::build_tire_mesh(wheels::WHEEL_RADIUS, wheels::FRONT_TIRE_WIDTH)),
-            ("rim_l", wheels::build_rim_mesh(wheels::FRONT_TIRE_WIDTH, false)),
-            ("rim_r", wheels::build_rim_mesh(wheels::REAR_TIRE_WIDTH, true)),
-            ("center_lock", wheels::build_center_lock_mesh(wheels::FRONT_TIRE_WIDTH, true)),
+            (
+                "tire",
+                wheels::build_tire_mesh(wheels::WHEEL_RADIUS, wheels::FRONT_TIRE_WIDTH),
+            ),
+            (
+                "rim_l",
+                wheels::build_rim_mesh(wheels::FRONT_TIRE_WIDTH, false),
+            ),
+            (
+                "rim_r",
+                wheels::build_rim_mesh(wheels::REAR_TIRE_WIDTH, true),
+            ),
+            (
+                "center_lock",
+                wheels::build_center_lock_mesh(wheels::FRONT_TIRE_WIDTH, true),
+            ),
             ("rotor_r", wheels::build_brake_rotor_mesh(true)),
             ("caliper_l", wheels::build_brake_caliper_mesh(false)),
         ];
@@ -1425,14 +1453,40 @@ mod tests {
              mut images: ResMut<Assets<Image>>| {
                 let d = CarDesign::default();
                 let p = CarParams::default();
-                spawn_player_car_with_design(&mut commands, &mut meshes, &mut materials, &mut images, &p, &d);
-                spawn_ghost_car_with_design(&mut commands, &mut meshes, &mut materials, &mut images, &p, &d);
+                spawn_player_car_with_design(
+                    &mut commands,
+                    &mut meshes,
+                    &mut materials,
+                    &mut images,
+                    &p,
+                    &d,
+                );
+                spawn_ghost_car_with_design(
+                    &mut commands,
+                    &mut meshes,
+                    &mut materials,
+                    &mut images,
+                    &p,
+                    &d,
+                );
             },
         );
         spawn_schedule.run(&mut world);
 
-        assert_eq!(world.query_filtered::<Entity, With<PlayerCarRoot>>().iter(&world).count(), 1);
-        assert_eq!(world.query_filtered::<Entity, With<GhostCarRoot>>().iter(&world).count(), 1);
+        assert_eq!(
+            world
+                .query_filtered::<Entity, With<PlayerCarRoot>>()
+                .iter(&world)
+                .count(),
+            1
+        );
+        assert_eq!(
+            world
+                .query_filtered::<Entity, With<GhostCarRoot>>()
+                .iter(&world)
+                .count(),
+            1
+        );
 
         let mut respawn_schedule = Schedule::default();
         respawn_schedule.add_systems(
@@ -1460,8 +1514,20 @@ mod tests {
         );
         respawn_schedule.run(&mut world);
 
-        assert_eq!(world.query_filtered::<Entity, With<PlayerCarRoot>>().iter(&world).count(), 1);
-        assert_eq!(world.query_filtered::<Entity, With<GhostCarRoot>>().iter(&world).count(), 1);
+        assert_eq!(
+            world
+                .query_filtered::<Entity, With<PlayerCarRoot>>()
+                .iter(&world)
+                .count(),
+            1
+        );
+        assert_eq!(
+            world
+                .query_filtered::<Entity, With<GhostCarRoot>>()
+                .iter(&world)
+                .count(),
+            1
+        );
     }
 
     #[test]
@@ -1496,11 +1562,33 @@ mod tests {
         }
 
         let hotspot = alpha_at(21, 16);
-        assert!(hotspot > 200, "expected bright hotspot alpha, got {hotspot}");
+        assert!(
+            hotspot > 200,
+            "expected bright hotspot alpha, got {hotspot}"
+        );
     }
 
     #[test]
     fn brake_glow_decals_stay_visible_and_toggle_via_scale() {
+        #[derive(Resource)]
+        struct TestCar(CarState);
+
+        fn sync_test_system(
+            car: Res<TestCar>,
+            queries: ParamSet<(
+                Query<(&mut Transform, &mut BrakeLightMaterial), With<PlayerCarRoot>>,
+                Query<&mut Transform, With<CarBodyTilt>>,
+                Query<(&mut Transform, &FrontWheelPivot)>,
+                Query<(&mut Transform, &mut WheelSpin)>,
+                Query<&mut PointLight, With<BrakeGlowLight>>,
+                Query<&mut Transform, With<BrakeGlowDecal>>,
+                Query<&mut Transform, With<ExhaustFlame>>,
+            )>,
+            mut materials: ResMut<Assets<StandardMaterial>>,
+        ) {
+            sync_player_car(&car.0, 1.0 / 60.0, queries, &mut materials);
+        }
+
         let mut world = World::new();
         world.insert_resource(Assets::<Mesh>::default());
         world.insert_resource(Assets::<StandardMaterial>::default());
@@ -1532,30 +1620,11 @@ mod tests {
             assert!(no_cull.is_some(), "expected NoFrustumCulling on decal");
         }
 
-        #[derive(Resource)]
-        struct TestCar(CarState);
-
         let mut car = CarState::at_start(&sim::Track::stuttgart_cup_ring());
         car.is_braking = true;
         world.insert_resource(TestCar(car));
 
         let mut sync_schedule = Schedule::default();
-        #[allow(clippy::type_complexity)]
-        fn sync_test_system(
-            car: Res<TestCar>,
-            queries: ParamSet<(
-                Query<(&mut Transform, &mut BrakeLightMaterial), With<PlayerCarRoot>>,
-                Query<&mut Transform, With<CarBodyTilt>>,
-                Query<(&mut Transform, &FrontWheelPivot)>,
-                Query<(&mut Transform, &mut WheelSpin)>,
-                Query<&mut PointLight, With<BrakeGlowLight>>,
-                Query<&mut Transform, With<BrakeGlowDecal>>,
-                Query<&mut Transform, With<ExhaustFlame>>,
-            )>,
-            mut materials: ResMut<Assets<StandardMaterial>>,
-        ) {
-            sync_player_car(&car.0, 1.0 / 60.0, queries, &mut materials);
-        }
         sync_schedule.add_systems(sync_test_system);
         sync_schedule.run(&mut world);
 
@@ -1635,11 +1704,15 @@ mod tests {
             assert!(spot.range >= 30.0);
         }
 
-        let mut beams = world.query_filtered::<(&Transform, Option<&NoFrustumCulling>), With<HeadlightBeamDecal>>();
+        let mut beams = world
+            .query_filtered::<(&Transform, Option<&NoFrustumCulling>), With<HeadlightBeamDecal>>();
         let beam_list: Vec<_> = beams.iter(&world).collect();
         assert_eq!(beam_list.len(), 2, "expected 2 HeadlightBeamDecal entities");
         for (tf, no_cull) in beam_list {
-            assert!(tf.translation.x > 2.0, "beam decal should project ahead of car");
+            assert!(
+                tf.translation.x > 2.0,
+                "beam decal should project ahead of car"
+            );
             assert!(no_cull.is_some(), "expected NoFrustumCulling on beam decal");
         }
     }

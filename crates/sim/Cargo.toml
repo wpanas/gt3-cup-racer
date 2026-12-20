@@ -12,3 +12,6 @@ serde_json.workspace = true
 [[bin]]
 name = "sim-bench"
 path = "src/bin/sim_bench.rs"
+
+[lints]
+workspace = true

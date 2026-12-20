@@ -258,11 +258,7 @@ mod tests {
                     "({}) failed recovery at {start:?}: {res:?}",
                     style.label()
                 );
-                assert!(
-                    !res.spun,
-                    "({}) spun at {start:?}",
-                    style.label()
-                );
+                assert!(!res.spun, "({}) spun at {start:?}", style.label());
             }
         }
     }

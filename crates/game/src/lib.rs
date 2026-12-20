@@ -39,7 +39,11 @@ pub struct VisualSyncState {
 /// Inserts shared lighting, clear color, fixed timestep, and session resources.
 pub fn configure_scene_resources(
     app: &mut App,
-    #[cfg_attr(not(feature = "dev-tools"), allow(unused_mut))] mut session: GameSession,
+    #[cfg_attr(
+        not(feature = "dev-tools"),
+        expect(unused_mut, reason = "mutated only when dev-tools is enabled")
+    )]
+    mut session: GameSession,
 ) {
     #[cfg(feature = "dev-tools")]
     let dev_presets = {
@@ -134,7 +138,6 @@ fn add_sync_systems(app: &mut App, gate_on_playing: bool) {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn setup_world(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -162,12 +165,7 @@ pub fn setup_world(
         &mut images,
         &session.0.track,
     );
-    props::spawn_track_props(
-        &mut commands,
-        &mut meshes,
-        &mut materials,
-        &session.0.props,
-    );
+    props::spawn_track_props(&mut commands, &mut meshes, &mut materials, &session.0.props);
     car_mesh::spawn_player_car_with_design(
         &mut commands,
         &mut meshes,
@@ -283,7 +281,6 @@ pub fn prepare_visual_sync_system(
     visual.display_car = Some(interpolated);
 }
 
-#[allow(clippy::type_complexity)]
 pub fn sync_player_car_system(
     time: Res<Time>,
     session: Res<SimSessionResource>,
@@ -303,7 +300,6 @@ pub fn sync_player_car_system(
     car_mesh::sync_player_car(car, time.delta_secs(), queries, &mut materials);
 }
 
-#[allow(clippy::type_complexity)]
 pub fn sync_ghost_car_system(
     fixed_time: Res<Time<Fixed>>,
     session: Res<SimSessionResource>,
@@ -372,7 +368,12 @@ pub fn sync_camera_system(
     preset: Res<camera::CameraPreset>,
     auto_cam: Res<AutoChaseCamera>,
     shake: Res<camera::ImpactShake>,
-    cam_query: Query<(&mut Transform, &mut Projection, &Camera, &mut camera::ChaseCamera)>,
+    cam_query: Query<(
+        &mut Transform,
+        &mut Projection,
+        &Camera,
+        &mut camera::ChaseCamera,
+    )>,
 ) {
     if !auto_cam.0 {
         return;
@@ -424,7 +425,6 @@ pub fn tick_impact_feedback_system(
     hud::update_impact_vignette(shake.flash, &mut vignette);
 }
 
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn sync_effects_system(
     time: Res<Time>,
     session: Res<SimSessionResource>,
@@ -458,7 +458,6 @@ pub fn sync_effects_system(
     );
 }
 
-#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn sync_hud_system(
     session: Res<SimSessionResource>,
     preset: Res<camera::CameraPreset>,

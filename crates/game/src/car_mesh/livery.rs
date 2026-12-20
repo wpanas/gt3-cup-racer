@@ -48,17 +48,17 @@ fn sd_digit(p: Vec2, ch: char) -> f32 {
             stem.min(flag).min(base)
         }
         '2' => {
-            let top_arc = sd_ellipse_ring(p, Vec2::new(0.0, 0.20), 0.18, 0.20, 0.068)
-                .max(0.16 - p.y);
+            let top_arc =
+                sd_ellipse_ring(p, Vec2::new(0.0, 0.20), 0.18, 0.20, 0.068).max(0.16 - p.y);
             let diag = sd_segment(p, Vec2::new(0.17, 0.16), Vec2::new(-0.17, -0.41)) - 0.070;
             let base = sd_segment(p, Vec2::new(-0.17, -0.41), Vec2::new(0.18, -0.41)) - 0.070;
             top_arc.min(diag).min(base)
         }
         '3' => {
-            let upper = sd_ellipse_ring(p, Vec2::new(0.0, 0.20), 0.18, 0.19, 0.068)
-                .max(-0.03 - p.x);
-            let lower = sd_ellipse_ring(p, Vec2::new(0.0, -0.20), 0.19, 0.20, 0.068)
-                .max(-0.03 - p.x);
+            let upper =
+                sd_ellipse_ring(p, Vec2::new(0.0, 0.20), 0.18, 0.19, 0.068).max(-0.03 - p.x);
+            let lower =
+                sd_ellipse_ring(p, Vec2::new(0.0, -0.20), 0.19, 0.20, 0.068).max(-0.03 - p.x);
             let mid = sd_segment(p, Vec2::new(-0.09, 0.0), Vec2::new(0.08, 0.0)) - 0.064;
             let top_tip = sd_segment(p, Vec2::new(-0.15, 0.32), Vec2::new(0.0, 0.39)) - 0.066;
             let bot_tip = sd_segment(p, Vec2::new(-0.15, -0.32), Vec2::new(0.0, -0.39)) - 0.066;
@@ -74,8 +74,8 @@ fn sd_digit(p: Vec2, ch: char) -> f32 {
             let top = sd_segment(p, Vec2::new(-0.16, 0.40), Vec2::new(0.16, 0.40)) - 0.070;
             let left = sd_segment(p, Vec2::new(-0.16, 0.40), Vec2::new(-0.16, 0.05)) - 0.070;
             let mid = sd_segment(p, Vec2::new(-0.16, 0.05), Vec2::new(0.03, 0.05)) - 0.066;
-            let lower = sd_ellipse_ring(p, Vec2::new(0.0, -0.18), 0.19, 0.22, 0.068)
-                .max(-0.04 - p.x);
+            let lower =
+                sd_ellipse_ring(p, Vec2::new(0.0, -0.18), 0.19, 0.22, 0.068).max(-0.04 - p.x);
             let bot_tip = sd_segment(p, Vec2::new(-0.16, -0.33), Vec2::new(0.0, -0.40)) - 0.066;
             top.min(left).min(mid).min(lower).min(bot_tip)
         }
@@ -139,6 +139,10 @@ fn sd_racing_number(p: Vec2, number: &str) -> f32 {
 }
 
 /// Generates a 1024x1024 sRGB GT Cup racing livery texture from a `LiveryDesign`.
+#[expect(
+    clippy::too_many_lines,
+    reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
+)]
 pub fn make_livery_texture_from_design(livery: &LiveryDesign) -> Image {
     let mut data = vec![0u8; LIVERY_SIZE * LIVERY_SIZE * 4];
     let aa = 1.8 / LIVERY_SIZE as f32;

@@ -343,7 +343,6 @@ Options:
     #[derive(Component)]
     struct StudioStateText;
 
-    #[allow(clippy::type_complexity)]
     fn configure_studio_scene_and_strip_game_hud(
         mut commands: Commands,
         gameplay_hud_roots: Query<Entity, (With<Node>, Without<ChildOf>, Without<StudioHudRoot>)>,
@@ -430,7 +429,10 @@ Options:
             });
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "tech-debt: pre-existing studio input handler; split in follow-up refactor"
+    )]
     fn studio_controls_and_camera_system(
         time: Res<Time>,
         keys: Res<ButtonInput<KeyCode>>,
@@ -525,7 +527,6 @@ Options:
         }
     }
 
-    #[allow(clippy::type_complexity)]
     fn studio_hud_update_system(
         studio: Res<StudioCameraState>,
         hot_reload: Res<CarDesignHotReload>,
@@ -582,10 +583,7 @@ Options:
         session
     }
 
-    fn run_interactive(
-        cfg: CliConfig,
-        hot_reload: CarDesignHotReload,
-    ) -> Result<(), Box<dyn Error>> {
+    fn run_interactive(cfg: CliConfig, hot_reload: CarDesignHotReload) {
         let session = build_studio_session();
 
         let mut app = App::new();
@@ -618,7 +616,6 @@ Options:
             ),
         );
         app.run();
-        Ok(())
     }
 
     struct HeadlessApp {
@@ -649,20 +646,16 @@ Options:
                     .disable::<WinitPlugin>()
                     .disable::<bevy::audio::AudioPlugin>(),
             );
-            app.insert_resource(TimeUpdateStrategy::ManualDuration(
-                Duration::from_secs_f64(1.0 / 60.0),
-            ));
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
+                1.0 / 60.0,
+            )));
 
             configure_scene_resources(&mut app, session);
             app.insert_resource(hot_reload);
             app.insert_resource(AutoChaseCamera(false));
 
-            let mut target_image = Image::new_target_texture(
-                width,
-                height,
-                TextureFormat::Rgba8UnormSrgb,
-                None,
-            );
+            let mut target_image =
+                Image::new_target_texture(width, height, TextureFormat::Rgba8UnormSrgb, None);
             target_image.asset_usage = RenderAssetUsages::RENDER_WORLD;
             target_image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
             let target_handle = app
@@ -777,16 +770,13 @@ Options:
             }
             headless.update_and_wait();
         }
-        Err(format!("Timed out waiting for screenshot for angle {}", angle.cli_name()))
+        Err(format!(
+            "Timed out waiting for screenshot for angle {}",
+            angle.cli_name()
+        ))
     }
 
-    fn draw_grid_separators(
-        rgba: &mut [u8],
-        out_w: u32,
-        out_h: u32,
-        tile_w: u32,
-        tile_h: u32,
-    ) {
+    fn draw_grid_separators(rgba: &mut [u8], out_w: u32, out_h: u32, tile_w: u32, tile_h: u32) {
         let sep = [20u8, 24, 32, 255];
         for col_x in [tile_w, tile_w * 2] {
             for x in col_x.saturating_sub(1)..=(col_x).min(out_w - 1) {
@@ -804,10 +794,11 @@ Options:
         }
     }
 
-    fn run_snapshot(
-        cfg: CliConfig,
-        hot_reload: CarDesignHotReload,
-    ) -> Result<(), Box<dyn Error>> {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
+    )]
+    fn run_snapshot(cfg: CliConfig, hot_reload: CarDesignHotReload) -> Result<(), Box<dyn Error>> {
         let is_single = cfg.angle.is_some();
         let (tile_w, tile_h) = if is_single {
             let w = cfg.width.unwrap_or(1280).clamp(320, 1920) & !1;
@@ -905,7 +896,7 @@ Options:
         };
 
         png::save_rgba_png(&out_path, out_w, out_h, &out_rgba)?;
-        let bytes = std::fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
+        let bytes = std::fs::metadata(&out_path).map_or(0, |m| m.len());
         println!(
             "Car snapshot saved: {} | {}x{} | {:.1} KB | {} ({})",
             out_path.display(),
@@ -929,7 +920,8 @@ Options:
         if cfg.snapshot {
             run_snapshot(cfg, hot_reload)
         } else {
-            run_interactive(cfg, hot_reload)
+            run_interactive(cfg, hot_reload);
+            Ok(())
         }
     }
 }

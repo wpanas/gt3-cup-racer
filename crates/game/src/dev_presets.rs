@@ -34,7 +34,7 @@ impl DevHandlingPresets {
             (None, None)
         };
 
-        let active_index = collection.find("stock").map(|(i, _)| i).unwrap_or(0);
+        let active_index = collection.find("stock").map_or(0, |(i, _)| i);
         let lap_used_non_stock =
             !HandlingPresetCollection::is_stock_id(&collection.presets[active_index].id);
 
@@ -81,7 +81,11 @@ impl DevHandlingPresets {
         self.select_index(next, session);
     }
 
-    pub fn select_by_query(&mut self, query: &str, session: &mut GameSession) -> Result<(), String> {
+    pub fn select_by_query(
+        &mut self,
+        query: &str,
+        session: &mut GameSession,
+    ) -> Result<(), String> {
         let Some((idx, _)) = self.collection.find(query) else {
             let available: Vec<&str> = self
                 .collection
@@ -193,7 +197,7 @@ pub fn poll_dev_presets_hot_reload_system(
     let prev_id = presets.active().id.clone();
     match HandlingPresetCollection::load_from_path(&path) {
         Ok(collection) => {
-            let next_idx = collection.find(&prev_id).map(|(i, _)| i).unwrap_or(0);
+            let next_idx = collection.find(&prev_id).map_or(0, |(i, _)| i);
             presets.collection = collection;
             presets.reload_error = None;
             presets.reload_flash_timer = RELOAD_FLASH_SECS;
@@ -205,6 +209,10 @@ pub fn poll_dev_presets_hot_reload_system(
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
+)]
 pub fn spawn_dev_preset_hud(commands: &mut Commands, presets: &DevHandlingPresets) {
     let panel_bg = BackgroundColor(Color::srgba(0.03, 0.05, 0.09, 0.86));
     let subtle_border = Color::srgba(1.0, 1.0, 1.0, 0.14);
@@ -335,7 +343,6 @@ pub fn spawn_dev_preset_hud(commands: &mut Commands, presets: &DevHandlingPreset
         });
 }
 
-#[allow(clippy::type_complexity)]
 pub fn sync_dev_preset_hud_system(
     presets: Res<DevHandlingPresets>,
     mut cache: Local<DevPresetHudCache>,
@@ -369,7 +376,7 @@ pub fn sync_dev_preset_hud_system(
     let title = format_badge_title(&presets);
     if cache.title.as_ref() != Some(&title) {
         for mut t in &mut title_q {
-            t.0 = title.clone();
+            t.0.clone_from(&title);
         }
         cache.title = Some(title);
     }
@@ -377,7 +384,7 @@ pub fn sync_dev_preset_hud_system(
     let status = format_badge_status(&presets);
     if cache.status.as_ref() != Some(&status) {
         for (mut t, mut c) in &mut status_q {
-            t.0 = status.0.clone();
+            t.0.clone_from(&status.0);
             c.0 = status.1;
         }
         cache.status = Some(status);
@@ -399,7 +406,7 @@ pub fn sync_dev_preset_hud_system(
         let list_text = format_drawer_list(&presets);
         if cache.list_text.as_ref() != Some(&list_text) {
             for mut t in &mut list_q {
-                t.0 = list_text.clone();
+                t.0.clone_from(&list_text);
             }
             cache.list_text = Some(list_text);
         }
@@ -407,7 +414,7 @@ pub fn sync_dev_preset_hud_system(
         let params_text = format_drawer_params(&presets);
         if cache.params_text.as_ref() != Some(&params_text) {
             for mut t in &mut params_q {
-                t.0 = params_text.clone();
+                t.0.clone_from(&params_text);
             }
             cache.params_text = Some(params_text);
         }
@@ -461,7 +468,8 @@ fn format_drawer_params(presets: &DevHandlingPresets) -> String {
         p.countersteer_assist,
     );
     if let Some(ref err) = presets.reload_error {
-        text.push_str(&format!("\n\nReload error: {err}"));
+        text.push_str("\n\nReload error: ");
+        text.push_str(err);
     }
     text
 }

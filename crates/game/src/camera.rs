@@ -18,6 +18,7 @@ pub enum CameraPreset {
 }
 
 impl CameraPreset {
+    #[must_use]
     pub fn next(self) -> Self {
         match self {
             Self::Wide => Self::Overview,
@@ -205,7 +206,10 @@ impl ImpactShake {
         let yaw = self.noise(4.0) * 1.2_f32.to_radians() * shake;
         let pitch = self.noise(5.0) * 1.2_f32.to_radians() * shake;
         let roll = self.noise(6.0) * 2.6_f32.to_radians() * shake;
-        (translation, Quat::from_euler(EulerRot::YXZ, yaw, pitch, roll))
+        (
+            translation,
+            Quat::from_euler(EulerRot::YXZ, yaw, pitch, roll),
+        )
     }
 }
 
@@ -346,14 +350,11 @@ pub fn spawn_generally_camera(
     if let Some(image_handle) = offscreen_target {
         entity.insert((
             bevy::camera::RenderTarget::Image(image_handle.into()),
-            bevy::ui::IsDefaultUiCamera,
+            IsDefaultUiCamera,
         ));
     }
     #[cfg(target_arch = "wasm32")]
-    entity.insert((
-        Msaa::Off,
-        bevy::light::ShadowFilteringMethod::Hardware2x2,
-    ));
+    entity.insert((Msaa::Off, bevy::light::ShadowFilteringMethod::Hardware2x2));
     entity.id()
 }
 
@@ -367,8 +368,7 @@ pub fn snap_generally_camera(
         let aspect = camera
             .logical_viewport_size()
             .filter(|s| s.y > 0.0)
-            .map(|s| s.x / s.y)
-            .unwrap_or(16.0 / 9.0);
+            .map_or(16.0 / 9.0, |s| s.x / s.y);
         let desired = compute_desired_framing(car, track, preset, aspect);
 
         cam.look_target = desired.look_target;
@@ -400,8 +400,7 @@ pub fn update_generally_camera(
         let aspect = camera
             .logical_viewport_size()
             .filter(|s| s.y > 0.0)
-            .map(|s| s.x / s.y)
-            .unwrap_or(16.0 / 9.0);
+            .map_or(16.0 / 9.0, |s| s.x / s.y);
         let desired = compute_desired_framing(car, track, preset, aspect);
 
         cam.look_target = cam.look_target.lerp(desired.look_target, target_blend);
@@ -451,7 +450,10 @@ mod tests {
         hard.tick(1.0 / 60.0);
         hard.tick(1.0 / 60.0);
         let (offset, _) = hard.offsets(1.0);
-        assert!(offset.x > 0.5, "Expected camera jolt toward wall, got {offset:?}");
+        assert!(
+            offset.x > 0.5,
+            "Expected camera jolt toward wall, got {offset:?}"
+        );
 
         for _ in 0..120 {
             hard.tick(1.0 / 60.0);
@@ -459,7 +461,10 @@ mod tests {
         assert_eq!(hard.trauma, 0.0);
         assert_eq!(hard.flash, 0.0);
         let (offset, rot) = hard.offsets(1.0);
-        assert!(offset.length() < 0.05, "Shake should settle, got {offset:?}");
+        assert!(
+            offset.length() < 0.05,
+            "Shake should settle, got {offset:?}"
+        );
         assert!(rot.angle_between(Quat::IDENTITY) < 1e-3);
     }
 
@@ -516,7 +521,10 @@ mod tests {
             aspect,
         );
         assert!(ov_x > wide_x0 && wide_x0 > close_x);
-        assert!((ov_zn + ov_zf) > (wide_zn0 + wide_zf0) && (wide_zn0 + wide_zf0) > (close_zn + close_zf));
+        assert!(
+            (ov_zn + ov_zf) > (wide_zn0 + wide_zf0)
+                && (wide_zn0 + wide_zf0) > (close_zn + close_zf)
+        );
     }
 
     #[test]
@@ -576,6 +584,9 @@ mod tests {
 
     #[test]
     fn velocity_step_does_not_introduce_spurious_camera_yaw() {
+        #[derive(Resource)]
+        struct TestInput(CarState, Track);
+
         let track = Track::stuttgart_cup_ring();
         let start_s = sim::GameSession::flying_start_s(&track);
         let car = CarState::at_track_s(&track, start_s, 43.0);
@@ -586,7 +597,8 @@ mod tests {
         world.insert_resource(time);
 
         let initial_car = CarState::at_track_s(&track, start_s, 0.0);
-        let framing0 = compute_desired_framing(&initial_car, &track, CameraPreset::Wide, 16.0 / 9.0);
+        let framing0 =
+            compute_desired_framing(&initial_car, &track, CameraPreset::Wide, 16.0 / 9.0);
         world.spawn((
             Camera3d::default(),
             Projection::Perspective(PerspectiveProjection {
@@ -602,8 +614,6 @@ mod tests {
             },
         ));
 
-        #[derive(Resource)]
-        struct TestInput(CarState, Track);
         world.insert_resource(TestInput(car, track));
 
         let mut sched = Schedule::default();
@@ -623,7 +633,10 @@ mod tests {
         );
         sched.run(&mut world);
 
-        let (tf, cam) = world.query::<(&Transform, &ChaseCamera)>().single(&world).unwrap();
+        let (tf, cam) = world
+            .query::<(&Transform, &ChaseCamera)>()
+            .single(&world)
+            .unwrap();
         assert!(
             (tf.translation.x - cam.look_target.x).abs() < 1e-4,
             "Camera X should stay aligned with look_target.x (tf.x={}, look_x={})",

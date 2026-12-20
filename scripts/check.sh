@@ -9,7 +9,15 @@ cd "$REPO_ROOT"
 
 mode="${1:-fast}"
 
+run_quality() {
+    echo "==> [quality] rustfmt check"
+    cargo fmt --all -- --check
+    echo "==> [quality] file-size & expect ratchet"
+    python3 "$SCRIPT_DIR/quality-ratchet.py" check-files
+}
+
 run_fast() {
+    run_quality
     echo "==> [sim] unit tests"
     cargo test -p sim
     echo "==> [sim] telemetry benchmark"
@@ -44,10 +52,32 @@ run_wasm() {
     cargo check -p game --features dev-tools --target wasm32-unknown-unknown
 }
 
+run_coverage() {
+    if ! command -v cargo-llvm-cov >/dev/null 2>&1; then
+        echo "error: cargo-llvm-cov is not installed." >&2
+        echo "Install with: cargo install cargo-llvm-cov && rustup component add llvm-tools-preview" >&2
+        exit 1
+    fi
+
+    local feature_args=()
+    if [[ -z "${CI:-}" ]]; then
+        feature_args=(--features dev-fast)
+    fi
+
+    echo "==> [coverage] sim --lib"
+    cargo llvm-cov -p sim --lib --json --summary-only \
+        | python3 "$SCRIPT_DIR/quality-ratchet.py" check-coverage --crate sim
+
+    echo "==> [coverage] game --lib${feature_args:+ (dev-fast)}"
+    cargo llvm-cov -p game --lib ${feature_args[@]+"${feature_args[@]}"} --json --summary-only \
+        | python3 "$SCRIPT_DIR/quality-ratchet.py" check-coverage --crate game
+}
+
 run_full() {
     run_fast
     run_native
     run_wasm
+    run_coverage
 }
 
 run_web() {
@@ -61,6 +91,9 @@ run_web_release() {
 }
 
 case "$mode" in
+    quality)
+        run_quality
+        ;;
     fast)
         run_fast
         ;;
@@ -69,6 +102,9 @@ case "$mode" in
         ;;
     wasm)
         run_wasm
+        ;;
+    coverage)
+        run_coverage
         ;;
     full)
         run_full
@@ -84,7 +120,7 @@ case "$mode" in
         run_web
         ;;
     *)
-        echo "Usage: $0 {fast|native|wasm|full|web|web-release|all}" >&2
+        echo "Usage: $0 {quality|fast|native|wasm|coverage|full|web|web-release|all}" >&2
         exit 1
         ;;
 esac

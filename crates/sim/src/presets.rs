@@ -29,6 +29,7 @@ impl Default for HandlingPreset {
 }
 
 impl HandlingPreset {
+    #[must_use]
     pub fn sanitized(mut self) -> Self {
         if self.id.trim().is_empty() {
             self.id = "custom".to_string();
@@ -91,6 +92,7 @@ impl HandlingPresetCollection {
     }
 
     /// Ensures at least one valid preset exists and every preset's `CarParams` is sanitized.
+    #[must_use]
     pub fn sanitized(mut self) -> Self {
         self.presets = self
             .presets

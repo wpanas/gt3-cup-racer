@@ -123,13 +123,7 @@ pub fn compute_grandstand_placements(track: &Track) -> Vec<GrandstandPlacement> 
     placements
 }
 
-fn has_footprint_clearance(
-    track: &Track,
-    center: Vec2,
-    yaw: f32,
-    length: f32,
-    depth: f32,
-) -> bool {
+fn has_footprint_clearance(track: &Track, center: Vec2, yaw: f32, length: f32, depth: f32) -> bool {
     let (sin_y, cos_y) = yaw.sin_cos();
     let local_x = Vec2::new(cos_y, -sin_y);
     let local_z = Vec2::new(sin_y, cos_y);
@@ -199,6 +193,11 @@ pub fn finish_approach_hype(session: &sim::GameSession) -> f32 {
 }
 
 /// Spawns all modern European GT grandstands, animated crowds, flags, flashes, and jumbotrons.
+#[expect(
+    clippy::too_many_lines,
+    clippy::cognitive_complexity,
+    reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
+)]
 pub fn spawn_grandstands(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -449,7 +448,7 @@ pub fn spawn_grandstands(
                 if seg_w < 1.0 {
                     continue;
                 }
-                let cx = 0.5 * (x0 + x1);
+                let cx = f32::midpoint(x0, x1);
                 let target_seats = match (t + seg_idx) % 3 {
                     0 => &mut seat_red_parts,
                     1 => &mut seat_white_parts,
@@ -468,7 +467,7 @@ pub fn spawn_grandstands(
         let roof_y = top_tier_y + 2.4 + vip_extra_h;
         let roof_overhang_front = front_z + 1.2;
         let roof_d = p.depth + 2.2;
-        let roof_cz = 0.5 * (roof_overhang_front + back_z);
+        let roof_cz = f32::midpoint(roof_overhang_front, back_z);
 
         let num_bays = if p.is_main { 7 } else { 5 };
         for b in 0..num_bays {
@@ -588,8 +587,11 @@ pub fn spawn_grandstands(
             ));
             roof_parts.push((
                 &unit_box,
-                j_tf * Transform::from_xyz(0.0, screen_y, 0.0)
-                    .with_scale(Vec3::new(screen_w + 0.55, screen_h + 0.55, 0.48)),
+                j_tf * Transform::from_xyz(0.0, screen_y, 0.0).with_scale(Vec3::new(
+                    screen_w + 0.55,
+                    screen_h + 0.55,
+                    0.48,
+                )),
             ));
             screen_parts.push((
                 &unit_box,
@@ -619,9 +621,9 @@ pub fn spawn_grandstands(
 
                 let hash = hash_u32(
                     (stand_idx as u32)
-                        .wrapping_mul(73856093)
-                        .wrapping_add((t as u32).wrapping_mul(19349663))
-                        .wrapping_add((seat_counter as u32).wrapping_mul(83492791)),
+                        .wrapping_mul(73_856_093)
+                        .wrapping_add((t as u32).wrapping_mul(19_349_663))
+                        .wrapping_add((seat_counter as u32).wrapping_mul(83_492_791)),
                 );
                 // ~84% occupancy for organic crowd spacing.
                 if (hash & 0xFF) < 214 {
@@ -638,10 +640,8 @@ pub fn spawn_grandstands(
                         * Transform::from_xyz(x + jitter_x, ty, tz + jitter_z)
                             .with_scale(Vec3::new(1.0, scale_y, 1.0));
                     phase_bodies[phase_idx][color_idx].push((&torso_proto, spec_tf));
-                    phase_heads[phase_idx].push((
-                        &head_proto,
-                        spec_tf * Transform::from_xyz(0.0, 0.38, 0.0),
-                    ));
+                    phase_heads[phase_idx]
+                        .push((&head_proto, spec_tf * Transform::from_xyz(0.0, 0.38, 0.0)));
                 }
                 x += 0.94;
             }
@@ -685,7 +685,8 @@ pub fn spawn_grandstands(
         // 7. Waving Team Flags along the front & upper tiers.
         let num_flags = if p.is_main { 4 } else { 2 };
         for f_idx in 0..num_flags {
-            let fx = -p.length * 0.36 + (f_idx as f32 / (num_flags - 1).max(1) as f32) * (p.length * 0.72);
+            let fx = -p.length * 0.36
+                + (f_idx as f32 / (num_flags - 1).max(1) as f32) * (p.length * 0.72);
             let fz = front_z - 0.55;
             let fy = plinth_h + 0.95;
 
@@ -711,7 +712,7 @@ pub fn spawn_grandstands(
         for fl_idx in 0..num_flashes {
             let seed = hash_u32(
                 (stand_idx as u32 + 1)
-                    .wrapping_mul(104729)
+                    .wrapping_mul(104_729)
                     .wrapping_add((fl_idx as u32 + 1).wrapping_mul(7919)),
             );
             let frac = (fl_idx as f32 + 0.5) / num_flashes as f32;
@@ -763,16 +764,24 @@ pub fn spawn_grandstands(
 }
 
 /// Animates crowd wave/cheering, team flags, camera flashes, and reactive jumbotron screens.
-#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn sync_grandstands_system(
     time: Res<Time>,
     session: Res<SimSessionResource>,
     visual: Res<VisualSyncState>,
     anim_state: Option<Res<GrandstandAnimState>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut crowd_q: Query<(&mut Transform, &CrowdWaveGroup), (Without<GrandstandFlag>, Without<CameraFlash>)>,
-    mut flag_q: Query<(&mut Transform, &GrandstandFlag), (Without<CrowdWaveGroup>, Without<CameraFlash>)>,
-    mut flash_q: Query<(&mut Transform, &mut CameraFlash), (Without<CrowdWaveGroup>, Without<GrandstandFlag>)>,
+    mut crowd_q: Query<
+        (&mut Transform, &CrowdWaveGroup),
+        (Without<GrandstandFlag>, Without<CameraFlash>),
+    >,
+    mut flag_q: Query<
+        (&mut Transform, &GrandstandFlag),
+        (Without<CrowdWaveGroup>, Without<CameraFlash>),
+    >,
+    mut flash_q: Query<
+        (&mut Transform, &mut CameraFlash),
+        (Without<CrowdWaveGroup>, Without<GrandstandFlag>),
+    >,
 ) {
     let car = visual.display_car.as_ref().unwrap_or(&session.0.car);
     let car_pos = Vec2::new(car.pos.x, car.pos.y);
@@ -963,15 +972,33 @@ fn generate_fascia_banner_texture() -> Image {
 
 fn glyph_5x7(ch: u8) -> [u8; 7] {
     match ch {
-        b'A' => [0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
-        b'C' => [0b01110, 0b10001, 0b10000, 0b10000, 0b10000, 0b10001, 0b01110],
-        b'G' => [0b01110, 0b10001, 0b10000, 0b10111, 0b10001, 0b10001, 0b01110],
-        b'P' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000, 0b10000],
-        b'R' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001],
-        b'S' => [0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110],
-        b'T' => [0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100],
-        b'U' => [0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
-        b'3' => [0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110],
+        b'A' => [
+            0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001,
+        ],
+        b'C' => [
+            0b01110, 0b10001, 0b10000, 0b10000, 0b10000, 0b10001, 0b01110,
+        ],
+        b'G' => [
+            0b01110, 0b10001, 0b10000, 0b10111, 0b10001, 0b10001, 0b01110,
+        ],
+        b'P' => [
+            0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000, 0b10000,
+        ],
+        b'R' => [
+            0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001,
+        ],
+        b'S' => [
+            0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110,
+        ],
+        b'T' => [
+            0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100,
+        ],
+        b'U' => [
+            0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110,
+        ],
+        b'3' => [
+            0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110,
+        ],
         _ => [0; 7],
     }
 }
@@ -1026,7 +1053,10 @@ mod tests {
         let early = finish_approach_hype(&session);
         session.last_s = session.track.total_length * 0.98;
         let late = finish_approach_hype(&session);
-        assert!(early > 0.05 && late > early && late > 0.8, "early={early}, late={late}");
+        assert!(
+            early > 0.05 && late > early && late > 0.8,
+            "early={early}, late={late}"
+        );
 
         session.ghost_delta = Some(0.5);
         let behind = finish_approach_hype(&session);

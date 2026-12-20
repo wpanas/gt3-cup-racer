@@ -89,7 +89,12 @@ impl BotDriver {
         }
     }
 
-    pub fn run_laps(&self, session: &mut GameSession, target_laps: usize, max_seconds: f32) -> BotTelemetry {
+    pub fn run_laps(
+        &self,
+        session: &mut GameSession,
+        target_laps: usize,
+        max_seconds: f32,
+    ) -> BotTelemetry {
         let dt = 1.0 / 120.0;
         let max_steps = (max_seconds / dt) as usize;
 
@@ -135,10 +140,10 @@ impl BotDriver {
         BotTelemetry {
             lap_times,
             max_speed_kmh,
-            min_corner_speed_kmh: if min_corner_speed_kmh == f32::MAX {
-                0.0
-            } else {
+            min_corner_speed_kmh: if total_steps > 180 {
                 min_corner_speed_kmh
+            } else {
+                0.0
             },
             peak_lateral_g,
             peak_rear_slip_deg,
