@@ -62,40 +62,7 @@ fn run_oversteer_probe(params: &CarParams) -> (f32, f32, bool) {
     (max_slip_deg, max_yaw, hit_wall)
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "tech-debt: pre-existing benchmark runner; split in follow-up refactor"
-)]
-fn run_preset_benchmark(track: &Track, params: &CarParams, label: Option<&str>) -> BenchSummary {
-    if let Some(name) = label {
-        println!("\n=== Preset: {name} ===");
-    }
-
-    // 1. Bot 2-lap benchmark
-    let mut session = GameSession::new(track.clone(), None);
-    session.params = params.clone();
-    let bot = BotDriver::default();
-    let telemetry = bot.run_laps(&mut session, 2, 160.0);
-
-    for (i, t) in telemetry.lap_times.iter().enumerate() {
-        println!("  Bot Lap {}: {:.3}s", i + 1, t);
-    }
-    println!(
-        "  Speed range: {:.1} - {:.1} km/h | Peak Lat G: {:.2}g | Peak Rear Slip: {:.1} deg | Off-track: {:.1}%",
-        telemetry.min_corner_speed_kmh,
-        telemetry.max_speed_kmh,
-        telemetry.peak_lateral_g,
-        telemetry.peak_rear_slip_deg,
-        telemetry.off_track_fraction * 100.0
-    );
-
-    assert_eq!(telemetry.lap_times.len(), 2, "Bot failed to finish 2 laps");
-    assert!(
-        telemetry.off_track_fraction < 0.05,
-        "Bot off-track fraction too high"
-    );
-
-    // 2. Ghost interpolation sanity check
+fn check_ghost_sample(session: &GameSession) {
     let Some(ghost) = session.best_ghost.as_ref() else {
         eprintln!("Best ghost missing after 2-lap benchmark");
         std::process::exit(1);
@@ -111,19 +78,9 @@ fn run_preset_benchmark(track: &Track, params: &CarParams, label: Option<&str>) 
         mid.x,
         mid.z
     );
+}
 
-    // 3. Oversteer / rear-loss verification
-    let (max_slip_deg, max_yaw, hit_wall) = run_oversteer_probe(params);
-    println!(
-        "  Oversteer test: peak rear slip = {max_slip_deg:.1} deg | peak yaw = {max_yaw:.2} rad/s"
-    );
-    assert!(!hit_wall, "Oversteer test should not hit a barrier");
-    assert!(
-        max_slip_deg > 18.0 && max_slip_deg < 60.0,
-        "Oversteer should be progressive and catchable (18-60 deg), got {max_slip_deg:.1} deg"
-    );
-
-    // 3b. Keyboard stability checks (normal corner exit + high-speed steering tap)
+fn run_keyboard_stability_checks(track: &Track, params: &CarParams) {
     let mut corner_car = CarState::at_start(track);
     corner_car.vel = Vec2::new(17.0, 0.0);
     let mut corner_exit_slip = 0.0f32;
@@ -164,8 +121,9 @@ fn run_preset_benchmark(track: &Track, params: &CarParams, label: Option<&str>) 
     println!(
         "  Keyboard stability: corner exit peak slip = {corner_exit_slip:.1} deg | high-speed tap peak slip = {tap_slip:.1} deg"
     );
+}
 
-    // 4. Determinism check
+fn check_determinism(track: &Track, params: &CarParams, bot: &BotDriver) {
     let mut s1 = GameSession::new(track.clone(), None);
     s1.params = params.clone();
     let mut s2 = GameSession::new(track.clone(), None);
@@ -176,8 +134,9 @@ fn run_preset_benchmark(track: &Track, params: &CarParams, label: Option<&str>) 
     assert_eq!(s1.car.pos.x.to_bits(), s2.car.pos.x.to_bits());
     assert_eq!(s1.car.pos.y.to_bits(), s2.car.pos.y.to_bits());
     println!("  Determinism check: PASS");
+}
 
-    // 5. Slide-recovery summary
+fn run_slide_recovery_summary(params: &CarParams, print_summary: bool) -> (usize, usize) {
     let slides = standard_slides();
     let mut recovery_passed = 0usize;
     let mut recovery_total = 0usize;
@@ -189,9 +148,63 @@ fn run_preset_benchmark(track: &Track, params: &CarParams, label: Option<&str>) 
             }
         }
     }
-    if label.is_some() {
+    if print_summary {
         println!("  Slide recovery: {recovery_passed}/{recovery_total} passed");
     }
+    (recovery_passed, recovery_total)
+}
+
+fn run_preset_benchmark(track: &Track, params: &CarParams, label: Option<&str>) -> BenchSummary {
+    if let Some(name) = label {
+        println!("\n=== Preset: {name} ===");
+    }
+
+    // 1. Bot 2-lap benchmark
+    let mut session = GameSession::new(track.clone(), None);
+    session.params = params.clone();
+    let bot = BotDriver::default();
+    let telemetry = bot.run_laps(&mut session, 2, 160.0);
+
+    for (i, t) in telemetry.lap_times.iter().enumerate() {
+        println!("  Bot Lap {}: {:.3}s", i + 1, t);
+    }
+    println!(
+        "  Speed range: {:.1} - {:.1} km/h | Peak Lat G: {:.2}g | Peak Rear Slip: {:.1} deg | Off-track: {:.1}%",
+        telemetry.min_corner_speed_kmh,
+        telemetry.max_speed_kmh,
+        telemetry.peak_lateral_g,
+        telemetry.peak_rear_slip_deg,
+        telemetry.off_track_fraction * 100.0
+    );
+
+    assert_eq!(telemetry.lap_times.len(), 2, "Bot failed to finish 2 laps");
+    assert!(
+        telemetry.off_track_fraction < 0.05,
+        "Bot off-track fraction too high"
+    );
+
+    // 2. Ghost interpolation sanity check
+    check_ghost_sample(&session);
+
+    // 3. Oversteer / rear-loss verification
+    let (max_slip_deg, max_yaw, hit_wall) = run_oversteer_probe(params);
+    println!(
+        "  Oversteer test: peak rear slip = {max_slip_deg:.1} deg | peak yaw = {max_yaw:.2} rad/s"
+    );
+    assert!(!hit_wall, "Oversteer test should not hit a barrier");
+    assert!(
+        max_slip_deg > 18.0 && max_slip_deg < 60.0,
+        "Oversteer should be progressive and catchable (18-60 deg), got {max_slip_deg:.1} deg"
+    );
+
+    // 3b. Keyboard stability checks (normal corner exit + high-speed steering tap)
+    run_keyboard_stability_checks(track, params);
+
+    // 4. Determinism check
+    check_determinism(track, params, &bot);
+
+    // 5. Slide-recovery summary
+    let (recovery_passed, recovery_total) = run_slide_recovery_summary(params, label.is_some());
 
     BenchSummary {
         lap1: telemetry.lap_times[0],

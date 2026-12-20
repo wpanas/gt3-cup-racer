@@ -99,19 +99,36 @@ impl Plugin for LoadingPlugin {
     }
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
-)]
+struct LoadingPalette {
+    bg: Color,
+    card_bg: Color,
+    card_border: Color,
+    footer_border: Color,
+    accent_red: Color,
+    track_bg: Color,
+    text_primary: Color,
+    text_subtle: Color,
+    text_muted: Color,
+}
+
+impl Default for LoadingPalette {
+    fn default() -> Self {
+        Self {
+            bg: Color::srgba(0.063, 0.078, 0.094, 1.0),
+            card_bg: Color::srgba(0.078, 0.098, 0.125, 0.96),
+            card_border: Color::srgba(0.18, 0.22, 0.28, 0.9),
+            footer_border: Color::srgba(0.18, 0.22, 0.28, 0.6),
+            accent_red: Color::srgba(0.88, 0.22, 0.22, 1.0),
+            track_bg: Color::srgba(0.14, 0.17, 0.22, 1.0),
+            text_primary: Color::srgba(1.0, 1.0, 1.0, 1.0),
+            text_subtle: Color::srgba(0.68, 0.73, 0.80, 1.0),
+            text_muted: Color::srgba(0.50, 0.56, 0.64, 1.0),
+        }
+    }
+}
+
 fn spawn_loading_screen(mut commands: Commands) {
-    let bg_color = Color::srgba(0.063, 0.078, 0.094, 1.0);
-    let card_bg = Color::srgba(0.078, 0.098, 0.125, 0.96);
-    let card_border = Color::srgba(0.18, 0.22, 0.28, 0.9);
-    let accent_red = Color::srgba(0.88, 0.22, 0.22, 1.0);
-    let track_bg = Color::srgba(0.14, 0.17, 0.22, 1.0);
-    let text_primary = Color::srgba(1.0, 1.0, 1.0, 1.0);
-    let text_subtle = Color::srgba(0.68, 0.73, 0.80, 1.0);
-    let text_muted = Color::srgba(0.50, 0.56, 0.64, 1.0);
+    let palette = LoadingPalette::default();
 
     commands
         .spawn((
@@ -126,7 +143,7 @@ fn spawn_loading_screen(mut commands: Commands) {
                 align_items: AlignItems::Center,
                 ..default()
             },
-            BackgroundColor(bg_color),
+            BackgroundColor(palette.bg),
             BaseAlpha(1.0),
             ZIndex(100),
         ))
@@ -142,107 +159,114 @@ fn spawn_loading_screen(mut commands: Commands) {
                     border_radius: BorderRadius::all(Val::Px(10.0)),
                     ..default()
                 },
-                BackgroundColor(card_bg),
-                BorderColor::all(card_border),
+                BackgroundColor(palette.card_bg),
+                BorderColor::all(palette.card_border),
                 BaseAlpha(0.96),
             ))
             .with_children(|card| {
-                // Header block
-                card.spawn(Node {
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(3.0),
-                    ..default()
-                })
-                .with_children(|hdr| {
-                    hdr.spawn((
-                        Text::new("STUTTGART CUP RING"),
-                        TextFont {
-                            font_size: FontSize::Px(12.0),
-                            ..default()
-                        },
-                        TextColor(accent_red),
-                        BaseAlpha(1.0),
-                    ));
-                    hdr.spawn((
-                        Text::new("GT3 CUP RACER"),
-                        TextFont {
-                            font_size: FontSize::Px(28.0),
-                            ..default()
-                        },
-                        TextColor(text_primary),
-                        BaseAlpha(1.0),
-                    ));
-                });
-
-                // Progress bar + stage label
-                card.spawn(Node {
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(8.0),
-                    margin: UiRect::top(Val::Px(4.0)),
-                    ..default()
-                })
-                .with_children(|prog| {
-                    prog.spawn((
-                        Node {
-                            width: Val::Percent(100.0),
-                            height: Val::Px(6.0),
-                            border_radius: BorderRadius::all(Val::Px(3.0)),
-                            overflow: Overflow::clip(),
-                            ..default()
-                        },
-                        BackgroundColor(track_bg),
-                        BaseAlpha(1.0),
-                    ))
-                    .with_children(|bar| {
-                        bar.spawn((
-                            LoadingBarFill,
-                            Node {
-                                width: Val::Percent(10.0),
-                                height: Val::Percent(100.0),
-                                border_radius: BorderRadius::all(Val::Px(3.0)),
-                                ..default()
-                            },
-                            BackgroundColor(accent_red),
-                            BaseAlpha(1.0),
-                        ));
-                    });
-
-                    prog.spawn((
-                        LoadingStageText,
-                        Text::new(LoadingStage::LightingAndCamera.label()),
-                        TextFont {
-                            font_size: FontSize::Px(13.0),
-                            ..default()
-                        },
-                        TextColor(text_subtle),
-                        BaseAlpha(1.0),
-                    ));
-                });
-
-                // Compact controls hint
-                card.spawn((
-                    Node {
-                        margin: UiRect::top(Val::Px(4.0)),
-                        padding: UiRect::top(Val::Px(10.0)),
-                        border: UiRect::top(Val::Px(1.0)),
-                        ..default()
-                    },
-                    BorderColor::all(Color::srgba(0.18, 0.22, 0.28, 0.6)),
-                    BaseAlpha(0.6),
-                ))
-                .with_children(|footer| {
-                    footer.spawn((
-                        Text::new("WASD / Arrows Drive  |  C Camera  |  R Reset  |  M Mute"),
-                        TextFont {
-                            font_size: FontSize::Px(12.0),
-                            ..default()
-                        },
-                        TextColor(text_muted),
-                        BaseAlpha(1.0),
-                    ));
-                });
+                spawn_loading_header(card, &palette);
+                spawn_loading_progress(card, &palette);
+                spawn_loading_footer(card, &palette);
             });
         });
+}
+
+fn spawn_loading_header(card: &mut ChildSpawnerCommands, palette: &LoadingPalette) {
+    card.spawn(Node {
+        flex_direction: FlexDirection::Column,
+        row_gap: Val::Px(3.0),
+        ..default()
+    })
+    .with_children(|hdr| {
+        hdr.spawn((
+            Text::new("STUTTGART CUP RING"),
+            TextFont {
+                font_size: FontSize::Px(12.0),
+                ..default()
+            },
+            TextColor(palette.accent_red),
+            BaseAlpha(1.0),
+        ));
+        hdr.spawn((
+            Text::new("GT3 CUP RACER"),
+            TextFont {
+                font_size: FontSize::Px(28.0),
+                ..default()
+            },
+            TextColor(palette.text_primary),
+            BaseAlpha(1.0),
+        ));
+    });
+}
+
+fn spawn_loading_progress(card: &mut ChildSpawnerCommands, palette: &LoadingPalette) {
+    card.spawn(Node {
+        flex_direction: FlexDirection::Column,
+        row_gap: Val::Px(8.0),
+        margin: UiRect::top(Val::Px(4.0)),
+        ..default()
+    })
+    .with_children(|prog| {
+        prog.spawn((
+            Node {
+                width: Val::Percent(100.0),
+                height: Val::Px(6.0),
+                border_radius: BorderRadius::all(Val::Px(3.0)),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            BackgroundColor(palette.track_bg),
+            BaseAlpha(1.0),
+        ))
+        .with_children(|bar| {
+            bar.spawn((
+                LoadingBarFill,
+                Node {
+                    width: Val::Percent(10.0),
+                    height: Val::Percent(100.0),
+                    border_radius: BorderRadius::all(Val::Px(3.0)),
+                    ..default()
+                },
+                BackgroundColor(palette.accent_red),
+                BaseAlpha(1.0),
+            ));
+        });
+
+        prog.spawn((
+            LoadingStageText,
+            Text::new(LoadingStage::LightingAndCamera.label()),
+            TextFont {
+                font_size: FontSize::Px(13.0),
+                ..default()
+            },
+            TextColor(palette.text_subtle),
+            BaseAlpha(1.0),
+        ));
+    });
+}
+
+fn spawn_loading_footer(card: &mut ChildSpawnerCommands, palette: &LoadingPalette) {
+    card.spawn((
+        Node {
+            margin: UiRect::top(Val::Px(4.0)),
+            padding: UiRect::top(Val::Px(10.0)),
+            border: UiRect::top(Val::Px(1.0)),
+            ..default()
+        },
+        BorderColor::all(palette.footer_border),
+        BaseAlpha(0.6),
+    ))
+    .with_children(|footer| {
+        footer.spawn((
+            Text::new("WASD / Arrows Drive  |  C Camera  |  R Reset  |  M Mute"),
+            TextFont {
+                font_size: FontSize::Px(12.0),
+                ..default()
+            },
+            TextColor(palette.text_muted),
+            BaseAlpha(1.0),
+        ));
+    });
 }
 
 fn advance_loading_system(

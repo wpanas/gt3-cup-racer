@@ -209,15 +209,27 @@ pub fn poll_dev_presets_hot_reload_system(
     }
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "tech-debt: pre-existing oversized function; split in follow-up refactor"
-)]
+#[derive(Clone, Copy)]
+struct DevPresetHudPalette {
+    panel_bg: Color,
+    subtle_border: Color,
+    accent_amber: Color,
+    subtle_text: Color,
+}
+
+impl DevPresetHudPalette {
+    fn standard() -> Self {
+        Self {
+            panel_bg: Color::srgba(0.03, 0.05, 0.09, 0.86),
+            subtle_border: Color::srgba(1.0, 1.0, 1.0, 0.14),
+            accent_amber: Color::srgb(0.96, 0.72, 0.18),
+            subtle_text: Color::srgb(0.68, 0.75, 0.84),
+        }
+    }
+}
+
 pub fn spawn_dev_preset_hud(commands: &mut Commands, presets: &DevHandlingPresets) {
-    let panel_bg = BackgroundColor(Color::srgba(0.03, 0.05, 0.09, 0.86));
-    let subtle_border = Color::srgba(1.0, 1.0, 1.0, 0.14);
-    let accent_amber = Color::srgb(0.96, 0.72, 0.18);
-    let subtle_text = Color::srgb(0.68, 0.75, 0.84);
+    let palette = DevPresetHudPalette::standard();
 
     commands
         .spawn(Node {
@@ -230,117 +242,132 @@ pub fn spawn_dev_preset_hud(commands: &mut Commands, presets: &DevHandlingPreset
             ..default()
         })
         .with_children(|col| {
-            // Always-visible compact dev badge.
-            col.spawn((
-                Node {
-                    padding: UiRect::axes(Val::Px(12.0), Val::Px(8.0)),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(2.0),
-                    border: UiRect {
-                        left: Val::Px(3.0),
-                        top: Val::Px(1.0),
-                        right: Val::Px(1.0),
-                        bottom: Val::Px(1.0),
-                    },
-                    border_radius: BorderRadius::all(Val::Px(6.0)),
-                    ..default()
-                },
-                BorderColor {
-                    left: accent_amber,
-                    top: subtle_border,
-                    right: subtle_border,
-                    bottom: subtle_border,
-                },
-                panel_bg,
-            ))
-            .with_children(|badge| {
-                badge
-                    .spawn(Node {
-                        flex_direction: FlexDirection::Row,
-                        column_gap: Val::Px(10.0),
-                        align_items: AlignItems::Center,
-                        ..default()
-                    })
-                    .with_children(|row| {
-                        row.spawn((
-                            DevPresetBadgeTitleText,
-                            Text::new(format_badge_title(presets)),
-                            TextFont {
-                                font_size: FontSize::Px(13.0),
-                                ..default()
-                            },
-                            TextColor(Color::WHITE),
-                        ));
-                        let (status_str, status_color) = format_badge_status(presets);
-                        row.spawn((
-                            DevPresetBadgeStatusText,
-                            Text::new(status_str),
-                            TextFont {
-                                font_size: FontSize::Px(11.0),
-                                ..default()
-                            },
-                            TextColor(status_color),
-                        ));
-                    });
-                badge.spawn((
-                    Text::new("[1-3] / [ ] Switch  |  [Tab] Details"),
-                    TextFont {
-                        font_size: FontSize::Px(11.0),
-                        ..default()
-                    },
-                    TextColor(subtle_text),
-                ));
-            });
+            spawn_preset_badge(col, presets, palette);
+            spawn_preset_drawer(col, presets, palette);
+        });
+}
 
-            // Collapsible detail drawer (toggled with Tab / F2).
-            col.spawn((
-                DevPresetDrawer,
-                Node {
-                    width: Val::Px(320.0),
-                    padding: UiRect::axes(Val::Px(12.0), Val::Px(10.0)),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(6.0),
-                    border: UiRect::all(Val::Px(1.0)),
-                    border_radius: BorderRadius::all(Val::Px(6.0)),
-                    ..default()
-                },
-                BorderColor::all(subtle_border),
-                panel_bg,
-                if presets.drawer_open {
-                    Visibility::Inherited
-                } else {
-                    Visibility::Hidden
-                },
-            ))
-            .with_children(|drawer| {
-                drawer.spawn((
-                    DevPresetDrawerListText,
-                    Text::new(format_drawer_list(presets)),
+/// Always-visible compact dev badge.
+fn spawn_preset_badge(
+    col: &mut ChildSpawnerCommands,
+    presets: &DevHandlingPresets,
+    palette: DevPresetHudPalette,
+) {
+    col.spawn((
+        Node {
+            padding: UiRect::axes(Val::Px(12.0), Val::Px(8.0)),
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(2.0),
+            border: UiRect {
+                left: Val::Px(3.0),
+                top: Val::Px(1.0),
+                right: Val::Px(1.0),
+                bottom: Val::Px(1.0),
+            },
+            border_radius: BorderRadius::all(Val::Px(6.0)),
+            ..default()
+        },
+        BorderColor {
+            left: palette.accent_amber,
+            top: palette.subtle_border,
+            right: palette.subtle_border,
+            bottom: palette.subtle_border,
+        },
+        BackgroundColor(palette.panel_bg),
+    ))
+    .with_children(|badge| {
+        badge
+            .spawn(Node {
+                flex_direction: FlexDirection::Row,
+                column_gap: Val::Px(10.0),
+                align_items: AlignItems::Center,
+                ..default()
+            })
+            .with_children(|row| {
+                row.spawn((
+                    DevPresetBadgeTitleText,
+                    Text::new(format_badge_title(presets)),
                     TextFont {
-                        font_size: FontSize::Px(12.0),
+                        font_size: FontSize::Px(13.0),
                         ..default()
                     },
                     TextColor(Color::WHITE),
                 ));
-                drawer.spawn((
-                    DevPresetDrawerParamsText,
-                    Text::new(format_drawer_params(presets)),
+                let (status_str, status_color) = format_badge_status(presets);
+                row.spawn((
+                    DevPresetBadgeStatusText,
+                    Text::new(status_str),
                     TextFont {
-                        font_size: FontSize::Px(11.5),
+                        font_size: FontSize::Px(11.0),
                         ..default()
                     },
-                    TextColor(subtle_text),
-                ));
-                drawer.spawn((
-                    Text::new(format!("Edit {DEFAULT_HANDLING_PRESETS_PATH} to live-tune")),
-                    TextFont {
-                        font_size: FontSize::Px(10.5),
-                        ..default()
-                    },
-                    TextColor(accent_amber),
+                    TextColor(status_color),
                 ));
             });
-        });
+        badge.spawn((
+            Text::new("[1-3] / [ ] Switch  |  [Tab] Details"),
+            TextFont {
+                font_size: FontSize::Px(11.0),
+                ..default()
+            },
+            TextColor(palette.subtle_text),
+        ));
+    });
+}
+
+/// Collapsible detail drawer (toggled with Tab / F2).
+fn spawn_preset_drawer(
+    col: &mut ChildSpawnerCommands,
+    presets: &DevHandlingPresets,
+    palette: DevPresetHudPalette,
+) {
+    col.spawn((
+        DevPresetDrawer,
+        Node {
+            width: Val::Px(320.0),
+            padding: UiRect::axes(Val::Px(12.0), Val::Px(10.0)),
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(6.0),
+            border: UiRect::all(Val::Px(1.0)),
+            border_radius: BorderRadius::all(Val::Px(6.0)),
+            ..default()
+        },
+        BorderColor::all(palette.subtle_border),
+        BackgroundColor(palette.panel_bg),
+        if presets.drawer_open {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        },
+    ))
+    .with_children(|drawer| {
+        drawer.spawn((
+            DevPresetDrawerListText,
+            Text::new(format_drawer_list(presets)),
+            TextFont {
+                font_size: FontSize::Px(12.0),
+                ..default()
+            },
+            TextColor(Color::WHITE),
+        ));
+        drawer.spawn((
+            DevPresetDrawerParamsText,
+            Text::new(format_drawer_params(presets)),
+            TextFont {
+                font_size: FontSize::Px(11.5),
+                ..default()
+            },
+            TextColor(palette.subtle_text),
+        ));
+        drawer.spawn((
+            Text::new(format!("Edit {DEFAULT_HANDLING_PRESETS_PATH} to live-tune")),
+            TextFont {
+                font_size: FontSize::Px(10.5),
+                ..default()
+            },
+            TextColor(palette.accent_amber),
+        ));
+    });
 }
 
 pub fn sync_dev_preset_hud_system(
