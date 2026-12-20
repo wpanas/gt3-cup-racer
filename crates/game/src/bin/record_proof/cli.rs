@@ -1,0 +1,347 @@
+use std::path::PathBuf;
+
+use game::camera::CameraPreset;
+use sim::{CarParams, HandlingPresetCollection};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Scenario {
+    Race,
+    Oversteer,
+    GhostFinish,
+    Showcase,
+    WallImpact,
+    OffTrack,
+    CurbCut,
+    Debris,
+    Loading,
+}
+
+impl Scenario {
+    pub(crate) fn parse(s: &str) -> Result<Self, String> {
+        match s {
+            "race" => Ok(Self::Race),
+            "oversteer" => Ok(Self::Oversteer),
+            "ghost-finish" => Ok(Self::GhostFinish),
+            "showcase" => Ok(Self::Showcase),
+            "wall-impact" => Ok(Self::WallImpact),
+            "off-track" => Ok(Self::OffTrack),
+            "curb-cut" => Ok(Self::CurbCut),
+            "debris" => Ok(Self::Debris),
+            "loading" => Ok(Self::Loading),
+            other => Err(format!(
+                "Unknown scenario '{other}'. Expected one of: race, oversteer, ghost-finish, showcase, wall-impact, off-track, curb-cut, debris, loading"
+            )),
+        }
+    }
+
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Race => "race",
+            Self::Oversteer => "oversteer",
+            Self::GhostFinish => "ghost-finish",
+            Self::Showcase => "showcase",
+            Self::WallImpact => "wall-impact",
+            Self::OffTrack => "off-track",
+            Self::CurbCut => "curb-cut",
+            Self::Debris => "debris",
+            Self::Loading => "loading",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct CliConfig {
+    pub(crate) scenario: Scenario,
+    pub(crate) duration: f32,
+    pub(crate) skip: f32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) fps: u32,
+    pub(crate) out: PathBuf,
+    pub(crate) poster: Option<PathBuf>,
+    pub(crate) no_ghost: bool,
+    pub(crate) audio: bool,
+    pub(crate) camera_preset: CameraPreset,
+    #[cfg(feature = "dev-tools")]
+    pub(crate) preset_id: String,
+    pub(crate) preset_params: CarParams,
+}
+
+fn print_help() {
+    println!(
+        "Usage: record-proof [OPTIONS]
+
+Headless max-720p video proof recorder for GT3 Cup Racer.
+
+Options:
+  --scenario <name>   race | oversteer | ghost-finish | showcase | wall-impact | off-track | curb-cut | debris | loading (default: race)
+  --duration <secs>   Capture duration in seconds, 1..=180 (default: 10.0)
+  --skip <secs>       Fast-forward simulation seconds before recording (default: 0.0)
+  --width <px>        Video width, clamped 320..=1280 and even (default: 1280)
+  --height <px>       Video height, clamped 180..=720 and even (default: 720)
+  --fps <n>           Frame rate, 10..=60 (default: 30)
+  --out <path>        Output MP4 path (default: proofs/proof_<scenario>.mp4)
+  --poster <path>     Optional PNG path to save midpoint frame
+  --camera <preset>   wide | overview | close (default: wide)
+  --preset <id|name>  Handling preset id or name (default: stock)
+  --no-ghost          Disable pre-seeded ghost car in 'race' scenario
+  --no-audio          Disable offline procedural audio track in MP4
+  -h, --help          Show this help message"
+    );
+}
+
+struct RawArgs {
+    scenario: Scenario,
+    duration: f32,
+    skip: f32,
+    width: u32,
+    height: u32,
+    fps: u32,
+    out: Option<PathBuf>,
+    poster: Option<PathBuf>,
+    no_ghost: bool,
+    audio: bool,
+    camera_preset: CameraPreset,
+    preset_query: String,
+}
+
+impl Default for RawArgs {
+    fn default() -> Self {
+        Self {
+            scenario: Scenario::Race,
+            duration: 10.0,
+            skip: 0.0,
+            width: 1280,
+            height: 720,
+            fps: 30,
+            out: None,
+            poster: None,
+            no_ghost: false,
+            audio: true,
+            camera_preset: CameraPreset::Wide,
+            preset_query: "stock".to_string(),
+        }
+    }
+}
+
+fn next_arg_value(iter: &mut impl Iterator<Item = String>, flag: &str) -> Result<String, String> {
+    iter.next()
+        .ok_or_else(|| format!("Missing value for {flag}"))
+}
+
+fn parse_f32_arg(iter: &mut impl Iterator<Item = String>, flag: &str) -> Result<f32, String> {
+    let val = next_arg_value(iter, flag)?;
+    val.parse::<f32>()
+        .map_err(|_| format!("Invalid {flag} '{val}'"))
+}
+
+fn parse_u32_arg(iter: &mut impl Iterator<Item = String>, flag: &str) -> Result<u32, String> {
+    let val = next_arg_value(iter, flag)?;
+    val.parse::<u32>()
+        .map_err(|_| format!("Invalid {flag} '{val}'"))
+}
+
+impl RawArgs {
+    fn apply_flag(
+        &mut self,
+        flag: &str,
+        iter: &mut impl Iterator<Item = String>,
+    ) -> Result<bool, String> {
+        match flag {
+            "-h" | "--help" => {
+                print_help();
+                return Ok(true);
+            }
+            "--scenario" => {
+                self.scenario = Scenario::parse(&next_arg_value(iter, flag)?)?;
+            }
+            "--duration" => {
+                self.duration = parse_f32_arg(iter, flag)?.clamp(1.0, 180.0);
+            }
+            "--skip" => {
+                self.skip = parse_f32_arg(iter, flag)?.max(0.0);
+            }
+            "--width" => {
+                self.width = parse_u32_arg(iter, flag)?.clamp(320, 1280) & !1;
+            }
+            "--height" => {
+                self.height = parse_u32_arg(iter, flag)?.clamp(180, 720) & !1;
+            }
+            "--fps" => {
+                self.fps = parse_u32_arg(iter, flag)?.clamp(10, 60);
+            }
+            "--out" => {
+                self.out = Some(PathBuf::from(next_arg_value(iter, flag)?));
+            }
+            "--poster" => {
+                self.poster = Some(PathBuf::from(next_arg_value(iter, flag)?));
+            }
+            "--camera" => {
+                self.camera_preset = CameraPreset::parse(&next_arg_value(iter, flag)?)?;
+            }
+            "--preset" => {
+                self.preset_query = next_arg_value(iter, flag)?;
+            }
+            "--no-ghost" => self.no_ghost = true,
+            "--no-audio" => self.audio = false,
+            other => {
+                return Err(format!(
+                    "Unknown argument '{other}'. Pass --help for usage."
+                ));
+            }
+        }
+        Ok(false)
+    }
+}
+
+pub(crate) fn parse_args() -> Result<Option<CliConfig>, String> {
+    parse_args_from(std::env::args().skip(1))
+}
+
+fn parse_args_from<I, S>(args: I) -> Result<Option<CliConfig>, String>
+where
+    I: IntoIterator<Item = S>,
+    S: Into<String>,
+{
+    let mut raw = RawArgs::default();
+    let mut iter = args.into_iter().map(Into::into);
+    while let Some(arg) = iter.next() {
+        if raw.apply_flag(&arg, &mut iter)? {
+            return Ok(None);
+        }
+    }
+
+    let collection = HandlingPresetCollection::load_default_or_disk();
+    let (_, preset) = collection.find(&raw.preset_query).ok_or_else(|| {
+        let available: Vec<&str> = collection.presets.iter().map(|p| p.id.as_str()).collect();
+        format!(
+            "Unknown --preset '{}'. Available: {}",
+            raw.preset_query,
+            available.join(", ")
+        )
+    })?;
+
+    let out = raw
+        .out
+        .unwrap_or_else(|| PathBuf::from(format!("proofs/proof_{}.mp4", raw.scenario.as_str())));
+
+    Ok(Some(CliConfig {
+        scenario: raw.scenario,
+        duration: raw.duration,
+        skip: raw.skip,
+        width: raw.width,
+        height: raw.height,
+        fps: raw.fps,
+        out,
+        poster: raw.poster,
+        no_ghost: raw.no_ghost,
+        audio: raw.audio,
+        camera_preset: raw.camera_preset,
+        #[cfg(feature = "dev-tools")]
+        preset_id: preset.id.clone(),
+        preset_params: preset.params.clone(),
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_match_expected_configuration() -> Result<(), String> {
+        let cfg = parse_args_from(std::iter::empty::<&str>())?
+            .ok_or_else(|| "expected Some(CliConfig)".to_string())?;
+        assert_eq!(cfg.scenario, Scenario::Race);
+        assert_eq!(cfg.duration, 10.0);
+        assert_eq!(cfg.skip, 0.0);
+        assert_eq!(cfg.width, 1280);
+        assert_eq!(cfg.height, 720);
+        assert_eq!(cfg.fps, 30);
+        assert_eq!(cfg.out, PathBuf::from("proofs/proof_race.mp4"));
+        assert!(cfg.poster.is_none());
+        assert!(!cfg.no_ghost);
+        assert!(cfg.audio);
+        assert_eq!(cfg.camera_preset, CameraPreset::Wide);
+        Ok(())
+    }
+
+    #[test]
+    fn help_flag_returns_none() -> Result<(), String> {
+        assert!(parse_args_from(["--help"])?.is_none());
+        assert!(parse_args_from(["-h"])?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn all_scenarios_round_trip() -> Result<(), String> {
+        let names = [
+            "race",
+            "oversteer",
+            "ghost-finish",
+            "showcase",
+            "wall-impact",
+            "off-track",
+            "curb-cut",
+            "debris",
+            "loading",
+        ];
+        for name in names {
+            let parsed = Scenario::parse(name)?;
+            assert_eq!(parsed.as_str(), name);
+        }
+        assert!(Scenario::parse("unknown").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn numeric_flags_clamp_and_round_even_dimensions() -> Result<(), String> {
+        let cfg = parse_args_from([
+            "--scenario",
+            "oversteer",
+            "--duration",
+            "999",
+            "--skip",
+            "-4.5",
+            "--width",
+            "777",
+            "--height",
+            "501",
+            "--fps",
+            "120",
+            "--no-ghost",
+            "--no-audio",
+            "--camera",
+            "close",
+            "--poster",
+            "proofs/mid.png",
+        ])?
+        .ok_or_else(|| "expected Some(CliConfig)".to_string())?;
+
+        assert_eq!(cfg.scenario, Scenario::Oversteer);
+        assert_eq!(cfg.duration, 180.0);
+        assert_eq!(cfg.skip, 0.0);
+        assert_eq!(cfg.width, 776);
+        assert_eq!(cfg.height, 500);
+        assert_eq!(cfg.fps, 60);
+        assert_eq!(cfg.out, PathBuf::from("proofs/proof_oversteer.mp4"));
+        assert_eq!(cfg.poster, Some(PathBuf::from("proofs/mid.png")));
+        assert!(cfg.no_ghost);
+        assert!(!cfg.audio);
+        assert_eq!(cfg.camera_preset, CameraPreset::Close);
+        Ok(())
+    }
+
+    #[test]
+    fn explicit_out_and_error_cases() -> Result<(), String> {
+        let cfg = parse_args_from(["--out", "proofs/custom.mp4", "--preset", "stock"])?
+            .ok_or_else(|| "expected Some(CliConfig)".to_string())?;
+        assert_eq!(cfg.out, PathBuf::from("proofs/custom.mp4"));
+
+        assert!(parse_args_from(["--bogus"]).is_err());
+        assert!(parse_args_from(["--duration"]).is_err());
+        assert!(parse_args_from(["--duration", "abc"]).is_err());
+        assert!(parse_args_from(["--width", "xyz"]).is_err());
+        assert!(parse_args_from(["--preset", "nonexistent-preset"]).is_err());
+        Ok(())
+    }
+}
