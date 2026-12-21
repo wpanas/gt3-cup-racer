@@ -13,7 +13,7 @@ Status values: `todo` | `in-progress` | `done` | `dropped`
 | --- | --- | --- | --- |
 | R1 | Fix doc drift in `AGENTS.md` + add drift guard | High | todo |
 | R2 | Turn `sim-bench` telemetry into hard assertions + baseline | High | todo |
-| R3 | Git unusable in default sandbox for worktrees | High | todo |
+| R3 | Git unusable in default sandbox for worktrees | High | in-progress |
 | R4 | Shared target cache thrashes with parallel worktrees | High | todo |
 | R5 | Module map + `//!` docs for `crates/game` | Medium | todo |
 | R6 | Concise, actionable `check.sh` output | Medium | todo |
@@ -73,7 +73,7 @@ Proposed work:
 
 ### R3. Git is unusable in the default sandbox for worktrees
 In a worktree, `.git` is a file pointing to
-`/Users/wpanas/Development/racing-game/.git/worktrees/<name>`, outside the
+`<main-repo>/.git/worktrees/<name>`, outside the
 workspace. Sandboxed `git status` / `git diff` / `git log` fail with
 `fatal: not a git repository`, so agents work blind or repeatedly request
 unsandboxed runs.
@@ -82,6 +82,13 @@ Proposed work:
 - Allow read/write to the main repo `.git` directory in the agent sandbox config
   (user-side setting), and/or
 - Document the limitation and the sanctioned workaround in `AGENTS.md`.
+
+Progress:
+- [x] Documented in `AGENTS.md` ("Git Inside the Sandbox (Worktrees)").
+- [ ] User adds Antigravity permission allow rule
+  `write_file(<main-repo>/.git)` (sandbox mounts
+  `write_file` paths read-write; see https://antigravity.google/docs/sandbox).
+- [ ] Verify sandboxed `git status` / `git commit` work in a worktree, then mark `done`.
 
 ### R4. Shared target cache thrashes with parallel worktrees
 `scripts/env.sh` deletes `sim`/`game` build fingerprints whenever a different
@@ -170,3 +177,4 @@ which tools/scripts touch them, and how agents avoid polluting local state.
 
 ## Change log
 - 2026-12-20: Roadmap created from agent-effectiveness review.
+- 2026-12-20: R3 in progress: sandbox git workaround documented in `AGENTS.md`.

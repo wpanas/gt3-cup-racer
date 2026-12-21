@@ -10,6 +10,13 @@ Before reading/editing files or starting any task (especially in a newly created
 - In a worktree, run `./scripts/sync-main.sh` outside the sandbox (`BypassSandbox: true`) because `.git` points to the main repository's `.git` directory and `git fetch` requires network access.
 - If the working tree already has uncommitted changes, commit/stash or resolve them before syncing; never silently proceed on an outdated `main`.
 
+### Git Inside the Sandbox (Worktrees)
+In a worktree, `.git` is a file pointing to the main repository's `.git/worktrees/<name>` directory, which lives outside the workspace. Unless the user has added a sandbox allow rule for that directory, sandboxed `git` commands fail with `fatal: not a git repository`.
+
+- Check once with `git rev-parse --git-common-dir`. If it succeeds, run local git commands (`status`, `diff`, `log`, `add`, `commit`) sandboxed.
+- If it fails, run local git commands with `BypassSandbox: true` instead of retrying or working blind, and tell the user that the fix is a `write_file(<main-repo>/.git)` allow rule in Antigravity permissions (see `docs/AGENT_ROADMAP.md` item R3).
+- Network git operations (`fetch`, `push`, `./scripts/sync-main.sh`) always need `BypassSandbox: true`.
+
 ## Improvement Roadmap
 Planned agent-effectiveness improvements are tracked in [`docs/AGENT_ROADMAP.md`](docs/AGENT_ROADMAP.md). When working on a roadmap item, update its status and change log there in the same commit.
 
