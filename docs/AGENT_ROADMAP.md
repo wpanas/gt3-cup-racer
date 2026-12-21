@@ -203,4 +203,4 @@ Proposed work:
 - 2026-12-20: R3 in progress: sandbox git workaround documented in `AGENTS.md`.
 - 2026-12-21: Added R13 (zero-warnings rule).
 - 2026-12-21: R3 linked to upstream issue antigravity-cli#1988.
-- 2026-12-21: R1 done: fixed stale paths and profile description in `AGENTS.md`, generalized `.agents/skills/refactor-module/SKILL.md`, and added `quality-ratchet.py check-docs` to `./scripts/check.sh quality`.
+- 2026-12-21: R1 done: fixed stale paths and profile description in `AGENTS.md`, generalized `.agents/skills/refactor-module/SKILL.md`, removed `file_line_caps`/`expect_caps`/`tighten`, and added an independent `./scripts/check.sh docs` drift guard in `.githooks/pre-commit` and `.github/workflows/docs.yml`.
