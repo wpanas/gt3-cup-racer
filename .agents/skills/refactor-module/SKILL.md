@@ -1,17 +1,18 @@
 ---
 name: refactor-module
 description: >-
-  Workflow for refactoring oversized or grandfathered Rust files in this
-  workspace into domain-aligned directory modules under the quality ratchet.
-  Use when splitting a large `.rs` file (such as files in `quality-ratchet.json`
-  `file_line_caps` or `expect_caps`) into a `<module>/` directory tree.
+  Workflow for refactoring large Rust files in this workspace into
+  domain-aligned directory modules under the quality ratchet.
+  Use when splitting any `.rs` file approaching or exceeding the 600-line
+  `max_file_lines` limit in `quality-ratchet.json` into a `<module>/`
+  directory tree.
 ---
 
 # Refactor Module Workflow
 
-Use this procedure when splitting an oversized `.rs` file into a domain-aligned
-`<module>/` directory tree (following `crates/sim/src/track/` and
-`crates/sim/src/car/`).
+Use this procedure when splitting any `.rs` file approaching the 600-line limit
+into a domain-aligned `<module>/` directory tree (following
+`crates/sim/src/track/` and `crates/sim/src/car/`).
 
 ## Steps
 
@@ -42,10 +43,8 @@ Use this procedure when splitting an oversized `.rs` file into a domain-aligned
      submodule.
    - Move end-to-end integration tests to `<name>/tests.rs` (wired via
      `#[cfg(test)] mod tests;` in `mod.rs`) so no file approaches 600 lines.
-6. **Format, tighten ratchet, and verify**:
+6. **Format, verify ratchet, and test**:
    - Remove the old `<name>.rs` file and run `./scripts/cargo.sh fmt --all`.
-   - Run `python3 scripts/quality-ratchet.py tighten` to remove the old file
-     from `file_line_caps` and `expect_caps` in `quality-ratchet.json`.
    - Run `./scripts/check.sh fast` and confirm `sim-bench` metrics match the
      captured baseline.
    - Run `./scripts/check.sh full` (workspace tests, clippy, WASM, coverage).

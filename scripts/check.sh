@@ -14,6 +14,8 @@ run_quality() {
     cargo fmt --all -- --check
     echo "==> [quality] file-size & expect ratchet"
     python3 "$SCRIPT_DIR/quality-ratchet.py" check-files
+    echo "==> [quality] doc drift check"
+    python3 "$SCRIPT_DIR/quality-ratchet.py" check-docs
 }
 
 run_fast() {

@@ -2,8 +2,8 @@
 """Code quality ratchet for gt3-cup-racer.
 
 Enforces:
-- Maximum line count per Rust source file (with grandfathered caps that can only shrink).
-- Per-file budget of #[expect(...)] / #![expect(...)] attributes (can only shrink).
+- Maximum line count per Rust source file (no grandfathered exceptions).
+- Zero #[expect(...)] / #![expect(...)] attributes in crates/**/*.rs.
 - Minimum line-coverage floors for `sim` and `game` from `cargo llvm-cov --json`.
 """
 
@@ -20,6 +20,12 @@ RATCHET_PATH = REPO_ROOT / "quality-ratchet.json"
 CRATES_DIR = REPO_ROOT / "crates"
 
 EXPECT_PATTERN = re.compile(r"#!?\[(?:cfg_attr\([^)]*,\s*)?expect\(")
+DOC_PATH_PREFIXES = ("crates/", "assets/", "docs/", "scripts/", ".githooks/", ".agents/")
+DOC_ROOT_FILES = ("Cargo.toml", "clippy.toml", "rustfmt.toml", "quality-ratchet.json", "AGENTS.md")
+INLINE_CODE_PATTERN = re.compile(r"`([^`\n]+)`")
+SYMBOL_IN_FILE_PATTERN = re.compile(r"`([A-Za-z_][A-Za-z0-9_]*)`\s+in\s+`([^`\n]+)`")
+FENCE_PATTERN = re.compile(r"^\s*```")
+PLACEHOLDER_CHARS = set("<>*?{}[]")
 
 
 def strip_line_comments(text: str) -> str:
@@ -54,55 +60,22 @@ def load_ratchet(path: Path = RATCHET_PATH) -> dict:
 def cmd_check_files(ratchet_path: Path) -> int:
     cfg = load_ratchet(ratchet_path)
     max_lines = int(cfg["max_file_lines"])
-    file_line_caps: dict[str, int] = cfg.get("file_line_caps", {})
-    expect_caps: dict[str, int] = cfg.get("expect_caps", {})
 
     scanned = scan_rust_files()
     errors: list[str] = []
-    opportunities: list[str] = []
 
     for rel, (lines, expects) in scanned.items():
-        line_cap = file_line_caps.get(rel, max_lines)
-        if lines > line_cap:
-            if rel in file_line_caps:
-                errors.append(
-                    f"file-size ratchet violation: {rel} has {lines} lines (frozen cap: {line_cap}). "
-                    "Split the module instead of raising the cap."
-                )
-            else:
-                errors.append(
-                    f"file-size limit violation: {rel} has {lines} lines (max: {max_lines}). "
-                    "Split into smaller modules."
-                )
-        elif rel in file_line_caps and lines < line_cap:
-            opportunities.append(
-                f"[ratchet-opportunity] {rel}: {lines} lines < cap {line_cap}"
+        if lines > max_lines:
+            errors.append(
+                f"file-size limit violation: {rel} has {lines} lines (max: {max_lines}). "
+                "Split into smaller modules."
             )
 
-        expect_cap = expect_caps.get(rel, 0)
-        if expects > expect_cap:
+        if expects > 0:
             errors.append(
-                f"expect-budget violation: {rel} has {expects} #[expect(...)] attributes (cap: {expect_cap}). "
+                f"expect-budget violation: {rel} has {expects} #[expect(...)] attributes (max: 0). "
                 "Fix the lint cleanly instead of adding #[expect]."
             )
-        elif expects < expect_cap:
-            opportunities.append(
-                f"[ratchet-opportunity] {rel}: {expects} #[expect(...)] < cap {expect_cap}"
-            )
-
-    for rel in sorted(set(file_line_caps) - set(scanned)):
-        errors.append(
-            f"stale file_line_caps entry: {rel} does not exist. Run `python3 scripts/quality-ratchet.py tighten`."
-        )
-    for rel in sorted(set(expect_caps) - set(scanned)):
-        errors.append(
-            f"stale expect_caps entry: {rel} does not exist. Run `python3 scripts/quality-ratchet.py tighten`."
-        )
-
-    for hint in opportunities:
-        print(hint)
-    if opportunities:
-        print("[ratchet-opportunity] Run `python3 scripts/quality-ratchet.py tighten` to lock in lower caps.")
 
     if errors:
         for err in errors:
@@ -111,8 +84,7 @@ def cmd_check_files(ratchet_path: Path) -> int:
 
     print(
         f"[quality-ratchet] {len(scanned)} Rust files OK "
-        f"(default max {max_lines} lines, {len(file_line_caps)} grandfathered files, "
-        f"{sum(expect_caps.values())} grandfathered #[expect] attributes)."
+        f"(max {max_lines} lines, 0 #[expect] attributes)."
     )
     return 0
 
@@ -154,38 +126,99 @@ def cmd_check_coverage(ratchet_path: Path, crate_name: str) -> int:
     return 0
 
 
-def cmd_tighten(ratchet_path: Path) -> int:
-    cfg = load_ratchet(ratchet_path)
-    max_lines = int(cfg["max_file_lines"])
-    old_line_caps: dict[str, int] = cfg.get("file_line_caps", {})
-    old_expect_caps: dict[str, int] = cfg.get("expect_caps", {})
+def strip_fenced_blocks(text: str) -> str:
+    """Replaces fenced code block contents with blank lines while preserving line numbers."""
+    in_fence = False
+    out: list[str] = []
+    for line in text.splitlines():
+        if FENCE_PATTERN.match(line):
+            in_fence = not in_fence
+            out.append("")
+        elif in_fence:
+            out.append("")
+        else:
+            out.append(line)
+    return "\n".join(out)
 
-    scanned = scan_rust_files()
-    new_line_caps: dict[str, int] = {}
-    new_expect_caps: dict[str, int] = {}
 
-    for rel, cap in sorted(old_line_caps.items()):
-        if rel not in scanned:
-            continue
-        lines, _ = scanned[rel]
-        tightened = min(cap, lines)
-        if tightened > max_lines:
-            new_line_caps[rel] = tightened
+def extract_repo_path(token: str) -> str | None:
+    """Returns a normalized repo-relative path if token looks like a concrete repo path."""
+    cleaned = token.strip()
+    if not cleaned:
+        return None
+    if cleaned.startswith("./scripts/"):
+        cleaned = cleaned[2:].split()[0]
+    elif " " in cleaned:
+        return None
+    if any(ch in cleaned for ch in PLACEHOLDER_CHARS) or "..." in cleaned:
+        return None
+    cleaned = cleaned.split("#", 1)[0].rstrip("/")
+    if not cleaned:
+        return None
+    if cleaned in DOC_ROOT_FILES:
+        return cleaned
+    if cleaned.startswith(DOC_PATH_PREFIXES):
+        return cleaned
+    return None
 
-    for rel, cap in sorted(old_expect_caps.items()):
-        if rel not in scanned:
-            continue
-        _, expects = scanned[rel]
-        tightened = min(cap, expects)
-        if tightened > 0:
-            new_expect_caps[rel] = tightened
 
-    cfg["file_line_caps"] = new_line_caps
-    cfg["expect_caps"] = new_expect_caps
-    ratchet_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+def doc_files_to_check() -> list[Path]:
+    files: list[Path] = []
+    agents_md = REPO_ROOT / "AGENTS.md"
+    if agents_md.is_file():
+        files.append(agents_md)
+    skills_dir = REPO_ROOT / ".agents" / "skills"
+    if skills_dir.is_dir():
+        files.extend(sorted(skills_dir.rglob("SKILL.md")))
+    return files
+
+
+def cmd_check_docs() -> int:
+    docs = doc_files_to_check()
+    errors: list[str] = []
+    checked_paths = 0
+    checked_symbols = 0
+
+    for doc in docs:
+        rel_doc = doc.relative_to(REPO_ROOT).as_posix()
+        prose = strip_fenced_blocks(doc.read_text(encoding="utf-8"))
+        for line_no, line in enumerate(prose.splitlines(), start=1):
+            for match in INLINE_CODE_PATTERN.finditer(line):
+                repo_path = extract_repo_path(match.group(1))
+                if repo_path is None:
+                    continue
+                checked_paths += 1
+                target = REPO_ROOT / repo_path
+                if not target.exists():
+                    errors.append(
+                        f"doc drift in {rel_doc}:{line_no}: path `{repo_path}` does not exist."
+                    )
+
+            for match in SYMBOL_IN_FILE_PATTERN.finditer(line):
+                symbol = match.group(1)
+                raw_path = match.group(2)
+                repo_path = extract_repo_path(raw_path)
+                if repo_path is None:
+                    continue
+                target = REPO_ROOT / repo_path
+                if not target.exists():
+                    continue
+                checked_symbols += 1
+                sym_re = re.compile(rf"\b{re.escape(symbol)}\b")
+                search_files = sorted(target.rglob("*.rs")) if target.is_dir() else [target]
+                if not any(sym_re.search(f.read_text(encoding="utf-8")) for f in search_files if f.is_file()):
+                    errors.append(
+                        f"doc drift in {rel_doc}:{line_no}: symbol `{symbol}` not found in `{repo_path}`."
+                    )
+
+    if errors:
+        for err in errors:
+            print(f"error: {err}", file=sys.stderr)
+        return 1
+
     print(
-        f"[quality-ratchet] tightened: {len(new_line_caps)} file_line_caps, "
-        f"{sum(new_expect_caps.values())} total expect_caps across {len(new_expect_caps)} files."
+        f"[doc-drift] {len(docs)} doc files OK "
+        f"({checked_paths} paths, {checked_symbols} symbol references verified)."
     )
     return 0
 
@@ -200,20 +233,19 @@ def main() -> int:
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("check-files", help="Check Rust file line limits and #[expect] budgets.")
+    sub.add_parser("check-files", help="Check Rust file line limits and zero #[expect] attributes.")
+    sub.add_parser("check-docs", help="Check repo paths and symbol references in AGENTS.md and SKILL.md files.")
 
     cov_parser = sub.add_parser("check-coverage", help="Check cargo llvm-cov JSON against floor.")
     cov_parser.add_argument("--crate", required=True, help="Crate key in coverage_floors (sim|game)")
 
-    sub.add_parser("tighten", help="Lower file_line_caps and expect_caps when files shrink.")
-
     args = parser.parse_args()
     if args.cmd == "check-files":
         return cmd_check_files(args.config)
+    if args.cmd == "check-docs":
+        return cmd_check_docs()
     if args.cmd == "check-coverage":
         return cmd_check_coverage(args.config, args.crate)
-    if args.cmd == "tighten":
-        return cmd_tighten(args.config)
     return 1
 
 
