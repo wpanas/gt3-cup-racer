@@ -54,7 +54,8 @@ Note: `bevy` in workspace `Cargo.toml` uses `default-features = false` with an e
    ./scripts/check.sh fast
    ```
    Runs:
-   - `cargo fmt --all -- --check` + `quality-ratchet.py check-files` + `quality-ratchet.py check-docs` (`quality`)
+   - `cargo fmt --all -- --check` + `quality-ratchet.py check-files` (`quality`)
+   - `quality-ratchet.py check-docs` runs independently via `./scripts/check.sh docs` (triggered on `.md` changes in `pre-commit` and as its own workflow in `.github/workflows/docs.yml`)
    - `cargo test -p sim` (unit & invariant tests)
    - `cargo run -p sim --bin sim-bench` (2-lap bot telemetry, oversteer/rear-loss verification, determinism check)
    - `cargo clippy -p sim --all-targets -- -D warnings`
@@ -69,7 +70,7 @@ Note: `bevy` in workspace `Cargo.toml` uses `default-features = false` with an e
    - `cargo check -p game --target wasm32-unknown-unknown` (default and `dev-tools`)
    - `cargo llvm-cov` line-coverage ratchet for `sim --lib` and `game --lib` (`./scripts/check.sh coverage`)
 
-   Always run `./scripts/check.sh full` after changes outside `crates/sim` (or when adding new crates or tests) so no crate's tests, lints, or coverage floors are skipped. Other available modes: `quality`, `native`, `wasm`, `coverage`, `web`, `web-release`, `all`.
+   Always run `./scripts/check.sh full` after changes outside `crates/sim` (or when adding new crates or tests) so no crate's tests, lints, or coverage floors are skipped. Other available modes: `quality`, `docs`, `native`, `wasm`, `coverage`, `web`, `web-release`, `all`.
 3. **Full WASM bundle build (`dist/`)**:
    ```sh
    ./scripts/check.sh web
