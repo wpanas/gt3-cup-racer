@@ -93,6 +93,7 @@ Note: `bevy` in workspace `Cargo.toml` uses `default-features = false` with an e
 - **No local paths in tracked files:** Never commit absolute local filesystem paths (such as `/Users/<name>/...` or `/home/<name>/...`). Use placeholders like `<main-repo>` in docs and comments.
 - **Protected `main` history:** `main` cannot be force-pushed or rewritten on GitHub. Always fix forward on a branch/PR instead of attempting to rewrite `main`.
 - Version-controlled Git hooks live in `.githooks/` (`pre-commit`, `pre-merge-commit`, `pre-push`) and are enabled via `./scripts/install-hooks.sh`. Never bypass hooks with `--no-verify`.
+- **Adding or moving checks:** Keep each independent check domain (such as docs) in its own dedicated `.github/workflows/<name>.yml` workflow rather than adding extra outputs or conditional jobs to `.github/workflows/ci.yml`, and verify that both `.githooks/pre-commit` and the workflow actually run on isolated changes to the files being checked (e.g. docs-only commits/PRs).
 - Prefer `git merge --no-ff` so `pre-merge-commit` runs on the merged tree before creating the merge commit; for any fast-forward merge into `main`, run `./scripts/check.sh full` immediately beforehand.
 
 ## Video Proof Capture (Max 720p)
