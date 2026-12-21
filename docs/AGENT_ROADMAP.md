@@ -23,6 +23,7 @@ Status values: `todo` | `in-progress` | `done` | `dropped`
 | R10 | `scripts/doctor.sh` environment check | Small | todo |
 | R11 | Task-specific skills (handling, HUD, props) | Small | todo |
 | R12 | Document persistence side effects | Small | todo |
+| R13 | Zero-warnings rule: agents clean up all warnings | Medium | todo |
 
 ---
 
@@ -173,8 +174,25 @@ Add `.agents/skills/` entries for common workflows:
 Document where `ghost_best.json` (native) and `localStorage` (web) are written,
 which tools/scripts touch them, and how agents avoid polluting local state.
 
+### R13. Zero-warnings rule
+Agents must leave the build with **zero warnings**, including ones they did not
+introduce. Never ignore a warning as "pre-existing" or "unrelated"; fix it in
+the same change (or a small separate commit).
+
+Known warning at creation time: unused imports `GhostCarRoot` and `PlayerCarRoot`
+in `crates/game/src/car_mesh/runtime/hot_reload.rs:8` (shows up in
+`cargo check -p game --target wasm32-unknown-unknown`, not in native clippy).
+
+Proposed work:
+- Add the rule to `AGENTS.md` (next to the Zero-Tolerance Policy).
+- Make the checks enforce it: the wasm step in `check.sh` should fail on warnings
+  (e.g. `RUSTFLAGS="-D warnings"` or `cargo clippy --target wasm32-unknown-unknown
+  -- -D warnings`), and CI should do the same.
+- Fix the existing warning above.
+
 ---
 
 ## Change log
 - 2026-12-20: Roadmap created from agent-effectiveness review.
 - 2026-12-20: R3 in progress: sandbox git workaround documented in `AGENTS.md`.
+- 2026-12-21: Added R13 (zero-warnings rule).
