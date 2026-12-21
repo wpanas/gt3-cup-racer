@@ -85,6 +85,12 @@ Proposed work:
 - Document the limitation and the sanctioned workaround in `AGENTS.md`.
 
 Progress:
+- Upstream bug: https://github.com/google-antigravity/antigravity-cli/issues/1988
+  (sandbox blocks the linked-worktree gitdir). Fix upstream is pending; until then
+  the workaround below applies.
+- Reported workaround: `write_file(<main-repo>/.git)` allow rule, effective on
+  `agy` >= 1.5.30 (a read-only grant is not enough for `git add` / `commit`).
+  Not confirmed in the desktop app yet.
 - [x] Documented in `AGENTS.md` ("Git Inside the Sandbox (Worktrees)").
 - [ ] User adds Antigravity permission allow rule
   `write_file(<main-repo>/.git)` (sandbox mounts
@@ -196,3 +202,4 @@ Proposed work:
 - 2026-12-20: Roadmap created from agent-effectiveness review.
 - 2026-12-20: R3 in progress: sandbox git workaround documented in `AGENTS.md`.
 - 2026-12-21: Added R13 (zero-warnings rule).
+- 2026-12-21: R3 linked to upstream issue antigravity-cli#1988.
