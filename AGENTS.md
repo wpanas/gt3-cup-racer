@@ -14,7 +14,7 @@ Before reading/editing files or starting any task (especially in a newly created
 In a worktree, `.git` is a file pointing to the main repository's `.git/worktrees/<name>` directory, which lives outside the workspace. Unless the user has added a sandbox allow rule for that directory, sandboxed `git` commands fail with `fatal: not a git repository`.
 
 - Check once with `git rev-parse --git-common-dir`. If it succeeds, run local git commands (`status`, `diff`, `log`, `add`, `commit`) sandboxed.
-- If it fails, run local git commands with `BypassSandbox: true` instead of retrying or working blind, and tell the user that the fix is a `write_file(<main-repo>/.git)` allow rule in Antigravity permissions (see `docs/AGENT_ROADMAP.md` item R3).
+- If it fails, run local git commands with `BypassSandbox: true` instead of retrying or working blind. This is a known upstream bug (`google-antigravity/antigravity-cli#1988`); a `write_file(<main-repo>/.git)` allow rule is reported to work around it on `agy` CLI >= 1.5.30 (Linux), not yet confirmed in the desktop app (see `docs/AGENT_ROADMAP.md` item R3).
 - Network git operations (`fetch`, `push`, `./scripts/sync-main.sh`) always need `BypassSandbox: true`.
 
 ## Improvement Roadmap
@@ -89,6 +89,9 @@ Note: `bevy` in workspace `Cargo.toml` uses `default-features = false` with an e
 
 ### Pre-Merge Gate & Zero-Tolerance Policy
 - **Never ignore or dismiss a failing `./scripts/check.sh` check (including `sim-bench` or `clippy`) as "pre-existing" or "unrelated".** All checks must pass green before committing or merging; if `main` is broken, fix it or escalate as a blocker.
+- **Zero-warnings rule:** Never ignore compiler or tool warnings (including `wasm32` warnings) as "pre-existing" or "unrelated". Clean them up in the same change or a small follow-up commit.
+- **No local paths in tracked files:** Never commit absolute local filesystem paths (such as `/Users/<name>/...` or `/home/<name>/...`). Use placeholders like `<main-repo>` in docs and comments.
+- **Protected `main` history:** `main` cannot be force-pushed or rewritten on GitHub. Always fix forward on a branch/PR instead of attempting to rewrite `main`.
 - Version-controlled Git hooks live in `.githooks/` (`pre-commit`, `pre-merge-commit`, `pre-push`) and are enabled via `./scripts/install-hooks.sh`. Never bypass hooks with `--no-verify`.
 - Prefer `git merge --no-ff` so `pre-merge-commit` runs on the merged tree before creating the merge commit; for any fast-forward merge into `main`, run `./scripts/check.sh full` immediately beforehand.
 
