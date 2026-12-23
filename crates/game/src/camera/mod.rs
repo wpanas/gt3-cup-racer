@@ -59,6 +59,7 @@ pub fn spawn_generally_camera(
     };
     let mut entity = commands.spawn((
         Camera3d::default(),
+        bevy::camera::ShadowLodOrigin,
         Projection::Perspective(PerspectiveProjection {
             fov: framing.fov,
             near: 1.0,
@@ -232,6 +233,36 @@ mod tests {
             "Camera X should stay aligned with look_target.x (tf.x={}, look_x={})",
             tf.translation.x,
             cam.look_target.x
+        );
+    }
+
+    #[test]
+    fn spawn_generally_camera_sets_shadow_lod_origin() {
+        let track = Track::stuttgart_cup_ring();
+        let start_s = sim::GameSession::flying_start_s(&track);
+        let car = CarState::at_track_s(&track, start_s, 0.0);
+
+        let mut world = World::new();
+        world.insert_resource(Assets::<Image>::default());
+
+        let mut queue = bevy::ecs::world::CommandQueue::default();
+        let entity = world.resource_scope(|world, mut images: Mut<Assets<Image>>| {
+            let mut commands = Commands::new(&mut queue, world);
+            spawn_generally_camera(
+                &mut commands,
+                &mut images,
+                &car,
+                &track,
+                CameraPreset::Wide,
+                None,
+            )
+        });
+        queue.apply(&mut world);
+
+        assert!(
+            world
+                .entity(entity)
+                .contains::<bevy::camera::ShadowLodOrigin>()
         );
     }
 }
