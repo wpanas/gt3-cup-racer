@@ -1,3 +1,5 @@
+//! Procedural trackside braking-board and apex-bollard placement along the circuit.
+
 use glam::{Quat, Vec2, Vec3};
 
 use crate::track::Track;

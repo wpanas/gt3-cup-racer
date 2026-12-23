@@ -1,3 +1,5 @@
+//! Selectable camera presets (chase, hood, bumper, orbit) and base offsets.
+
 use bevy::prelude::*;
 
 #[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]

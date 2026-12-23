@@ -1,3 +1,5 @@
+//! Parallel `ffmpeg` H.264 MP4 frame pipe and ordered frame writer for `record_proof`.
+
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::io::{BufWriter, Write};

@@ -1,3 +1,5 @@
+//! Standing-start and flying-start run-up initialization and start/finish crossing math.
+
 use crate::car::CarState;
 use crate::track::Track;
 

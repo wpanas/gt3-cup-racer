@@ -1,3 +1,5 @@
+//! Curvature-driven gravel trap and racing-line curb placement.
+
 use super::types::TrackSample;
 
 const CORNER_K: f32 = 0.0125;

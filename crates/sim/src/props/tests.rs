@@ -1,3 +1,5 @@
+//! Unit tests for prop spawning, collisions, shattering, and determinism.
+
 use glam::{Vec2, Vec3};
 
 use crate::car::CarState;

@@ -1,3 +1,5 @@
+//! Shared PBR material palette for grandstand concrete, steel, glass, and crowd.
+
 use bevy::prelude::*;
 
 use super::banner::generate_fascia_banner_texture;

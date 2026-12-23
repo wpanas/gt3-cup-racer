@@ -1,3 +1,5 @@
+//! Shared procedural meshes and PBR materials for braking boards and apex bollards.
+
 use bevy::prelude::*;
 
 const CYLINDER_RESOLUTION: u32 = 10;

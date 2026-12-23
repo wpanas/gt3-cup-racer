@@ -1,3 +1,5 @@
+//! Oriented bounding-box collision resolution against track safety barriers.
+
 use crate::track::TrackProjection;
 
 use super::state::{CAR_HALF_LENGTH, CAR_HALF_WIDTH, CarState};

@@ -1,3 +1,5 @@
+//! Track centerline sampling, point projection, surface classification, and terrain height.
+
 use glam::Vec2;
 
 use super::Track;

@@ -1,3 +1,5 @@
+//! Player car entity hierarchy, wheel assemblies, and ground-decal spawning.
+
 use bevy::{
     camera::visibility::NoFrustumCulling,
     light::{NotShadowCaster, NotShadowReceiver},

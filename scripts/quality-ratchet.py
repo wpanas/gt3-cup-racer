@@ -4,6 +4,7 @@
 Enforces:
 - Maximum line count per Rust source file (no grandfathered exceptions).
 - Zero #[expect(...)] / #![expect(...)] attributes in crates/**/*.rs.
+- Leading //! module doc comment on every file in crates/**/*.rs.
 - Minimum line-coverage floors for `sim` and `game` from `cargo llvm-cov --json`.
 """
 
@@ -37,15 +38,18 @@ def strip_line_comments(text: str) -> str:
     return "\n".join(lines)
 
 
-def scan_rust_files() -> dict[str, tuple[int, int]]:
-    """Returns {posix_rel_path: (line_count, expect_count)} for all crates/**/*.rs files."""
-    results: dict[str, tuple[int, int]] = {}
+def scan_rust_files() -> dict[str, tuple[int, int, bool]]:
+    """Returns {posix_rel_path: (line_count, expect_count, has_module_doc)} for crates/**/*.rs."""
+    results: dict[str, tuple[int, int, bool]] = {}
     for path in sorted(CRATES_DIR.rglob("*.rs")):
         rel = path.relative_to(REPO_ROOT).as_posix()
         text = path.read_text(encoding="utf-8")
-        line_count = len(text.splitlines())
+        lines = text.splitlines()
+        line_count = len(lines)
         expect_count = len(EXPECT_PATTERN.findall(strip_line_comments(text)))
-        results[rel] = (line_count, expect_count)
+        first_line = lines[0].lstrip("\ufeff") if lines else ""
+        has_module_doc = first_line.startswith("//!")
+        results[rel] = (line_count, expect_count, has_module_doc)
     return results
 
 
@@ -64,7 +68,7 @@ def cmd_check_files(ratchet_path: Path) -> int:
     scanned = scan_rust_files()
     errors: list[str] = []
 
-    for rel, (lines, expects) in scanned.items():
+    for rel, (lines, expects, has_module_doc) in scanned.items():
         if lines > max_lines:
             errors.append(
                 f"file-size limit violation: {rel} has {lines} lines (max: {max_lines}). "
@@ -77,6 +81,11 @@ def cmd_check_files(ratchet_path: Path) -> int:
                 "Fix the lint cleanly instead of adding #[expect]."
             )
 
+        if not has_module_doc:
+            errors.append(
+                f"module-doc violation: {rel} must start with a //! module doc comment."
+            )
+
     if errors:
         for err in errors:
             print(f"error: {err}", file=sys.stderr)
@@ -84,7 +93,7 @@ def cmd_check_files(ratchet_path: Path) -> int:
 
     print(
         f"[quality-ratchet] {len(scanned)} Rust files OK "
-        f"(max {max_lines} lines, 0 #[expect] attributes)."
+        f"(max {max_lines} lines, 0 #[expect] attributes, all have //! module docs)."
     )
     return 0
 
@@ -167,6 +176,9 @@ def doc_files_to_check() -> list[Path]:
     agents_md = REPO_ROOT / "AGENTS.md"
     if agents_md.is_file():
         files.append(agents_md)
+    game_readme = REPO_ROOT / "crates" / "game" / "README.md"
+    if game_readme.is_file():
+        files.append(game_readme)
     skills_dir = REPO_ROOT / ".agents" / "skills"
     if skills_dir.is_dir():
         files.extend(sorted(skills_dir.rglob("SKILL.md")))
@@ -233,8 +245,14 @@ def main() -> int:
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("check-files", help="Check Rust file line limits and zero #[expect] attributes.")
-    sub.add_parser("check-docs", help="Check repo paths and symbol references in AGENTS.md and SKILL.md files.")
+    sub.add_parser(
+        "check-files",
+        help="Check Rust file line limits, zero #[expect] attributes, and //! module docs.",
+    )
+    sub.add_parser(
+        "check-docs",
+        help="Check repo paths and symbol references in AGENTS.md, crates/game/README.md, and SKILL.md files.",
+    )
 
     cov_parser = sub.add_parser("check-coverage", help="Check cargo llvm-cov JSON against floor.")
     cov_parser.add_argument("--crate", required=True, help="Crate key in coverage_floors (sim|game)")

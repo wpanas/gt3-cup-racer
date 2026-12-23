@@ -1,3 +1,5 @@
+//! Barrier-impact camera trauma shake and vignette flash state.
+
 use bevy::prelude::*;
 
 /// Impacts below this barrier normal speed (m/s) are ignored (matches the audio thud).

@@ -1,3 +1,5 @@
+//! Procedural curb rumble, grass, gravel, and speed-dependent wind noise voice.
+
 use core::f32::consts::TAU;
 
 use super::FrameNoise;

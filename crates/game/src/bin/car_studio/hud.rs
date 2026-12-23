@@ -1,3 +1,5 @@
+//! On-screen studio controls overlay HUD for interactive `car_studio` sessions.
+
 use bevy::prelude::*;
 use game::car_mesh::CarDesignHotReload;
 

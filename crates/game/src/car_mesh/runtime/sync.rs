@@ -1,3 +1,5 @@
+//! Per-frame player and ghost car transforms, wheel spin, brake glow, and exhaust flames.
+
 use bevy::prelude::*;
 use sim::{CarState, GhostSample};
 

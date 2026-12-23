@@ -1,3 +1,5 @@
+//! Ghost lap recording, cubic/linear interpolation, and JSON serialization.
+
 use serde::{Deserialize, Serialize};
 
 use crate::car::{CarState, wrap_angle};

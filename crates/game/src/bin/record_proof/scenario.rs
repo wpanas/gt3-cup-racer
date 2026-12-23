@@ -1,3 +1,5 @@
+//! Automated driving-scenario input generators for `record_proof` clips.
+
 use bevy::prelude::Resource;
 use sim::{BotDriver, CarInput, GameSession, GhostRecording, SessionEvent, Track};
 

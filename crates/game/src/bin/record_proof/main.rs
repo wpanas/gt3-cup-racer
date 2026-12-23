@@ -1,3 +1,5 @@
+//! Entry point for the headless deterministic MP4 proof-video recorder (`record_proof`).
+
 #[cfg(target_arch = "wasm32")]
 fn main() {}
 

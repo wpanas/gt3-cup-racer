@@ -1,3 +1,5 @@
+//! Procedural stadium fascia banner texture generator with checkered trim and text.
+
 use bevy::{
     asset::RenderAssetUsages,
     image::{ImageAddressMode, ImageSamplerDescriptor},

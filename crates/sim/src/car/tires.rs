@@ -1,3 +1,5 @@
+//! Axle load transfer, surface sampling, and lateral/longitudinal tire force model.
+
 use crate::track::{Track, TrackProjection};
 
 use super::StepKinematics;

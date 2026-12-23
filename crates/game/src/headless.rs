@@ -1,3 +1,5 @@
+//! Headless `Bevy` app builder and offscreen GPU render-target capture helpers.
+
 use std::time::Duration;
 
 use bevy::{

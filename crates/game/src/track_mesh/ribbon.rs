@@ -1,3 +1,5 @@
+//! Track-aligned quad ribbon mesh builder (`RibbonBuffers`) and mesh-merge helper.
+
 use bevy::{
     asset::RenderAssetUsages,
     mesh::{Indices, PrimitiveTopology, VertexAttributeValues},

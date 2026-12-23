@@ -1,3 +1,5 @@
+//! Lap completion handling, best-lap promotion, and ghost-recording updates.
+
 use crate::ghost::{GHOST_SAMPLE_INTERVAL, GhostRecording, GhostSample};
 
 use super::GameSession;

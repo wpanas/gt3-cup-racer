@@ -1,3 +1,5 @@
+//! Zero-allocation biquad filters, telemetry smoothing, master bus, and PRNG helpers.
+
 use core::f32::consts::TAU;
 
 use super::bridge::AudioTelemetry;

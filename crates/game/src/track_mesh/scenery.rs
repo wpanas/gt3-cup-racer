@@ -1,3 +1,5 @@
+//! Floodlight towers, conforming light pools, marshal panels, and corner chevrons.
+
 use bevy::{
     asset::RenderAssetUsages,
     light::NotShadowCaster,

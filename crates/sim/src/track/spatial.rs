@@ -1,3 +1,5 @@
+//! Flat CSR 2D spatial hash grid accelerating closest-sample track lookups.
+
 use glam::Vec2;
 
 use super::types::TrackSample;

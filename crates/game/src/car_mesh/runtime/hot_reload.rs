@@ -1,3 +1,5 @@
+//! File-watcher resource and live car-respawn system for `car_design.json` hot-reload.
+
 use std::path::PathBuf;
 use std::time::SystemTime;
 
@@ -5,6 +7,7 @@ use bevy::prelude::*;
 use sim::CarParams;
 
 use super::super::design::{CarDesign, DEFAULT_CAR_DESIGN_PATH};
+#[cfg(any(not(target_arch = "wasm32"), test))]
 use super::components::{GhostCarRoot, PlayerCarRoot};
 use super::ghost::spawn_ghost_car_with_design;
 use super::spawn::spawn_player_car_with_design;

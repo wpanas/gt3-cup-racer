@@ -1,3 +1,5 @@
+//! Lighting, livery, and PBR material configuration schemas (`CarDesign` sub-structs).
+
 use serde::{Deserialize, Serialize};
 
 use super::{clamp_finite, clamp_hdr_rgb, clamp_rgb};

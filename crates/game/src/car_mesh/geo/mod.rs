@@ -1,3 +1,5 @@
+//! Procedural car geometry submodules and ghost-mesh assembly helpers.
+
 pub mod aero;
 pub mod body;
 pub mod cabin;

@@ -1,3 +1,5 @@
+//! Offline audio sample accumulator and WAV/PCM pipe helpers for `record_proof`.
+
 use bevy::prelude::Resource;
 use game::audio::{AudioTelemetry, RaceAudioSynth, SAMPLE_RATE};
 use sim::{GameSession, SessionEvent};

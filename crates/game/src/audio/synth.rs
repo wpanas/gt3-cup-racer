@@ -1,3 +1,5 @@
+//! Pure-Rust procedural stereo racing audio synthesizer (`RaceAudioSynth`).
+
 use super::CONTROL_BLOCK_FRAMES;
 use super::bridge::AudioTelemetry;
 use super::dsp::{MasterBus, SmoothedTelemetry, XorShift32};

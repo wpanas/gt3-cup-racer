@@ -1,3 +1,5 @@
+//! Ring-buffered luminous cyan holographic ribbon trail behind the ghost car.
+
 use bevy::prelude::*;
 use sim::Track;
 

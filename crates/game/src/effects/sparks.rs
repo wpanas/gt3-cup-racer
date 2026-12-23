@@ -1,3 +1,5 @@
+//! Barrier-impact spark particle burst spawning and ballistic update system.
+
 use bevy::{
     light::{NotShadowCaster, NotShadowReceiver},
     prelude::*,

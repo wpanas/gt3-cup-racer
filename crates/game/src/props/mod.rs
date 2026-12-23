@@ -1,3 +1,5 @@
+//! Trackside prop asset, spawning, and physics-synchronization module.
+
 mod assets;
 mod spawn;
 mod sync;

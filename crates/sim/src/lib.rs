@@ -1,3 +1,5 @@
+//! Pure-Rust deterministic racing simulation crate (`sim`) with zero rendering dependencies.
+
 #![warn(
     clippy::expect_used,
     clippy::too_many_arguments,

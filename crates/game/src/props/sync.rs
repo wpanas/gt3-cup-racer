@@ -1,3 +1,5 @@
+//! Per-frame transform and shattered-debris synchronization from `sim` prop state.
+
 use std::collections::HashMap;
 
 use bevy::{light::NotShadowCaster, prelude::*};

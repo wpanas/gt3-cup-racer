@@ -1,3 +1,5 @@
+//! Sculpted GT Cup body shell, underbody floorpan, wheel wells, and front grille meshes.
+
 use bevy::prelude::*;
 use std::f32::consts::PI;
 

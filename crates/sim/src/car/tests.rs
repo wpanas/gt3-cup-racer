@@ -1,3 +1,5 @@
+//! Unit and handling-invariant tests for the vehicle physics model.
+
 use glam::Vec2;
 
 use crate::track::{SurfaceType, Track};

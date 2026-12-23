@@ -1,3 +1,5 @@
+//! Stadium grandstand placement, spawning, and crowd animation module.
+
 mod animation;
 mod architecture;
 mod banner;

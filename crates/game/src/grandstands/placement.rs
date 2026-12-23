@@ -1,3 +1,5 @@
+//! Curvature-aware trackside grandstand layout and collision-free placement.
+
 use std::f32::consts::PI;
 
 use bevy::prelude::*;

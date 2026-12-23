@@ -1,3 +1,5 @@
+//! Ring-buffered paved-surface tire skidmark quad pool and sync system.
+
 use bevy::prelude::*;
 use sim::{CarParams, CarState, Track};
 

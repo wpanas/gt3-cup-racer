@@ -1,3 +1,5 @@
+//! Dynamic car state, driver inputs, collision extents, and road-slope helpers.
+
 use glam::Vec2;
 
 use crate::track::{SurfaceType, Track, TrackProjection};

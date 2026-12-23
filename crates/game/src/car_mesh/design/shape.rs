@@ -1,3 +1,5 @@
+//! Body, cabin, aero, and wheel dimension schemas for `CarDesign`.
+
 use serde::{Deserialize, Serialize};
 
 use super::clamp_finite;

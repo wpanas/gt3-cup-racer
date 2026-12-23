@@ -1,3 +1,5 @@
+//! Persistent grass and gravel wheel-rut ribbon pools and sync system.
+
 use bevy::prelude::*;
 use sim::{CarParams, CarState, SurfaceType, Track};
 

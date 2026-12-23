@@ -1,3 +1,5 @@
+//! Automated bot telemetry, oversteer, and determinism benchmark CLI (`sim_bench`).
+
 #![warn(
     clippy::expect_used,
     clippy::too_many_arguments,

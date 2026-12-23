@@ -1,3 +1,5 @@
+//! Closed spline resampling, elevation smoothing, and banking interpolation.
+
 use glam::Vec2;
 
 use super::types::TrackSample;

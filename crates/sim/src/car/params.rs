@@ -1,3 +1,5 @@
+//! Tunable vehicle handling, suspension, and powertrain parameters (`CarParams`).
+
 /// Default slide-stabilization gain (1/s) used as the baseline scale for `CarParams::slide_stability`.
 pub(crate) const DEFAULT_SLIDE_STABILITY: f32 = 4.2;
 

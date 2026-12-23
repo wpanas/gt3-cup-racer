@@ -1,3 +1,5 @@
+//! Audio voice submodules and shared per-frame white-noise pair.
+
 pub(super) mod crowd;
 pub(super) mod engine;
 pub(super) mod events;

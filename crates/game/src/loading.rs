@@ -1,3 +1,5 @@
+//! Staged asset/scene initialization state machine (`AppState`) and loading screen UI.
+
 use bevy::prelude::*;
 
 #[cfg(feature = "dev-tools")]

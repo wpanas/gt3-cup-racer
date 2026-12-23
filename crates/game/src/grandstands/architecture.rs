@@ -1,3 +1,5 @@
+//! Stepped grandstand seating, roof canopy, VIP box, and stair geometry builders.
+
 use bevy::{light::NotShadowCaster, prelude::*};
 
 use super::{materials::GrandstandMaterials, placement::GrandstandPlacement};

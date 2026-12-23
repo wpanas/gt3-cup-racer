@@ -1,3 +1,5 @@
+//! Surface types, track samples, and point-projection result types.
+
 use glam::{Vec2, Vec3};
 
 /// Surface under a tire or car center.

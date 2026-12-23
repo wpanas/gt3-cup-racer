@@ -1,3 +1,5 @@
+//! Native file and browser `localStorage` persistence for best ghost lap recordings.
+
 use sim::GhostRecording;
 
 #[cfg(not(target_arch = "wasm32"))]

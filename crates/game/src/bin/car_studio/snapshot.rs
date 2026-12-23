@@ -1,3 +1,5 @@
+//! Headless offscreen multi-angle PNG contact-sheet and single-shot renderer for `car_studio`.
+
 use std::error::Error;
 use std::path::PathBuf;
 use std::sync::mpsc;

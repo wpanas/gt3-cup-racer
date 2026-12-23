@@ -1,3 +1,5 @@
+//! Car-to-prop impact detection, domino collisions, and barrier bounce physics.
+
 use glam::{Vec2, Vec3};
 
 use crate::car::{CAR_BOUNDING_RADIUS, CAR_HALF_LENGTH, CAR_HALF_WIDTH};

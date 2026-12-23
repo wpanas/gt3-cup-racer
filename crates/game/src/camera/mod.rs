@@ -1,3 +1,5 @@
+//! Camera preset, framing, and barrier-impact shake plugin exports.
+
 mod framing;
 mod preset;
 mod shake;

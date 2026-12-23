@@ -1,3 +1,5 @@
+//! Data types for trackside props, impact events, and debris chunks.
+
 use glam::{Quat, Vec2, Vec3};
 
 pub(crate) const INITIAL_RNG_STATE: u64 = 0x5EED_CAFE_BABE_1337;

@@ -1,3 +1,5 @@
+//! Live handling-preset drawer UI and JSON hot-reload for native dev builds.
+
 use std::path::PathBuf;
 use std::time::SystemTime;
 
