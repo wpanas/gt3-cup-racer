@@ -8,6 +8,7 @@ use game::{
     camera::{self, CameraPreset, ChaseCamera, ImpactShake},
     configure_scene_resources, effects,
     loading::AppState,
+    pause::PauseState,
     persistence, register_prop_impacts, register_wall_impact, register_wall_sparks,
 };
 use sim::{CarInput, GameSession, SessionEvent, Track};
@@ -43,16 +44,22 @@ fn main() {
     app.add_systems(Startup, configure_virtual_time_clamp)
         .add_systems(
             FixedUpdate,
-            step_simulation.run_if(in_state(AppState::Playing)),
+            step_simulation
+                .run_if(in_state(AppState::Playing))
+                .run_if(in_state(PauseState::Running)),
         )
         .add_systems(
             Update,
-            (handle_restart, handle_camera_toggle).run_if(in_state(AppState::Playing)),
+            (handle_restart, handle_camera_toggle)
+                .run_if(in_state(AppState::Playing))
+                .run_if(in_state(PauseState::Running)),
         );
     #[cfg(feature = "dev-tools")]
     app.add_systems(
         Update,
-        dev_presets::handle_dev_preset_input_system.run_if(in_state(AppState::Playing)),
+        dev_presets::handle_dev_preset_input_system
+            .run_if(in_state(AppState::Playing))
+            .run_if(in_state(PauseState::Running)),
     );
     app.run();
 }

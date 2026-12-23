@@ -24,6 +24,11 @@ pub(in crate::audio) struct EventsVoice {
     chime_duration: f32,
     chime_is_new_best: bool,
     chime_phase: f32,
+
+    beep_timer: f32,
+    beep_duration: f32,
+    beep_freq: f32,
+    beep_phase: f32,
 }
 
 impl EventsVoice {
@@ -49,6 +54,10 @@ impl EventsVoice {
             chime_duration: 0.0,
             chime_is_new_best: false,
             chime_phase: 0.0,
+            beep_timer: 0.0,
+            beep_duration: 0.0,
+            beep_freq: 0.0,
+            beep_phase: 0.0,
         }
     }
 
@@ -80,6 +89,13 @@ impl EventsVoice {
         self.chime_phase = 0.0;
     }
 
+    pub fn trigger_countdown_beep(&mut self, is_go: bool) {
+        self.beep_freq = if is_go { 1174.66 } else { 587.33 };
+        self.beep_duration = if is_go { 0.26 } else { 0.14 };
+        self.beep_timer = self.beep_duration;
+        self.beep_phase = 0.0;
+    }
+
     pub fn reset(&mut self) {
         self.impact_env = 0.0;
         self.impact_cooldown = 0.0;
@@ -87,6 +103,7 @@ impl EventsVoice {
         self.prop_impact_cooldown = 0.0;
         self.prop_impact_broke = false;
         self.chime_timer = 0.0;
+        self.beep_timer = 0.0;
 
         self.impact_lp.reset();
         self.prop_impact_bp.reset();
@@ -135,6 +152,19 @@ impl EventsVoice {
             0.0
         };
 
-        impact_out + prop_out + chime_out
+        let beep_out = if self.beep_timer > 0.0 {
+            let elapsed = self.beep_duration - self.beep_timer;
+            self.beep_phase = (self.beep_phase + self.beep_freq * dt).fract();
+            self.beep_timer = (self.beep_timer - dt).max(0.0);
+
+            let attack = (elapsed / 0.004).clamp(0.0, 1.0);
+            let decay = (1.0 - (elapsed / self.beep_duration).clamp(0.0, 1.0)).powf(1.5);
+            let tone = (TAU * self.beep_phase).sin() + 0.15 * (TAU * 2.0 * self.beep_phase).sin();
+            tone * attack * decay * 0.26
+        } else {
+            0.0
+        };
+
+        impact_out + prop_out + chime_out + beep_out
     }
 }

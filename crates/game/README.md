@@ -16,7 +16,7 @@ Thin Bevy `0.20.1` rendering, audio, HUD, camera, and persistence shell over `cr
 | Track mesh | `crates/game/src/track_mesh/` | Track asphalt ribbon, curbs, gravel, terrain mesh, safety barriers, pit complex, gantry, floodlights, and scenic structures. |
 | Trackside props | `crates/game/src/props/` | Meshes, materials, spawning, and physics-synced transforms/debris for braking boards and apex bollards. |
 | Textures & wet asphalt | `crates/game/src/textures/`, `crates/game/src/wet_asphalt.rs` | Procedural PBR surface textures, particle sprites, HDR night-stadium IBL cubemap, and wet-asphalt reflection shader uniform sync. |
-| Loading & dev presets | `crates/game/src/loading.rs`, `crates/game/src/dev_presets.rs` | Staged asset/scene loading screen and live handling-preset drawer/hot-reload for native dev builds. |
+| Loading, pause & dev presets | `crates/game/src/loading.rs`, `crates/game/src/pause/`, `crates/game/src/dev_presets.rs` | Staged asset/scene loading screen, pause menu & 3-second resume countdown, and live handling-preset drawer/hot-reload for native dev builds. |
 | Persistence | `crates/game/src/persistence.rs` | Native file and browser `localStorage` persistence for best ghost lap recordings. |
 | Headless & binaries | `crates/game/src/headless.rs`, `crates/game/src/png.rs`, `crates/game/src/bin/car_studio/`, `crates/game/src/bin/record_proof/` | Offscreen GPU render target helpers, PNG encoder, interactive/snapshot `car_studio` tool, and headless MP4 `record_proof` recorder. |
 

@@ -22,7 +22,7 @@ Automated perceptual visual regression check for car snapshots and proof posters
 Options:
   --update               Regenerate compressed reference PNGs in tests/visual-refs/
   --threshold <float>    Minimum SSIM score to pass (default: 0.985)
-  --only <name>          Run a single target: car_sheet | race | oversteer | off_track | curb_cut | ghost_finish | wall_impact | debris | loading | overview
+  --only <name>          Run a single target: car_sheet | race | oversteer | off_track | curb_cut | ghost_finish | wall_impact | debris | loading | overview | pause_menu | pause_countdown
   -h, --help             Show this help message
 EOF
 }
@@ -71,7 +71,7 @@ if ! command -v python3 >/dev/null 2>&1; then
     exit 1
 fi
 
-TARGETS=(car_sheet race oversteer off_track curb_cut ghost_finish wall_impact debris loading overview)
+TARGETS=(car_sheet race oversteer off_track curb_cut ghost_finish wall_impact debris loading overview pause_menu pause_countdown)
 if [[ -n "$ONLY" ]]; then
     local_match=0
     for t in "${TARGETS[@]}"; do
@@ -142,6 +142,14 @@ render_target() {
         overview)
             cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
                 --scenario race --camera overview --skip 10.0 --duration 1.5 --fps 15 --poster "$out_png" --poster-only >/dev/null
+            ;;
+        pause_menu)
+            cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
+                --scenario pause --duration 2.8 --fps 15 --poster "$out_png" --poster-only >/dev/null
+            ;;
+        pause_countdown)
+            cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
+                --scenario pause --duration 5.0 --fps 15 --poster "$out_png" --poster-only >/dev/null
             ;;
     esac
 }

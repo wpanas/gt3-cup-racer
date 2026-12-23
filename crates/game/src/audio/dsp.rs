@@ -113,6 +113,7 @@ pub(super) struct SmoothedTelemetry {
     pub grass: f32,
     pub gravel: f32,
     pub mute_gain: f32,
+    pub pause_gain: f32,
     pub racing_gain: f32,
 }
 
@@ -133,14 +134,17 @@ impl SmoothedTelemetry {
             grass: 0.0,
             gravel: 0.0,
             mute_gain: 1.0,
+            pause_gain: 1.0,
             racing_gain: 0.55,
         }
     }
 
     pub fn reset(&mut self) {
         let mute_gain = self.mute_gain;
+        let pause_gain = self.pause_gain;
         *self = Self::new();
         self.mute_gain = mute_gain;
+        self.pause_gain = pause_gain;
     }
 
     pub fn step(&mut self, telemetry: &AudioTelemetry, dt: f32) {
@@ -164,6 +168,8 @@ impl SmoothedTelemetry {
 
         let target_mute = if telemetry.muted { 0.0 } else { 1.0 };
         self.mute_gain += (target_mute - self.mute_gain) * mute_alpha;
+        let target_pause = if telemetry.paused { 0.0 } else { 1.0 };
+        self.pause_gain += (target_pause - self.pause_gain) * mute_alpha;
         let target_racing = if telemetry.is_racing { 1.0 } else { 0.55 };
         self.racing_gain += (target_racing - self.racing_gain) * med_alpha;
     }

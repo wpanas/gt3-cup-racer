@@ -35,6 +35,7 @@ pub struct AudioTelemetry {
     pub crowd_proximity: f32,
     pub finish_hype: f32,
     pub is_racing: bool,
+    pub paused: bool,
     pub muted: bool,
 }
 
@@ -58,6 +59,7 @@ impl Default for AudioTelemetry {
             crowd_proximity: 0.0,
             finish_hype: 0.0,
             is_racing: false,
+            paused: false,
             muted: false,
         }
     }
@@ -116,6 +118,7 @@ impl AudioTelemetry {
             crowd_proximity: crate::grandstands::crowd_proximity_in(placements, session.car.pos),
             finish_hype: crate::grandstands::finish_approach_hype(session),
             is_racing: session.run_state != RunState::Ready,
+            paused: false,
             muted,
         }
     }
@@ -156,6 +159,7 @@ pub struct SharedAudioState {
     crowd_proximity: AtomicF32,
     finish_hype: AtomicF32,
     is_racing: AtomicBool,
+    paused: AtomicBool,
     muted: AtomicBool,
     wall_impact_seq: AtomicU32,
     wall_impact_speed: AtomicF32,
@@ -164,6 +168,8 @@ pub struct SharedAudioState {
     prop_impact_broke: AtomicBool,
     lap_seq: AtomicU32,
     lap_is_new_best: AtomicBool,
+    countdown_beep_seq: AtomicU32,
+    countdown_beep_is_go: AtomicBool,
     reset_seq: AtomicU32,
 }
 
@@ -188,6 +194,7 @@ impl Default for SharedAudioState {
             crowd_proximity: AtomicF32::new(def.crowd_proximity),
             finish_hype: AtomicF32::new(def.finish_hype),
             is_racing: AtomicBool::new(def.is_racing),
+            paused: AtomicBool::new(def.paused),
             muted: AtomicBool::new(def.muted),
             wall_impact_seq: AtomicU32::new(0),
             wall_impact_speed: AtomicF32::new(0.0),
@@ -196,6 +203,8 @@ impl Default for SharedAudioState {
             prop_impact_broke: AtomicBool::new(false),
             lap_seq: AtomicU32::new(0),
             lap_is_new_best: AtomicBool::new(false),
+            countdown_beep_seq: AtomicU32::new(0),
+            countdown_beep_is_go: AtomicBool::new(false),
             reset_seq: AtomicU32::new(0),
         }
     }
@@ -220,6 +229,7 @@ impl SharedAudioState {
         self.crowd_proximity.store(t.crowd_proximity);
         self.finish_hype.store(t.finish_hype);
         self.is_racing.store(t.is_racing, Ordering::Relaxed);
+        self.paused.store(t.paused, Ordering::Relaxed);
         self.muted.store(t.muted, Ordering::Relaxed);
     }
 
@@ -242,6 +252,7 @@ impl SharedAudioState {
             crowd_proximity: self.crowd_proximity.load(),
             finish_hype: self.finish_hype.load(),
             is_racing: self.is_racing.load(Ordering::Relaxed),
+            paused: self.paused.load(Ordering::Relaxed),
             muted: self.muted.load(Ordering::Relaxed),
         }
     }
@@ -278,6 +289,15 @@ impl AudioControl {
         self.shared.lap_seq.fetch_add(1, Ordering::Release);
     }
 
+    pub fn trigger_countdown_beep(&self, is_go: bool) {
+        self.shared
+            .countdown_beep_is_go
+            .store(is_go, Ordering::Relaxed);
+        self.shared
+            .countdown_beep_seq
+            .fetch_add(1, Ordering::Release);
+    }
+
     pub fn trigger_reset(&self) {
         self.shared.reset_seq.fetch_add(1, Ordering::Release);
     }
@@ -302,6 +322,7 @@ pub struct RaceAudioDecoder {
     seen_wall_seq: u32,
     seen_prop_seq: u32,
     seen_lap_seq: u32,
+    seen_countdown_beep_seq: u32,
     seen_reset_seq: u32,
 }
 
@@ -310,6 +331,7 @@ impl RaceAudioDecoder {
         let seen_wall_seq = shared.wall_impact_seq.load(Ordering::Acquire);
         let seen_prop_seq = shared.prop_impact_seq.load(Ordering::Acquire);
         let seen_lap_seq = shared.lap_seq.load(Ordering::Acquire);
+        let seen_countdown_beep_seq = shared.countdown_beep_seq.load(Ordering::Acquire);
         let seen_reset_seq = shared.reset_seq.load(Ordering::Acquire);
         let mut synth = RaceAudioSynth::new(SAMPLE_RATE);
         synth.update_telemetry(shared.load_telemetry());
@@ -322,6 +344,7 @@ impl RaceAudioDecoder {
             seen_wall_seq,
             seen_prop_seq,
             seen_lap_seq,
+            seen_countdown_beep_seq,
             seen_reset_seq,
         }
     }
@@ -355,6 +378,13 @@ impl RaceAudioDecoder {
             self.seen_lap_seq = lap_seq;
             let is_new_best = self.shared.lap_is_new_best.load(Ordering::Relaxed);
             self.synth.trigger_lap_complete(is_new_best);
+        }
+
+        let beep_seq = self.shared.countdown_beep_seq.load(Ordering::Acquire);
+        if beep_seq != self.seen_countdown_beep_seq {
+            self.seen_countdown_beep_seq = beep_seq;
+            let is_go = self.shared.countdown_beep_is_go.load(Ordering::Relaxed);
+            self.synth.trigger_countdown_beep(is_go);
         }
     }
 }
@@ -457,6 +487,7 @@ mod tests {
             crowd_proximity: 0.6,
             finish_hype: 0.4,
             is_racing: true,
+            paused: true,
             muted: false,
         };
         control.push_telemetry(telemetry);
@@ -464,6 +495,7 @@ mod tests {
         assert!((loaded.rpm - 6750.0).abs() < 1e-6);
         assert_eq!(loaded.gear, 4);
         assert!(loaded.is_racing);
+        assert!(loaded.paused);
         assert!(!loaded.muted);
 
         control.set_muted(true);
@@ -492,6 +524,8 @@ mod tests {
         control.trigger_wall_impact(14.0);
         control.trigger_prop_impact(18.0, true);
         control.trigger_lap_complete(true);
+        control.trigger_countdown_beep(false);
+        control.trigger_countdown_beep(true);
 
         // Drain more than CONTROL_BLOCK_FRAMES stereo frames so poll_shared_state runs.
         for _ in 0..(CONTROL_BLOCK_FRAMES * 4) {

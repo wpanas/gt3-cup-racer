@@ -62,6 +62,32 @@ impl ProofAudioRecorder {
         }
     }
 
+    pub(crate) fn record_paused_step(&mut self, session: &GameSession, dt: f32) {
+        if !self.enabled {
+            return;
+        }
+        let mut telemetry = AudioTelemetry::from_session(session, false);
+        telemetry.paused = true;
+        self.synth.update_telemetry(telemetry);
+
+        let exact_frames = f64::from(dt) * f64::from(SAMPLE_RATE) + self.sample_remainder;
+        let num_frames = exact_frames.floor() as usize;
+        self.sample_remainder = exact_frames - (num_frames as f64);
+
+        self.samples.reserve(num_frames * 2);
+        for _ in 0..num_frames {
+            let [l, r] = self.synth.next_stereo_frame();
+            self.samples.push(l);
+            self.samples.push(r);
+        }
+    }
+
+    pub(crate) fn trigger_countdown_beep(&mut self, is_go: bool) {
+        if self.enabled {
+            self.synth.trigger_countdown_beep(is_go);
+        }
+    }
+
     pub(crate) fn samples(&self) -> &[f32] {
         &self.samples
     }

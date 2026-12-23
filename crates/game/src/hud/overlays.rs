@@ -69,6 +69,14 @@ pub(super) fn spawn_top_right_hints(commands: &mut Commands) {
                 },
                 TextColor(SUBTLE_TEXT),
             ));
+            row.spawn((
+                Text::new("[Q] Pause"),
+                TextFont {
+                    font_size: FontSize::Px(14.0),
+                    ..default()
+                },
+                TextColor(SUBTLE_TEXT),
+            ));
         });
 }
 
@@ -110,7 +118,7 @@ pub(super) fn spawn_start_prompt(commands: &mut Commands) {
                     ));
                     card.spawn((
                         Text::new(
-                            "A / D Steer   •   S Brake   •   C Camera   •   M Mute   •   R Restart",
+                            "A / D Steer   •   S Brake   •   C Camera   •   M Mute   •   R Restart   •   Q Pause",
                         ),
                         TextFont {
                             font_size: FontSize::Px(14.0),
