@@ -11,12 +11,6 @@ on:
       - '.github/workflows/visual.yml'
   pull_request:
     branches: [main]
-    paths:
-      - 'crates/**'
-      - 'assets/**'
-      - 'scripts/visual-check.sh'
-      - 'tests/visual-refs/**'
-      - '.github/workflows/visual.yml'
   workflow_dispatch:
 
 concurrency:
@@ -28,8 +22,33 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
+  changes:
+    name: Detect visual changes
+    runs-on: ubuntu-latest
+    outputs:
+      visual: ${{ steps.filter.outputs.visual }}
+    steps:
+      - name: Checkout repository
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Check for visual-relevant changes
+        id: filter
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "visual=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}" | grep -qE '^(crates/|assets/|scripts/visual-check\.sh$|tests/visual-refs/|\.github/workflows/visual\.yml$)'; then
+            echo "visual=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "visual=false" >> "$GITHUB_OUTPUT"
+          fi
+
   visual:
     name: Headless visual regression (SSIM)
+    needs: changes
+    if: needs.changes.outputs.visual == 'true'
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/wpanas/gt3-cup-racer-ci:latest
