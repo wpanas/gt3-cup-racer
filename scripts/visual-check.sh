@@ -10,6 +10,7 @@ cd "$REPO_ROOT"
 REF_DIR="$REPO_ROOT/tests/visual-refs"
 PROOFS_DIR="$REPO_ROOT/proofs"
 THRESHOLD="${VISUAL_SSIM_THRESHOLD:-0.985}"
+JOBS="${VISUAL_JOBS:-}"
 UPDATE=0
 ONLY=""
 
@@ -23,6 +24,7 @@ Options:
   --update               Regenerate compressed reference PNGs in tests/visual-refs/
   --threshold <float>    Minimum SSIM score to pass (default: 0.985)
   --only <name>          Run a single target: car_sheet | race | oversteer | off_track | curb_cut | ghost_finish | wall_impact | debris | loading | overview | pause_menu | pause_countdown | pause_tracks | zandvoort_race | zandvoort_overview
+  --jobs <n>             Max concurrent render/check workers (default: auto, up to 4)
   -h, --help             Show this help message
 EOF
 }
@@ -49,6 +51,14 @@ while [[ $# -gt 0 ]]; do
             ONLY="$2"
             shift 2
             ;;
+        --jobs)
+            if [[ $# -lt 2 ]]; then
+                echo "Error: --jobs requires a positive integer" >&2
+                exit 2
+            fi
+            JOBS="$2"
+            shift 2
+            ;;
         -h|--help)
             print_usage
             exit 0
@@ -71,7 +81,8 @@ if ! command -v python3 >/dev/null 2>&1; then
     exit 1
 fi
 
-TARGETS=(car_sheet race oversteer off_track curb_cut ghost_finish wall_impact debris loading overview pause_menu pause_countdown pause_tracks zandvoort_race zandvoort_overview)
+# Ordered roughly heaviest-first so parallel waves stay balanced without stragglers.
+TARGETS=(car_sheet pause_countdown pause_menu pause_tracks curb_cut wall_impact off_track ghost_finish debris oversteer race zandvoort_race overview zandvoort_overview loading)
 if [[ -n "$ONLY" ]]; then
     local_match=0
     for t in "${TARGETS[@]}"; do
@@ -88,148 +99,258 @@ if [[ -n "$ONLY" ]]; then
     fi
 fi
 
+detect_cpus() {
+    if command -v nproc >/dev/null 2>&1; then
+        nproc
+    elif command -v sysctl >/dev/null 2>&1; then
+        sysctl -n hw.ncpu
+    else
+        echo 4
+    fi
+}
+
+CPUS="$(detect_cpus)"
+if [[ -z "$JOBS" ]]; then
+    if [[ "$CPUS" -gt 4 ]]; then
+        JOBS=4
+    else
+        JOBS="$CPUS"
+    fi
+fi
+if ! [[ "$JOBS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "Error: --jobs must be a positive integer, got '$JOBS'" >&2
+    exit 2
+fi
+if [[ "$JOBS" -gt "${#TARGETS[@]}" ]]; then
+    JOBS="${#TARGETS[@]}"
+fi
+
 TMP_DIR="$(mktemp -d)"
 cleanup() {
     rm -rf "$TMP_DIR"
 }
 trap cleanup EXIT
 
-render_target() {
-    local name="$1"
-    local out_png="$2"
+run_visual_suite() {
+    local target_dir="${CARGO_TARGET_DIR:-$REPO_ROOT/target}"
+    local bin_dir="$target_dir/dev-play"
     local feature_args=()
     if [[ -z "${CI:-}" ]]; then
         feature_args=(--features dev-fast)
     fi
 
-    case "$name" in
-        car_sheet)
-            cargo run --profile dev-play -p game --bin car-studio ${feature_args[@]+"${feature_args[@]}"} -- \
-                --snapshot --out "$out_png" >/dev/null
-            ;;
-        race)
-            cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
-                --scenario race --skip 1.5 --duration 1.5 --fps 15 --poster "$out_png" --poster-only >/dev/null
-            ;;
-        oversteer)
-            cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
-                --scenario oversteer --skip 1.5 --duration 1.5 --fps 15 --poster "$out_png" --poster-only >/dev/null
-            ;;
-        off_track)
-            cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
-                --scenario off-track --skip 3.2 --duration 2.3 --fps 15 --poster "$out_png" --poster-only >/dev/null
-            ;;
-        curb_cut)
-            cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
-                --scenario curb-cut --skip 5.0 --duration 2.5 --fps 15 --poster "$out_png" --poster-only >/dev/null
-            ;;
-        ghost_finish)
-            cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
-                --scenario ghost-finish --skip 2.5 --duration 2.2 --fps 15 --poster "$out_png" --poster-only >/dev/null
-            ;;
-        wall_impact)
-            cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
-                --scenario wall-impact --camera close --skip 3.7 --duration 2.5 --fps 15 --poster "$out_png" --poster-only >/dev/null
-            ;;
-        debris)
-            cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
-                --scenario debris --camera close --skip 3.8 --duration 2.0 --fps 15 --poster "$out_png" --poster-only >/dev/null
-            ;;
-        loading)
-            cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
-                --scenario loading --duration 0.35 --fps 15 --poster "$out_png" --poster-only >/dev/null
-            ;;
-        overview)
-            cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
-                --scenario race --camera overview --skip 10.0 --duration 1.5 --fps 15 --poster "$out_png" --poster-only >/dev/null
-            ;;
-        pause_menu)
-            cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
-                --scenario pause --duration 2.8 --fps 15 --poster "$out_png" --poster-only >/dev/null
-            ;;
-        pause_countdown)
-            cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
-                --scenario pause --duration 5.0 --fps 15 --poster "$out_png" --poster-only >/dev/null
-            ;;
-        pause_tracks)
-            cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
-                --scenario pause-tracks --duration 2.8 --fps 15 --poster "$out_png" --poster-only >/dev/null
-            ;;
-        zandvoort_race)
-            cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
-                --track zandvoort --scenario race --skip 1.5 --duration 1.5 --fps 15 --poster "$out_png" --poster-only >/dev/null
-            ;;
-        zandvoort_overview)
-            cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
-                --track zandvoort --camera overview --scenario race --skip 10.0 --duration 1.5 --fps 15 --poster "$out_png" --poster-only >/dev/null
-            ;;
-    esac
-}
-
-run_visual_suite() {
-    local failures=0
-    mkdir -p "$REF_DIR"
-
+    local need_studio=0
+    local need_proof=0
+    local name
     for name in "${TARGETS[@]}"; do
-        local cand_png="$TMP_DIR/${name}.png"
-        local ref_png="$REF_DIR/${name}.png"
-
-        render_target "$name" "$cand_png"
-
-        if [[ "$UPDATE" -eq 1 ]]; then
-            ffmpeg -y -v error -i "$cand_png" -compression_level 9 "$ref_png"
-            local size
-            size="$(wc -c < "$ref_png" | tr -d ' ')"
-            echo "[UPDATE] $name -> tests/visual-refs/${name}.png (${size} bytes)"
-            continue
-        fi
-
-        if [[ ! -f "$ref_png" ]]; then
-            echo "[FAIL] $name: missing reference tests/visual-refs/${name}.png (run ./scripts/visual-check.sh --update)" >&2
-            failures=$((failures + 1))
-            continue
-        fi
-
-        local ssim_out ssim_score passed
-        ssim_out="$(ffmpeg -v info -i "$cand_png" -i "$ref_png" -lavfi "ssim=stats_file=-" -f null - 2>&1 || true)"
-        ssim_score="$(python3 -c '
-import re, sys
-text = sys.stdin.read()
-m = re.findall(r"All:([0-9]+(?:\.[0-9]+)?)", text)
-print(m[-1] if m else "")
-' <<< "$ssim_out")"
-
-        if [[ -z "$ssim_score" ]]; then
-            echo "[FAIL] $name: could not parse SSIM score from ffmpeg output" >&2
-            failures=$((failures + 1))
-            continue
-        fi
-
-        passed="$(python3 -c "print('1' if float('$ssim_score') >= float('$THRESHOLD') else '0')")"
-        if [[ "$passed" == "1" ]]; then
-            echo "[PASS] $name (SSIM $ssim_score >= $THRESHOLD)"
+        if [[ "$name" == "car_sheet" ]]; then
+            need_studio=1
         else
-            mkdir -p "$PROOFS_DIR"
-            local actual_png="$PROOFS_DIR/visual_actual_${name}.png"
-            local diff_png="$PROOFS_DIR/visual_diff_${name}.png"
-            ffmpeg -y -v error -i "$cand_png" -compression_level 9 "$actual_png"
-            ffmpeg -y -v error -i "$cand_png" -i "$ref_png" \
-                -lavfi "blend=all_mode=difference,lutrgb=r='clip(val*4,0,255)':g='clip(val*4,0,255)':b='clip(val*4,0,255)'" \
-                "$diff_png"
-            echo "[FAIL] $name (SSIM $ssim_score < $THRESHOLD) -> diff: proofs/visual_diff_${name}.png" >&2
-            failures=$((failures + 1))
+            need_proof=1
         fi
     done
 
-    if [[ "$failures" -gt 0 ]]; then
-        echo "Hint: inspect proofs/visual_diff_<name>.png; if intentional, run ./scripts/visual-check.sh --update" >&2
-        return 1
+    local bin_args=()
+    if [[ "$need_studio" -eq 1 ]]; then
+        bin_args+=(--bin car-studio)
     fi
-    return 0
+    if [[ "$need_proof" -eq 1 ]]; then
+        bin_args+=(--bin record-proof)
+    fi
+
+    local build_start="$SECONDS"
+    cargo build --profile dev-play -p game "${bin_args[@]}" ${feature_args[@]+"${feature_args[@]}"}
+    local build_secs=$((SECONDS - build_start))
+
+    if [[ -z "${CI:-}" ]]; then
+        local rustc_libdir
+        rustc_libdir="$(rustc --print target-libdir)"
+        if [[ "$(uname -s)" == "Darwin" ]]; then
+            export DYLD_FALLBACK_LIBRARY_PATH="$bin_dir/deps:$rustc_libdir:${DYLD_FALLBACK_LIBRARY_PATH:-}"
+        else
+            export LD_LIBRARY_PATH="$bin_dir/deps:$rustc_libdir:${LD_LIBRARY_PATH:-}"
+        fi
+    fi
+
+    # Avoid lavapipe LLVM thread oversubscription when running multiple workers in parallel.
+    if [[ "$(uname -s)" == "Linux" && "$JOBS" -gt 1 && -z "${LP_NUM_THREADS:-}" ]]; then
+        local lp_threads=$((CPUS / JOBS))
+        if [[ "$lp_threads" -lt 1 ]]; then
+            lp_threads=1
+        fi
+        export LP_NUM_THREADS="$lp_threads"
+    fi
+
+    mkdir -p "$REF_DIR"
+    python3 - "$bin_dir" "$REF_DIR" "$PROOFS_DIR" "$TMP_DIR" "$THRESHOLD" "$UPDATE" "$JOBS" "$build_secs" "${TARGETS[@]}" <<'PY'
+import concurrent.futures
+import os
+import re
+import subprocess
+import sys
+import time
+
+(
+    bin_dir,
+    ref_dir,
+    proofs_dir,
+    tmp_dir,
+    threshold_str,
+    update_str,
+    jobs_str,
+    build_secs_str,
+) = sys.argv[1:9]
+targets = sys.argv[9:]
+
+threshold = float(threshold_str)
+update = update_str == "1"
+jobs = int(jobs_str)
+build_secs = int(build_secs_str)
+
+car_studio = os.path.join(bin_dir, "car-studio")
+record_proof = os.path.join(bin_dir, "record-proof")
+
+
+def build_render_cmd(name: str, out_png: str) -> list[str]:
+    if name == "car_sheet":
+        return [car_studio, "--snapshot", "--out", out_png]
+    specs = {
+        "race": ["--scenario", "race", "--skip", "1.5", "--duration", "1.5"],
+        "oversteer": ["--scenario", "oversteer", "--skip", "1.5", "--duration", "1.5"],
+        "off_track": ["--scenario", "off-track", "--skip", "3.2", "--duration", "2.3"],
+        "curb_cut": ["--scenario", "curb-cut", "--skip", "5.0", "--duration", "2.5"],
+        "ghost_finish": ["--scenario", "ghost-finish", "--skip", "2.5", "--duration", "2.2"],
+        "wall_impact": ["--scenario", "wall-impact", "--camera", "close", "--skip", "3.7", "--duration", "2.5"],
+        "debris": ["--scenario", "debris", "--camera", "close", "--skip", "3.8", "--duration", "2.0"],
+        "loading": ["--scenario", "loading", "--duration", "0.35"],
+        "overview": ["--scenario", "race", "--camera", "overview", "--skip", "10.0", "--duration", "1.5"],
+        "pause_menu": ["--scenario", "pause", "--duration", "2.8"],
+        "pause_countdown": ["--scenario", "pause", "--duration", "5.0"],
+        "pause_tracks": ["--scenario", "pause-tracks", "--duration", "2.8"],
+        "zandvoort_race": ["--track", "zandvoort", "--scenario", "race", "--skip", "1.5", "--duration", "1.5"],
+        "zandvoort_overview": ["--track", "zandvoort", "--camera", "overview", "--scenario", "race", "--skip", "10.0", "--duration", "1.5"],
+    }
+    return [record_proof, *specs[name], "--fps", "15", "--poster", out_png, "--poster-only"]
+
+
+def run_one(name: str) -> tuple[str, bool, str]:
+    t0 = time.monotonic()
+    cand_png = os.path.join(tmp_dir, f"{name}.png")
+    ref_png = os.path.join(ref_dir, f"{name}.png")
+
+    proc = subprocess.run(
+        build_render_cmd(name, cand_png),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if proc.returncode != 0:
+        elapsed = time.monotonic() - t0
+        err_tail = (proc.stderr or "").strip().splitlines()[-8:]
+        detail = "\n".join(err_tail)
+        return (
+            name,
+            False,
+            f"[FAIL] {name}: render exited with code {proc.returncode} ({elapsed:.1f}s)\n{detail}",
+        )
+
+    if update:
+        ff = subprocess.run(
+            ["ffmpeg", "-y", "-v", "error", "-i", cand_png, "-compression_level", "9", ref_png],
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        elapsed = time.monotonic() - t0
+        if ff.returncode != 0:
+            return (name, False, f"[FAIL] {name}: ffmpeg compress failed ({elapsed:.1f}s): {ff.stderr.strip()}")
+        size = os.path.getsize(ref_png)
+        return (name, True, f"[UPDATE] {name} -> tests/visual-refs/{name}.png ({size} bytes, {elapsed:.1f}s)")
+
+    if not os.path.isfile(ref_png):
+        elapsed = time.monotonic() - t0
+        return (
+            name,
+            False,
+            f"[FAIL] {name}: missing reference tests/visual-refs/{name}.png (run ./scripts/visual-check.sh --update) ({elapsed:.1f}s)",
+        )
+
+    ssim_proc = subprocess.run(
+        ["ffmpeg", "-v", "info", "-i", cand_png, "-i", ref_png, "-lavfi", "ssim=stats_file=-", "-f", "null", "-"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    matches = re.findall(r"All:([0-9]+(?:\.[0-9]+)?)", ssim_proc.stdout or "")
+    if not matches:
+        elapsed = time.monotonic() - t0
+        return (name, False, f"[FAIL] {name}: could not parse SSIM score from ffmpeg output ({elapsed:.1f}s)")
+
+    ssim_str = matches[-1]
+    ssim_val = float(ssim_str)
+    elapsed = time.monotonic() - t0
+    if ssim_val >= threshold:
+        return (name, True, f"[PASS] {name} (SSIM {ssim_str} >= {threshold_str}, {elapsed:.1f}s)")
+
+    os.makedirs(proofs_dir, exist_ok=True)
+    actual_png = os.path.join(proofs_dir, f"visual_actual_{name}.png")
+    diff_png = os.path.join(proofs_dir, f"visual_diff_{name}.png")
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-i", cand_png, "-compression_level", "9", actual_png],
+        check=True,
+    )
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            cand_png,
+            "-i",
+            ref_png,
+            "-lavfi",
+            "[0:v]format=rgb24[a];[1:v]format=rgb24[b];[a][b]blend=all_mode=difference,lutrgb=r='clip(val*4,0,255)':g='clip(val*4,0,255)':b='clip(val*4,0,255)'",
+            diff_png,
+        ],
+        check=True,
+    )
+    return (
+        name,
+        False,
+        f"[FAIL] {name} (SSIM {ssim_str} < {threshold_str}, {elapsed:.1f}s) -> diff: proofs/visual_diff_{name}.png",
+    )
+
+
+run_start = time.monotonic()
+failures = 0
+with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+    future_map = {pool.submit(run_one, t): t for t in targets}
+    for future in concurrent.futures.as_completed(future_map):
+        _name, ok, msg = future.result()
+        stream = sys.stdout if ok else sys.stderr
+        print(msg, file=stream, flush=True)
+        if not ok:
+            failures += 1
+
+run_secs = time.monotonic() - run_start
+passed = len(targets) - failures
+action = "updated" if update else "passed"
+print(
+    f"Visual regression: {passed}/{len(targets)} {action} "
+    f"(build {build_secs}s, render+ssim {run_secs:.1f}s, jobs={jobs})",
+    flush=True,
+)
+if failures > 0:
+    print(
+        "Hint: inspect proofs/visual_diff_<name>.png; if intentional, run ./scripts/visual-check.sh --update",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+PY
 }
 
-export REF_DIR PROOFS_DIR THRESHOLD UPDATE TMP_DIR
-export -f render_target run_visual_suite
+export REPO_ROOT REF_DIR PROOFS_DIR THRESHOLD UPDATE TMP_DIR JOBS CPUS
+export -f run_visual_suite
 gt3_with_cache_lock dev-play bash -c '
     set -euo pipefail
     TARGETS=("$@")

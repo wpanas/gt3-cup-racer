@@ -56,6 +56,10 @@ impl HeadlessStudioApp {
     fn update_and_wait(&mut self) {
         headless::update_and_wait(&mut self.sub_apps);
     }
+
+    fn set_render_enabled(&mut self, enabled: bool) {
+        headless::set_render_enabled(&mut self.sub_apps, enabled);
+    }
 }
 
 fn capture_angle_rgba(
@@ -84,7 +88,8 @@ fn capture_angle_rgba(
         }
     }
 
-    // Render two frames so brake materials, PointLight, decals, and wheel pivots settle cleanly.
+    // Step two non-rendered frames so brake materials, PointLight, decals, and wheel pivots settle.
+    headless.set_render_enabled(false);
     headless.update_and_wait();
     headless.update_and_wait();
 
@@ -102,7 +107,9 @@ fn capture_angle_rgba(
             }
         });
 
+    headless.set_render_enabled(true);
     headless.update_and_wait();
+    headless.set_render_enabled(false);
     for _ in 0..16 {
         if let Ok(res) = rx.try_recv() {
             return res;
@@ -232,7 +239,8 @@ pub(crate) fn run_snapshot(
     let session = build_studio_session();
     let (mut headless, target_handle) = HeadlessStudioApp::new(tile_w, tile_h, session, hot_reload);
 
-    // Warmup frames for shader pipelines, shadows, and clearcoat materials.
+    // Step warmup frames without GPU rasterization so world setup and materials initialize cleanly.
+    headless.set_render_enabled(false);
     headless.update_and_wait();
     headless.update_and_wait();
 
