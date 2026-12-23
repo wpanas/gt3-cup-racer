@@ -31,32 +31,18 @@ jobs:
   visual:
     name: Headless visual regression (SSIM)
     runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/wpanas/gt3-cup-racer-ci:latest
     steps:
       - uses: actions/checkout@v6
 
-      - name: Install Bevy Linux dependencies, lavapipe & ffmpeg
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            clang \
-            ffmpeg \
-            libasound2-dev \
-            libudev-dev \
-            libx11-dev \
-            libwayland-dev \
-            libxkbcommon-dev \
-            libvulkan1 \
-            mesa-vulkan-drivers \
-            mold \
-            pkg-config
-
       - name: Install Rust toolchain
-        run: rustup show active-toolchain
+        run: rustup install
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
         with:
-          prefix-key: visual-v1
+          prefix-key: visual-v2
 
       - name: Run visual regression checks
         env:
