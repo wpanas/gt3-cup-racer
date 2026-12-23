@@ -1,0 +1,26 @@
+{
+  "preset": "stock",
+  "metrics": {
+    "lap1_s": 47.53322,
+    "lap2_s": 47.53252,
+    "min_corner_kmh": 44.987217,
+    "max_speed_kmh": 197.43086,
+    "peak_lat_g": 1.4580946,
+    "peak_rear_slip_deg": 5.474696,
+    "off_track_pct": 0.0,
+    "oversteer_slip_deg": 32.44305,
+    "oversteer_yaw_rad_s": 1.0890979,
+    "keyboard_corner_exit_slip_deg": 7.6792817,
+    "keyboard_tap_slip_deg": 4.8215156,
+    "recovery_passed": 27,
+    "recovery_total": 27
+  },
+  "tolerances": {
+    "lap_s": 0.05,
+    "speed_kmh": 0.5,
+    "lat_g": 0.03,
+    "slip_deg": 0.3,
+    "yaw_rad_s": 0.03,
+    "max_off_track_pct": 0.5
+  }
+}

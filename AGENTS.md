@@ -57,7 +57,7 @@ Note: `bevy` in workspace `Cargo.toml` uses `default-features = false` with an e
    - `cargo fmt --all -- --check` + `quality-ratchet.py check-files` (`quality`)
    - `quality-ratchet.py check-docs` runs independently via `./scripts/check.sh docs` (triggered on `.md` changes in `pre-commit` and as its own workflow in `.github/workflows/docs.yml`)
    - `cargo test -p sim` (unit & invariant tests)
-   - `cargo run -p sim --bin sim-bench` (2-lap bot telemetry, oversteer/rear-loss verification, determinism check)
+   - `cargo run -p sim --bin sim-bench -- --check-baseline` (2-lap bot telemetry, oversteer/rear-loss verification, determinism check, and stock baseline regression assertions against `bench-baseline.json`)
    - `cargo clippy -p sim --all-targets -- -D warnings`
 2. **Full workspace + WASM + coverage check**:
    ```sh
@@ -136,10 +136,11 @@ Car proportions, aero kit, wheels, lights, PBR materials, and procedural livery 
 - **Avoiding local state pollution**: Prefer `./scripts/record-proof.sh`, `./scripts/car-snapshot.sh`, and `./scripts/check.sh` for verification. If you run `./scripts/run-native.sh`, remove `ghost_best.json` afterward if you do not want a local ghost carried into subsequent interactive runs.
 
 ## Reading `sim-bench` Telemetry
-- **Lap 1 / Lap 2 times**: Standing-start and flying-lap benchmarks around Stuttgart Cup Ring (~1,316 m). Target ~40–52s.
-- **Peak rear slip (deg)**: Should stay controlled (~6–14°) during clean bot driving and exceed `18°` in the oversteer stress test (verifying the rear breaks traction when pushed too hard).
-- **Off-track %**: Should remain near `0%` for clean bot laps; spikes indicate track-width or bot braking/lookahead regressions.
+- **Lap 1 / Lap 2 times**: Both are flying laps around Stuttgart Cup Ring (~1,316 m) because `GameSession` spawns in a flying-start run-up. Target ~40–52s.
+- **Peak rear slip (deg)**: ~5.5 deg during clean stock bot driving and > 18 deg in the oversteer stress test (verifying the rear breaks traction when pushed too hard).
+- **Off-track %**: Should remain near `0%` for clean bot laps (`<= 0.5%` in `bench-baseline.json`); spikes indicate track-width or bot braking/lookahead regressions.
 - **Determinism**: Verifies bit-identical final state from identical inputs.
+- **Baseline & JSON modes**: `./scripts/check.sh fast` runs `sim-bench --check-baseline` against `bench-baseline.json` (tight cross-platform float tolerances on all stock metrics and 27/27 slide recoveries). Use `--json` for machine-readable output, or `--update-baseline` when intentionally changing physics/bot behavior (review `bench-baseline.json` in your diff).
 
 ## Key Tuning Knobs
 - **Vehicle handling & balance**: `CarParams` in `crates/sim/src/car/params.rs`
