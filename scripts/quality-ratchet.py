@@ -21,7 +21,7 @@ RATCHET_PATH = REPO_ROOT / "quality-ratchet.json"
 CRATES_DIR = REPO_ROOT / "crates"
 
 EXPECT_PATTERN = re.compile(r"#!?\[(?:cfg_attr\([^)]*,\s*)?expect\(")
-DOC_PATH_PREFIXES = ("crates/", "assets/", "docs/", "scripts/", ".githooks/", ".agents/")
+DOC_PATH_PREFIXES = ("crates/", "assets/", "docs/", "scripts/", "tests/", ".githooks/", ".agents/")
 DOC_ROOT_FILES = (
     "Cargo.toml",
     "clippy.toml",

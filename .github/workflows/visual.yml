@@ -1,0 +1,74 @@
+name: Visual Regression
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'crates/**'
+      - 'assets/**'
+      - 'scripts/visual-check.sh'
+      - 'tests/visual-refs/**'
+      - '.github/workflows/visual.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'crates/**'
+      - 'assets/**'
+      - 'scripts/visual-check.sh'
+      - 'tests/visual-refs/**'
+      - '.github/workflows/visual.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: visual-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  visual:
+    name: Headless visual regression (SSIM)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Bevy Linux dependencies, lavapipe & ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang \
+            ffmpeg \
+            libasound2-dev \
+            libudev-dev \
+            libx11-dev \
+            libwayland-dev \
+            libxkbcommon-dev \
+            mesa-vulkan-drivers \
+            mold \
+            pkg-config
+
+      - name: Install Rust toolchain
+        run: rustup show active-toolchain
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: visual-v1
+
+      - name: Run visual regression checks
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
+          RUSTFLAGS: -C link-arg=-fuse-ld=mold
+          WGPU_BACKEND: vulkan
+          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+        run: ./scripts/visual-check.sh
+
+      - name: Upload visual diff artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-diffs
+          path: proofs/visual_*.png
+          if-no-files-found: ignore
