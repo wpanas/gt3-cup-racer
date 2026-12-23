@@ -422,6 +422,7 @@ pub fn spawn_player_car_with_design(
 
     commands
         .spawn((
+            crate::TrackSceneEntity,
             PlayerCarRoot,
             BrakeLightMaterial {
                 handle: palette.brake_light.clone(),

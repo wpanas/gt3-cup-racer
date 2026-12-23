@@ -128,6 +128,7 @@ pub(super) fn spawn_stand_crowd(
         let phase = phase_idx as f32 * FRAC_PI_2;
         commands
             .spawn((
+                crate::TrackSceneEntity,
                 CrowdWaveGroup {
                     base_y: 0.0,
                     phase,
@@ -195,6 +196,7 @@ pub(super) fn spawn_stand_flags<'a>(
     for spec in compute_flag_specs(stand_idx, p, base_tf, metrics, mats.fans.len()) {
         batches.steel.push((&protos.flag_pole, spec.pole_tf));
         commands.spawn((
+            crate::TrackSceneEntity,
             Mesh3d(protos.flag_pennant.clone()),
             MeshMaterial3d(mats.fans[spec.color_idx].clone()),
             spec.pennant_tf,
@@ -250,6 +252,7 @@ pub(super) fn spawn_stand_flashes(
 ) {
     for spec in compute_flash_specs(stand_idx, p, base_tf, metrics) {
         commands.spawn((
+            crate::TrackSceneEntity,
             Mesh3d(protos.flash.clone()),
             MeshMaterial3d(mats.flash.clone()),
             spec.transform,

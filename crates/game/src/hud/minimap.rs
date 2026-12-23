@@ -189,6 +189,7 @@ pub(super) fn spawn_minimap_hud(
 
     commands
         .spawn((
+            crate::TrackSceneEntity,
             Node {
                 position_type: PositionType::Absolute,
                 bottom: Val::Px(18.0),

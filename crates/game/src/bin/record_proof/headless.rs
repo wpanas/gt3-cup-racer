@@ -18,7 +18,10 @@ use game::{
     headless,
     hud::{HudSystems, StartPromptOverlay},
     loading::AppState,
-    pause::{PausePlugin, PauseState, ResumeCountdown, spawn_countdown_overlay},
+    pause::{
+        PauseMenuState, PausePlugin, PauseState, PauseView, ResumeCountdown,
+        spawn_countdown_overlay,
+    },
     register_prop_impacts, register_wall_impact, register_wall_sparks,
 };
 use sim::{GameSession, SessionEvent};
@@ -54,7 +57,7 @@ impl HeadlessApp {
         app.insert_resource(audio_rec);
 
         let is_loading = driver.scenario == Scenario::Loading;
-        let is_pause = driver.scenario == Scenario::Pause;
+        let is_pause = matches!(driver.scenario, Scenario::Pause | Scenario::PauseTracks);
         let target_handle = headless::attach_offscreen_target(&mut app, cfg.width, cfg.height);
         app.insert_resource(driver);
 
@@ -362,10 +365,11 @@ fn update_pause_sequence(
     session: Res<SimSessionResource>,
     pause_state: Res<State<PauseState>>,
     mut next_pause: ResMut<NextState<PauseState>>,
+    mut pause_menu: ResMut<PauseMenuState>,
     countdown: Res<ResumeCountdown>,
     mut audio_rec: ResMut<ProofAudioRecorder>,
 ) {
-    if driver.scenario != Scenario::Pause || !driver.sim_active {
+    if !matches!(driver.scenario, Scenario::Pause | Scenario::PauseTracks) || !driver.sim_active {
         return;
     }
     let dt = time.delta_secs();
@@ -374,7 +378,16 @@ fn update_pause_sequence(
     if driver.pause_stage == 0 && driver.pause_elapsed >= 1.8 {
         driver.pause_stage = 1;
         next_pause.set(PauseState::Paused);
-    } else if driver.pause_stage == 1 && driver.pause_elapsed >= 3.8 {
+    } else if driver.scenario == Scenario::PauseTracks
+        && driver.pause_stage == 1
+        && *pause_state.get() == PauseState::Paused
+    {
+        driver.pause_stage = 2;
+        pause_menu.view = PauseView::TrackSelect;
+    } else if driver.scenario == Scenario::Pause
+        && driver.pause_stage == 1
+        && driver.pause_elapsed >= 3.8
+    {
         driver.pause_stage = 2;
         driver.pause_last_digit = 3;
         next_pause.set(PauseState::Countdown);

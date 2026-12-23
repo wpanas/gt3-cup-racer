@@ -58,6 +58,7 @@ pub fn spawn_generally_camera(
         340.0
     };
     let mut entity = commands.spawn((
+        crate::TrackSceneEntity,
         Camera3d::default(),
         bevy::camera::ShadowLodOrigin,
         Projection::Perspective(PerspectiveProjection {

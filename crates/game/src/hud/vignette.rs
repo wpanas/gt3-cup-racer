@@ -25,6 +25,7 @@ fn impact_vignette_gradient(flash: f32) -> BackgroundGradient {
 /// Spawns the impact vignette beneath all other HUD panels.
 pub(super) fn spawn_impact_vignette(commands: &mut Commands) {
     commands.spawn((
+        crate::TrackSceneEntity,
         ImpactVignette,
         Node {
             position_type: PositionType::Absolute,

@@ -40,7 +40,7 @@ pub fn spawn_grandstands(
         return;
     }
 
-    let mats = GrandstandMaterials::create(materials, images);
+    let mats = GrandstandMaterials::create(materials, images, track.banner_text());
     commands.insert_resource(GrandstandAnimState {
         screen_mat: mats.screen.clone(),
     });

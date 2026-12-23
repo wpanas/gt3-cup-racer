@@ -40,6 +40,7 @@ pub(super) fn spawn_track_markings(
     }
     if let Some(grid_mesh) = merge_transformed_meshes(&grid_parts) {
         commands.spawn((
+            crate::TrackSceneEntity,
             Mesh3d(meshes.add(grid_mesh)),
             MeshMaterial3d(grid_line_mat),
             NotShadowCaster,
@@ -168,6 +169,7 @@ pub(super) fn spawn_start_gantry(
 
     commands
         .spawn((
+            crate::TrackSceneEntity,
             Transform::from_xyz(s0.pos.x, s0.elevation, s0.pos.y).with_rotation(rot),
             Visibility::default(),
         ))
@@ -239,6 +241,7 @@ pub(super) fn spawn_sector_gantries(
 
         commands
             .spawn((
+                crate::TrackSceneEntity,
                 Transform::from_xyz(s.pos.x, s.elevation, s.pos.y)
                     .with_rotation(Quat::from_rotation_y(angle)),
                 Visibility::default(),
@@ -419,15 +422,23 @@ pub(super) fn spawn_pit_complex(
     materials: &mut Assets<StandardMaterial>,
     track: &Track,
 ) {
-    let pit_check = track.project_point(Vec2::new(10.0, -97.0));
+    if track.samples.is_empty() {
+        return;
+    }
+    let s0 = &track.samples[0];
+    let pit_check_pos = s0.pos + s0.tangent * 10.0 - s0.normal * 23.0;
+    let pit_check = track.project_point(pit_check_pos);
     if pit_check.lateral.abs() < pit_check.barrier_offset + 3.0 {
         return;
     }
 
-    let pit_y = track.terrain_height_at(Vec2::new(8.0, -96.5));
+    let pit_pos = s0.pos + s0.tangent * 8.0 - s0.normal * 23.5;
+    let pit_y = track.terrain_height_at(pit_pos);
+    let pit_rot = Quat::from_rotation_y(track.start_heading());
     commands
         .spawn((
-            Transform::from_xyz(8.0, pit_y, -96.5),
+            crate::TrackSceneEntity,
+            Transform::from_xyz(pit_pos.x, pit_y, pit_pos.y).with_rotation(pit_rot),
             Visibility::default(),
         ))
         .with_children(|parent| {

@@ -7,18 +7,19 @@
     clippy::needless_pass_by_value
 )]
 
+mod cli;
+
 use std::fs;
 use std::path::Path;
 
+use cli::{CliArgs, parse_args, print_help, resolve_tracks};
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use sim::handling::{RecoveryStyle, run_recovery, standard_slides};
 use sim::{
     BotDriver, CarInput, CarParams, CarState, GameSession, HandlingPresetCollection, Track,
-    step_car,
+    TrackId, step_car,
 };
-
-const DEFAULT_BASELINE_PATH: &str = "bench-baseline.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct BenchMetrics {
@@ -65,73 +66,6 @@ struct BenchBaseline {
     preset: String,
     metrics: BenchMetrics,
     tolerances: BenchTolerances,
-}
-
-#[derive(Default)]
-struct CliArgs {
-    preset: Option<String>,
-    json: bool,
-    check_baseline: Option<String>,
-    update_baseline: Option<String>,
-    help: bool,
-}
-
-fn print_help() {
-    println!(
-        "Usage: sim-bench [OPTIONS]
-
-Automated physics, bot lap-time, and slide-recovery benchmark.
-
-Options:
-  --preset <id|name|all>    Run benchmark for a specific handling preset or 'all' (default: stock)
-  --json                    Print stock benchmark metrics as JSON only
-  --check-baseline [path]   Verify stock metrics against baseline JSON (default: {DEFAULT_BASELINE_PATH})
-  --update-baseline [path]  Write current stock metrics to baseline JSON (default: {DEFAULT_BASELINE_PATH})
-  -h, --help                Show this help message"
-    );
-}
-
-fn take_optional_path(args: &mut std::iter::Peekable<std::iter::Skip<std::env::Args>>) -> String {
-    match args.peek() {
-        Some(next) if !next.starts_with('-') => args.next().unwrap_or_default(),
-        _ => DEFAULT_BASELINE_PATH.to_owned(),
-    }
-}
-
-fn parse_args() -> Result<CliArgs, String> {
-    let mut cli = CliArgs::default();
-    let mut args = std::env::args().skip(1).peekable();
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "-h" | "--help" => {
-                cli.help = true;
-                return Ok(cli);
-            }
-            "--preset" => {
-                let val = args
-                    .next()
-                    .ok_or_else(|| "Error: --preset requires a value (<id|name|all>)".to_owned())?;
-                cli.preset = Some(val);
-            }
-            "--json" => cli.json = true,
-            "--check-baseline" => cli.check_baseline = Some(take_optional_path(&mut args)),
-            "--update-baseline" => cli.update_baseline = Some(take_optional_path(&mut args)),
-            other => return Err(format!("Unknown argument: {other}")),
-        }
-    }
-    if cli.check_baseline.is_some() && cli.update_baseline.is_some() {
-        return Err("Error: --check-baseline and --update-baseline cannot be combined".to_owned());
-    }
-    if let Some(ref p) = cli.preset
-        && (cli.json || cli.check_baseline.is_some() || cli.update_baseline.is_some())
-        && p != "stock"
-    {
-        return Err(
-            "Error: --json, --check-baseline, and --update-baseline only support the stock preset"
-                .to_owned(),
-        );
-    }
-    Ok(cli)
 }
 
 fn run_oversteer_probe(params: &CarParams) -> (f32, f32, bool) {
@@ -410,8 +344,8 @@ fn check_baseline_file(path: &str, curr: &BenchMetrics) -> Result<(), String> {
             "deg",
         ),
     ];
-    for (name, base_val, curr_val, tol, unit) in checks {
-        check_delta(name, base_val, curr_val, tol, unit, &mut failures);
+    for (name, base, val, tol, unit) in checks {
+        check_delta(name, base, val, tol, unit, &mut failures);
     }
 
     let off_ok = curr.off_track_pct <= t.max_off_track_pct;
@@ -503,21 +437,8 @@ fn run_all_presets(track: &Track) {
     }
 }
 
-fn main() {
-    let cli = match parse_args() {
-        Ok(c) => c,
-        Err(msg) => {
-            eprintln!("{msg}");
-            print_help();
-            std::process::exit(2);
-        }
-    };
-    if cli.help {
-        print_help();
-        return;
-    }
-
-    let track = Track::stuttgart_cup_ring();
+fn run_for_track(track_id: TrackId, cli: &CliArgs) {
+    let track = track_id.build();
     if !cli.json {
         let max_k = track
             .samples
@@ -566,6 +487,24 @@ fn main() {
         return;
     }
     print_report(None, &report);
+    if track_id != TrackId::StuttgartCupRing {
+        let m = &report.metrics;
+        assert!(
+            m.off_track_pct <= 1.0,
+            "{}: off_track_pct {:.2}% exceeds 1.0%",
+            track.name,
+            m.off_track_pct
+        );
+        assert!(
+            m.min_corner_kmh.is_finite()
+                && m.min_corner_kmh > 20.0
+                && m.max_speed_kmh.is_finite()
+                && m.max_speed_kmh > m.min_corner_kmh
+                && m.peak_rear_slip_deg.is_finite(),
+            "{}: invalid speed/slip metrics",
+            track.name
+        );
+    }
     if let Some(ref path) = cli.update_baseline
         && let Err(msg) = update_baseline_file(path, &report.metrics)
     {
@@ -577,5 +516,23 @@ fn main() {
     {
         eprintln!("{msg}");
         std::process::exit(1);
+    }
+}
+
+fn main() {
+    let cli = match parse_args() {
+        Ok(c) => c,
+        Err(msg) => {
+            eprintln!("{msg}");
+            print_help();
+            std::process::exit(2);
+        }
+    };
+    if cli.help {
+        print_help();
+        return;
+    }
+    for track_id in resolve_tracks(cli.track.as_deref()) {
+        run_for_track(track_id, &cli);
     }
 }

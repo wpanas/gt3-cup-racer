@@ -7,8 +7,8 @@ use bevy::{
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
 
-/// Generates a crisp 512x64 motorsport fascia banner texture reading "STUTTGART CUP // GT3".
-pub(super) fn generate_fascia_banner_texture() -> Image {
+/// Generates a crisp 512x64 motorsport fascia banner texture reading `text`.
+pub(super) fn generate_fascia_banner_texture(text: &str) -> Image {
     let w = 512usize;
     let h = 64usize;
     let mut data = vec![0u8; w * h * 4];
@@ -24,8 +24,9 @@ pub(super) fn generate_fascia_banner_texture() -> Image {
         }
     }
 
-    // Stamp "STUTTGART CUP  GT3" in crisp 5x7 pixel blocks across the center.
-    stamp_banner_text(&mut data, w, h, b"STUTTGART CUP  GT3");
+    // Stamp banner text in crisp 5x7 pixel blocks across the center.
+    let upper = text.to_ascii_uppercase();
+    stamp_banner_text(&mut data, w, h, upper.as_bytes());
 
     let mut img = Image::new(
         Extent3d {
@@ -71,7 +72,13 @@ fn fascia_base_pixel(x: usize, y: usize, w: usize, h: usize) -> (u8, u8, u8) {
 }
 
 fn stamp_banner_text(data: &mut [u8], w: usize, h: usize, text: &[u8]) {
-    let scale = 4usize;
+    let scale = if text.len() * 24 <= 432 {
+        4usize
+    } else if text.len() * 18 <= 432 {
+        3usize
+    } else {
+        2usize
+    };
     let char_adv = 6 * scale;
     let total_w = text.len() * char_adv;
     let start_x = (w.saturating_sub(total_w)) / 2;
@@ -108,17 +115,63 @@ fn stamp_scaled_block(data: &mut [u8], w: usize, h: usize, x0: usize, y0: usize,
 
 pub(super) fn glyph_5x7(ch: u8) -> [u8; 7] {
     match ch {
+        b'A'..=b'Z' => glyph_alpha_5x7(ch),
+        _ => glyph_digit_sym_5x7(ch),
+    }
+}
+
+fn glyph_alpha_5x7(ch: u8) -> [u8; 7] {
+    match ch {
         b'A' => [
             0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001,
+        ],
+        b'B' => [
+            0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110,
         ],
         b'C' => [
             0b01110, 0b10001, 0b10000, 0b10000, 0b10000, 0b10001, 0b01110,
         ],
+        b'D' => [
+            0b11110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11110,
+        ],
+        b'E' => [
+            0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111,
+        ],
+        b'F' => [
+            0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000,
+        ],
         b'G' => [
             0b01110, 0b10001, 0b10000, 0b10111, 0b10001, 0b10001, 0b01110,
         ],
+        b'H' => [
+            0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001,
+        ],
+        b'I' => [
+            0b01110, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110,
+        ],
+        b'J' => [
+            0b00111, 0b00010, 0b00010, 0b00010, 0b10010, 0b10010, 0b01100,
+        ],
+        b'K' => [
+            0b10001, 0b10010, 0b10100, 0b11000, 0b10100, 0b10010, 0b10001,
+        ],
+        b'L' => [
+            0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b11111,
+        ],
+        b'M' => [
+            0b10001, 0b11011, 0b10101, 0b10101, 0b10001, 0b10001, 0b10001,
+        ],
+        b'N' => [
+            0b10001, 0b11001, 0b10101, 0b10011, 0b10001, 0b10001, 0b10001,
+        ],
+        b'O' => [
+            0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110,
+        ],
         b'P' => [
             0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000, 0b10000,
+        ],
+        b'Q' => [
+            0b01110, 0b10001, 0b10001, 0b10001, 0b10101, 0b10010, 0b01101,
         ],
         b'R' => [
             0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001,
@@ -132,8 +185,62 @@ pub(super) fn glyph_5x7(ch: u8) -> [u8; 7] {
         b'U' => [
             0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110,
         ],
+        b'V' => [
+            0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01010, 0b00100,
+        ],
+        b'W' => [
+            0b10001, 0b10001, 0b10001, 0b10101, 0b10101, 0b11011, 0b10001,
+        ],
+        b'X' => [
+            0b10001, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001, 0b10001,
+        ],
+        b'Y' => [
+            0b10001, 0b10001, 0b01010, 0b00100, 0b00100, 0b00100, 0b00100,
+        ],
+        b'Z' => [
+            0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111,
+        ],
+        _ => [0; 7],
+    }
+}
+
+fn glyph_digit_sym_5x7(ch: u8) -> [u8; 7] {
+    match ch {
+        b'0' => [
+            0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110,
+        ],
+        b'1' => [
+            0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110,
+        ],
+        b'2' => [
+            0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111,
+        ],
         b'3' => [
             0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110,
+        ],
+        b'4' => [
+            0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010,
+        ],
+        b'5' => [
+            0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110,
+        ],
+        b'6' => [
+            0b01110, 0b10000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110,
+        ],
+        b'7' => [
+            0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000,
+        ],
+        b'8' => [
+            0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110,
+        ],
+        b'9' => [
+            0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00001, 0b01110,
+        ],
+        b'-' => [
+            0b00000, 0b00000, 0b00000, 0b11111, 0b00000, 0b00000, 0b00000,
+        ],
+        b'/' => [
+            0b00001, 0b00010, 0b00010, 0b00100, 0b01000, 0b01000, 0b10000,
         ],
         _ => [0; 7],
     }
@@ -145,7 +252,7 @@ mod tests {
 
     #[test]
     fn fascia_banner_texture_has_expected_dimensions_stripes_checks_and_text() {
-        let img = generate_fascia_banner_texture();
+        let img = generate_fascia_banner_texture("STUTTGART CUP  GT3");
         assert_eq!(img.width(), 512);
         assert_eq!(img.height(), 64);
         let data = img.data.as_ref().expect("image data present");
@@ -171,5 +278,22 @@ mod tests {
         assert_eq!(glyph_5x7(b' '), [0; 7]);
         assert_eq!(glyph_5x7(b'?'), [0; 7]);
         assert_ne!(glyph_5x7(b'S'), [0; 7]);
+        for ch in (b'A'..=b'Z').chain(b'0'..=b'9').chain(*b"-/") {
+            assert_ne!(glyph_5x7(ch), [0; 7], "missing glyph for {}", ch as char);
+        }
+    }
+
+    #[test]
+    fn fascia_banner_renders_long_text_without_clipping_checkered_ends() {
+        let img = generate_fascia_banner_texture("CIRCUIT ZANDVOORT GT3");
+        let data = img.data.as_ref().expect("image data present");
+        let px = |x: usize, y: usize| -> [u8; 4] {
+            let idx = (y * 512 + x) * 4;
+            [data[idx], data[idx + 1], data[idx + 2], data[idx + 3]]
+        };
+        assert_ne!(px(4, 12), [246, 248, 252, 255]);
+        assert_ne!(px(508, 12), [246, 248, 252, 255]);
+        let has_text_white = (18..46).any(|y| (44..468).any(|x| px(x, y) == [246, 248, 252, 255]));
+        assert!(has_text_white, "expected stamped text pixels in banner");
     }
 }

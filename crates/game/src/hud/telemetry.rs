@@ -43,6 +43,7 @@ pub struct TelemetryHudCache {
 pub(super) fn spawn_telemetry_hud(commands: &mut Commands) {
     commands
         .spawn((
+            crate::TrackSceneEntity,
             Node {
                 position_type: PositionType::Absolute,
                 bottom: Val::Px(18.0),

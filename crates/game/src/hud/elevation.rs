@@ -270,6 +270,7 @@ pub(super) fn spawn_elevation_hud(
 
     commands
         .spawn((
+            crate::TrackSceneEntity,
             Node {
                 position_type: PositionType::Absolute,
                 bottom: Val::Px(198.0),

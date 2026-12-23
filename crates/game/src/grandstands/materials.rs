@@ -28,8 +28,9 @@ impl GrandstandMaterials {
     pub(super) fn create(
         materials: &mut Assets<StandardMaterial>,
         images: &mut Assets<Image>,
+        banner_text: &str,
     ) -> Self {
-        let banner_tex = images.add(generate_fascia_banner_texture());
+        let banner_tex = images.add(generate_fascia_banner_texture(banner_text));
 
         Self {
             concrete: materials.add(StandardMaterial {

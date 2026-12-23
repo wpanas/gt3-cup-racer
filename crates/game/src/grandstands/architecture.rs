@@ -374,6 +374,7 @@ pub(super) fn spawn_main_stand_light(commands: &mut Commands, light_world: Vec3)
         720_000.0
     };
     commands.spawn((
+        crate::TrackSceneEntity,
         PointLight {
             color: Color::srgb(1.0, 0.94, 0.84),
             intensity,
@@ -410,7 +411,11 @@ pub(super) fn spawn_static_batches(
 
     for (parts, mat, casts_shadow) in static_batches {
         if let Some(mesh) = merge_transformed_meshes(&parts) {
-            let mut entity = commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(mat)));
+            let mut entity = commands.spawn((
+                crate::TrackSceneEntity,
+                Mesh3d(meshes.add(mesh)),
+                MeshMaterial3d(mat),
+            ));
             if !casts_shadow {
                 entity.insert(NotShadowCaster);
             }

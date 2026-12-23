@@ -31,11 +31,13 @@ pub fn compute_grandstand_placements(track: &Track) -> Vec<GrandstandPlacement> 
     let mut placements = Vec::with_capacity(5);
 
     // 1. Main Pit-Straight Grandstand (left/-Z side of main straight, facing +Z toward the grid).
-    let main_pos = Vec2::new(8.0, -148.5);
-    if has_footprint_clearance(track, main_pos, 0.0, 60.0, 12.5) {
+    let s0 = &track.samples[0];
+    let main_pos = s0.pos + s0.tangent * 8.0 + s0.normal * 28.5;
+    let main_yaw = (-s0.tangent.y).atan2(s0.tangent.x);
+    if has_footprint_clearance(track, main_pos, main_yaw, 60.0, 12.5) {
         placements.push(GrandstandPlacement {
             pos: main_pos,
-            yaw: 0.0,
+            yaw: main_yaw,
             length: 60.0,
             depth: 12.5,
             tiers: 5,
@@ -270,5 +272,40 @@ mod tests {
 
         session.lap_invalidated = true;
         assert_eq!(finish_approach_hype(&session), 0.0);
+    }
+
+    #[test]
+    fn stuttgart_main_grandstand_matches_legacy_coords_and_zandvoort_places_stands() {
+        let stuttgart = Track::stuttgart_cup_ring();
+        let stuttgart_stands = compute_grandstand_placements(&stuttgart);
+        let main = stuttgart_stands
+            .iter()
+            .find(|p| p.is_main)
+            .expect("main grandstand on Stuttgart");
+        let s0 = &stuttgart.samples[0];
+        assert!(
+            (main.pos - Vec2::new(8.0, -148.5)).length() < 0.01,
+            "main.pos={:?}, main.yaw={}, s0.pos={:?}, s0.tangent={:?}, s0.normal={:?}",
+            main.pos,
+            main.yaw,
+            s0.pos,
+            s0.tangent,
+            s0.normal
+        );
+        assert!(main.yaw.abs() < 1e-3);
+
+        let zandvoort = Track::zandvoort();
+        let zandvoort_stands = compute_grandstand_placements(&zandvoort);
+        assert!(
+            !zandvoort_stands.is_empty(),
+            "expected grandstands on Zandvoort"
+        );
+        for (i, p) in zandvoort_stands.iter().enumerate() {
+            assert!(
+                has_footprint_clearance(&zandvoort, p.pos, p.yaw, p.length, p.depth),
+                "Zandvoort grandstand {i} at {:?} lacks clearance",
+                p.pos
+            );
+        }
     }
 }

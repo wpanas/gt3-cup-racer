@@ -196,6 +196,7 @@ pub(crate) fn spawn_particles(
     for _ in 0..MAX_SMOKE_PUFFS {
         let e = commands
             .spawn((
+                crate::TrackSceneEntity,
                 SmokePuff {
                     age: 1.0,
                     max_age: 0.65,
