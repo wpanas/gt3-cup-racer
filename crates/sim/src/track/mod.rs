@@ -28,6 +28,8 @@ pub struct Track {
     pub total_length: f32,
     pub curb_width: f32,
     pub gravel_width: f32,
+    /// Initial rolling speed (m/s) for a flying-start run-up on this circuit.
+    pub flying_start_speed_mps: f32,
     /// Normalized `[0, 1)` progress thresholds that must be crossed in order.
     pub checkpoints: [f32; 4],
     spatial_grid: TrackSpatialGrid,
@@ -84,6 +86,12 @@ impl Track {
         &self.banner_text
     }
 
+    /// Sets the initial rolling speed (m/s) for a flying-start run-up on this circuit.
+    fn with_flying_start_speed_mps(mut self, speed_mps: f32) -> Self {
+        self.flying_start_speed_mps = speed_mps;
+        self
+    }
+
     fn from_closed_catmull_rom(
         id: &str,
         name: &str,
@@ -122,6 +130,7 @@ impl Track {
             total_length: total,
             curb_width,
             gravel_width,
+            flying_start_speed_mps: crate::session::FLYING_START_SPEED_MPS,
             checkpoints: [0.20, 0.45, 0.70, 0.90],
             spatial_grid,
             terrain_anchors,

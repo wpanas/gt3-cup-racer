@@ -408,3 +408,41 @@ fn clean_lap_slower_than_best_emits_completed_lap_without_replacing_best() {
     );
     assert_eq!(session.best_lap_time(), Some(20.0));
 }
+
+#[test]
+fn zandvoort_flying_start_matches_real_flying_lap_crossing_speed() {
+    use crate::bot::BotDriver;
+
+    let track = Track::zandvoort();
+    assert!(
+        track.flying_start_speed_mps > FLYING_START_SPEED_MPS,
+        "Zandvoort should launch faster than Stuttgart Cup Ring due to banked T14 exit"
+    );
+
+    let mut session = GameSession::new(track.clone(), None);
+    let bot = BotDriver::default();
+    let mut runup_start_speed = None;
+    let mut lap1_end_speed = None;
+
+    for _ in 0..12_000 {
+        let input = bot.compute_input(&session);
+        let ev = session.step(input, DT);
+        if ev == Some(SessionEvent::Started) {
+            runup_start_speed = Some(session.car.vel.length());
+        }
+        if matches!(
+            ev,
+            Some(SessionEvent::CompletedLap(_) | SessionEvent::NewBestLap(_))
+        ) {
+            lap1_end_speed = Some(session.car.vel.length());
+            break;
+        }
+    }
+
+    let runup = runup_start_speed.expect("Expected Started event on Zandvoort");
+    let lap1 = lap1_end_speed.expect("Expected Lap 1 completion on Zandvoort");
+    assert!(
+        (runup - lap1).abs() < 0.5,
+        "Zandvoort run-up S/F speed ({runup:.2} m/s) should match Lap 1 S/F speed ({lap1:.2} m/s)"
+    );
+}

@@ -35,8 +35,9 @@ pub fn ground_view_spans(offset: Vec3, fov: f32, aspect: f32) -> (f32, f32, f32)
 pub fn framing_car_for_session<'a>(session: &GameSession, car: &'a CarState) -> Cow<'a, CarState> {
     if session.run_state == RunState::Ready {
         let mut rolling = car.clone();
-        rolling.vel = car.forward() * sim::session::FLYING_START_SPEED_MPS;
-        rolling.speed_kmh = sim::session::FLYING_START_SPEED_MPS * 3.6;
+        let speed = session.track.flying_start_speed_mps;
+        rolling.vel = car.forward() * speed;
+        rolling.speed_kmh = speed * 3.6;
         Cow::Owned(rolling)
     } else {
         Cow::Borrowed(car)

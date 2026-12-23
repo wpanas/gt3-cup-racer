@@ -124,7 +124,7 @@ impl GameSession {
         if self.run_state == RunState::Ready {
             if input.throttle > 0.05 {
                 let start_s = flying_start_s(&self.track);
-                self.car = flying_start_car(&self.track, FLYING_START_SPEED_MPS);
+                self.car = flying_start_car(&self.track, self.track.flying_start_speed_mps);
                 self.run_state = RunState::RunUp;
                 self.last_s = start_s;
             } else {
