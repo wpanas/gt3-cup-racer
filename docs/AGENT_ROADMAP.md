@@ -14,7 +14,7 @@ Status values: `todo` | `in-progress` | `done` | `dropped`
 | R1 | Fix doc drift in `AGENTS.md` + add drift guard | High | done |
 | R2 | Turn `sim-bench` telemetry into hard assertions + baseline | High | todo |
 | R3 | Git unusable in default sandbox for worktrees | High | in-progress |
-| R4 | Shared target cache thrashes with parallel worktrees | High | todo |
+| R4 | Shared target cache thrashes with parallel worktrees | High | done |
 | R5 | Module map + `//!` docs for `crates/game` | Medium | todo |
 | R6 | Concise, actionable `check.sh` output | Medium | todo |
 | R7 | Pin the Rust toolchain | Medium | todo |
@@ -102,12 +102,39 @@ Progress:
 worktree builds (`.last-worktree` marker). Two agents in two worktrees invalidate
 each other on every build and also serialize on Cargo's target-dir lock.
 
-Options to evaluate:
-- Per-worktree `CARGO_TARGET_DIR` with `sccache` for shared dependency artifacts.
-- Cargo `build.build-dir` to split shared intermediate artifacts from
-  per-worktree final artifacts.
-- Measure: cold vs warm `check.sh fast` / `full` with two worktrees building
-  concurrently, before and after.
+Findings (Cargo `1.100.1`, macOS):
+- Per-worktree `CARGO_TARGET_DIR` is not viable on this machine: ~60 worktrees
+  exist, the shared cache is already ~15 GiB (`target`) + ~9.1 GiB
+  (`target-record-proof`), and only ~39 GiB of disk is free.
+- `sccache` (`0.21.0`) still fails with `Operation not permitted` inside the
+  terminal sandbox.
+- Cargo `1.100.1` does **not** include the worktree source path in local crate
+  unit hashes (`debug/build/<crate>/<hash>`), both with a shared
+  `CARGO_TARGET_DIR` and with a shared `build.build-dir`. Removing invalidation
+  causes switching worktrees to silently run the other worktree's stale binary.
+- Worse, the old `.last-worktree` invalidation ran with no lock and wiped
+  `sim`/`game` across every profile/target directory. In a concurrent 2-worktree
+  `./scripts/check.sh fast` run, the second worktree blocked on Cargo's lock,
+  skipped compiling its own `sim`, and silently ran the first worktree's binary.
+
+Implemented fix (`scripts/env.sh`, `scripts/check.sh`, `scripts/cargo.sh`):
+- Track `.last-worktree` **per profile/target scope** (`debug`, `dev-play`,
+  `release`, `wasm32-unknown-unknown`, `wasm-dev`, `wasm-release`,
+  `llvm-cov-target`) so `check.sh fast` no longer wipes `dev-play`, `wasm*`, or
+  `llvm-cov-target` artifacts.
+- Serialize cache invalidation and Cargo invocations under an exclusive
+  `fcntl.flock` advisory lock (`$CARGO_TARGET_DIR/.worktree.lock`) via
+  `gt3_with_cache_lock` in `scripts/env.sh` so concurrent worktrees cannot
+  delete artifacts mid-build or silently execute another worktree's binary.
+- Zero extra disk usage.
+
+Benchmark (`./scripts/check.sh fast`, 2 worktrees, Cargo `1.100.1`):
+- Warm same-worktree: `1.59s` before -> `1.64s` after.
+- Worktree switch: `3.83s` before (wiped all profiles) -> `2.77s` after
+  (invalidated `debug` only).
+- 2 concurrent worktrees: `2.82s` before (WT2 never compiled its own `sim` and
+  ran WT1's binary) -> `6.66s` after (both worktrees cleanly serialized,
+  invalidated `debug`, and compiled/tested their own `sim`).
 
 ---
 
@@ -204,3 +231,4 @@ Proposed work:
 - 2026-12-21: Added R13 (zero-warnings rule).
 - 2026-12-21: R3 linked to upstream issue antigravity-cli#1988.
 - 2026-12-21: R1 done: fixed stale paths and profile description in `AGENTS.md`, generalized `.agents/skills/refactor-module/SKILL.md`, removed `file_line_caps`/`expect_caps`/`tighten`, and added an independent `./scripts/check.sh docs` drift guard in `.githooks/pre-commit` and `.github/workflows/docs.yml`.
+- 2026-12-21: R4 done: scoped `.last-worktree` markers per profile/target and serialized shared-cache access with `fcntl.flock` (`scripts/env.sh`, `scripts/check.sh`, `scripts/cargo.sh`) after proving Cargo `1.100.1` collides on local crate hashes across worktrees.
