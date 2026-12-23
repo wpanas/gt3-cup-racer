@@ -82,6 +82,7 @@ Note: `bevy` in workspace `Cargo.toml` uses `default-features = false` with an e
    - Browser: `./scripts/run-web.sh` (serves `http://127.0.0.1:8080`)
 
 ### Code Quality & Ratchet Policy
+- **Pinned Toolchain (`rust-toolchain.toml`)**: The Rust channel, `clippy`, `rustfmt`, `llvm-tools-preview`, and `wasm32-unknown-unknown` target are pinned in `rust-toolchain.toml` and honored automatically by `rustup` locally and in CI (bump deliberately in `rust-toolchain.toml`).
 - **Strict Lints & Formatting**: Root `Cargo.toml` (`[workspace.lints]`), `clippy.toml`, and `rustfmt.toml` enforce `rustfmt`, `clippy::pedantic`, `unwrap_used`, `panic`, `dbg_macro`, `todo`, `unimplemented`, `cognitive_complexity <= 20`, `too_many_lines <= 100`, `allow_attributes` (use `#[expect(..., reason = "...")]` only when unavoidable), and `unsafe_code`. `crates/sim` additionally enables `expect_used`, `too_many_arguments`, `type_complexity`, and `needless_pass_by_value`.
 - **File-Size, `#[expect]`, Module-Doc & Coverage Ratchet (`quality-ratchet.json`)**:
   - All `.rs` files in `crates/` must stay at `<= 600` lines (`max_file_lines`), contain zero `#[expect(...)]` attributes (no grandfathered exceptions), and start with a `//!` module doc comment (enforced by `quality-ratchet.py check-files`).

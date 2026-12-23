@@ -17,7 +17,7 @@ Status values: `todo` | `in-progress` | `done` | `dropped`
 | R4 | Shared target cache thrashes with parallel worktrees | High | done |
 | R5 | Module map + `//!` docs for `crates/game` | Medium | done |
 | R6 | Concise, actionable `check.sh` output | Medium | done |
-| R7 | Pin the Rust toolchain | Medium | todo |
+| R7 | Pin the Rust toolchain | Medium | done |
 | R8 | Automated visual regression for proofs/snapshots | Medium | todo |
 | R9 | Cheaper, path-aware `pre-push` hook | Medium | done |
 | R10 | `scripts/doctor.sh` environment check | Small | done |
@@ -233,3 +233,4 @@ Proposed work:
 - 2026-12-21: R1 done: fixed stale paths and profile description in `AGENTS.md`, generalized `.agents/skills/refactor-module/SKILL.md`, removed `file_line_caps`/`expect_caps`/`tighten`, and added an independent `./scripts/check.sh docs` drift guard in `.githooks/pre-commit` and `.github/workflows/docs.yml`.
 - 2026-12-21: R4 done: scoped `.last-worktree` markers per profile/target and serialized shared-cache access with `fcntl.flock` (`scripts/env.sh`, `scripts/check.sh`, `scripts/cargo.sh`) after proving Cargo `1.100.1` collides on local crate hashes across worktrees.
 - 2026-12-23: Batch 1 done (R5, R6, R9, R10, R11, R12, R13): added `//!` module doc headers across `crates/` with `quality-ratchet.py` enforcement and `crates/game/README.md` (R5), added `--summary` / `CHECK_QUIET=1` and remediation hints to `scripts/check.sh` (R6), made `.githooks/pre-push` path-aware (R9), added `scripts/doctor.sh` (R10), added `tune-handling`, `add-hud-element`, and `add-track-prop` skills (R11), documented ghost persistence side effects in `AGENTS.md` (R12), and fixed `wasm32` unused-import warnings in `hot_reload.rs` with `-D warnings` enforced in `check.sh wasm` (R13).
+- 2026-12-23: R7 done: pinned Rust `1.100.1` (`clippy`, `rustfmt`, `llvm-tools-preview`, `wasm32-unknown-unknown`) in `rust-toolchain.toml`, updated `.github/workflows/ci.yml` and `.github/workflows/pages.yml` to honor `rust-toolchain.toml` via `rustup show active-toolchain`, and documented in `AGENTS.md`.

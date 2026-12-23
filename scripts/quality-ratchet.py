@@ -22,7 +22,7 @@ CRATES_DIR = REPO_ROOT / "crates"
 
 EXPECT_PATTERN = re.compile(r"#!?\[(?:cfg_attr\([^)]*,\s*)?expect\(")
 DOC_PATH_PREFIXES = ("crates/", "assets/", "docs/", "scripts/", ".githooks/", ".agents/")
-DOC_ROOT_FILES = ("Cargo.toml", "clippy.toml", "rustfmt.toml", "quality-ratchet.json", "AGENTS.md")
+DOC_ROOT_FILES = ("Cargo.toml", "clippy.toml", "rustfmt.toml", "rust-toolchain.toml", "quality-ratchet.json", "AGENTS.md")
 INLINE_CODE_PATTERN = re.compile(r"`([^`\n]+)`")
 SYMBOL_IN_FILE_PATTERN = re.compile(r"`([A-Za-z_][A-Za-z0-9_]*)`\s+in\s+`([^`\n]+)`")
 FENCE_PATTERN = re.compile(r"^\s*```")
