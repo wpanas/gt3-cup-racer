@@ -289,6 +289,7 @@ mod tests {
             fps: 30,
             out: PathBuf::from("proofs/test.mp4"),
             poster: None,
+            poster_only: false,
             no_ghost: true,
             audio: false,
             camera_preset: CameraPreset::Wide,

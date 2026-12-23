@@ -27,7 +27,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     };
 
-    encoder::ensure_parent_dir(&cfg.out)?;
     if let Some(ref poster) = cfg.poster {
         encoder::ensure_parent_dir(poster)?;
     }
@@ -42,6 +41,26 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     headless.set_sim_active(false);
     headless.update_and_wait();
     headless.update_and_wait();
+
+    if cfg.poster_only {
+        headless.capture_poster(&target_handle, &cfg, total_frames)?;
+        if let Some(ref poster) = cfg.poster {
+            let driver = headless.driver();
+            println!(
+                "Poster saved: {} | {}x{} | {} frames ({:.2}s) | peak speed {:.1} km/h | peak rear slip {:.1} deg",
+                poster.display(),
+                cfg.width,
+                cfg.height,
+                total_frames,
+                cfg.duration,
+                driver.peak_speed_kmh,
+                driver.peak_rear_slip_deg,
+            );
+        }
+        return Ok(());
+    }
+
+    encoder::ensure_parent_dir(&cfg.out)?;
 
     let tmp_video = PathBuf::from(format!("{}.tmp_video.mp4", cfg.out.display()));
     let tmp_audio = PathBuf::from(format!("{}.tmp_audio.pcm", cfg.out.display()));

@@ -61,6 +61,7 @@ pub(crate) struct CliConfig {
     pub(crate) fps: u32,
     pub(crate) out: PathBuf,
     pub(crate) poster: Option<PathBuf>,
+    pub(crate) poster_only: bool,
     pub(crate) no_ghost: bool,
     pub(crate) audio: bool,
     pub(crate) camera_preset: CameraPreset,
@@ -77,13 +78,14 @@ Headless max-720p video proof recorder for GT3 Cup Racer.
 
 Options:
   --scenario <name>   race | oversteer | ghost-finish | showcase | wall-impact | off-track | curb-cut | debris | loading (default: race)
-  --duration <secs>   Capture duration in seconds, 1..=180 (default: 10.0)
+  --duration <secs>   Capture duration in seconds, 0.1..=180 (default: 10.0)
   --skip <secs>       Fast-forward simulation seconds before recording (default: 0.0)
   --width <px>        Video width, clamped 320..=1280 and even (default: 1280)
   --height <px>       Video height, clamped 180..=720 and even (default: 720)
   --fps <n>           Frame rate, 10..=60 (default: 30)
   --out <path>        Output MP4 path (default: proofs/proof_<scenario>.mp4)
   --poster <path>     Optional PNG path to save midpoint frame
+  --poster-only       Render and save only the --poster PNG (skip MP4 and audio)
   --camera <preset>   wide | overview | close (default: wide)
   --preset <id|name>  Handling preset id or name (default: stock)
   --no-ghost          Disable pre-seeded ghost car in 'race' scenario
@@ -101,6 +103,7 @@ struct RawArgs {
     fps: u32,
     out: Option<PathBuf>,
     poster: Option<PathBuf>,
+    poster_only: bool,
     no_ghost: bool,
     audio: bool,
     camera_preset: CameraPreset,
@@ -118,6 +121,7 @@ impl Default for RawArgs {
             fps: 30,
             out: None,
             poster: None,
+            poster_only: false,
             no_ghost: false,
             audio: true,
             camera_preset: CameraPreset::Wide,
@@ -158,7 +162,7 @@ impl RawArgs {
                 self.scenario = Scenario::parse(&next_arg_value(iter, flag)?)?;
             }
             "--duration" => {
-                self.duration = parse_f32_arg(iter, flag)?.clamp(1.0, 180.0);
+                self.duration = parse_f32_arg(iter, flag)?.clamp(0.1, 180.0);
             }
             "--skip" => {
                 self.skip = parse_f32_arg(iter, flag)?.max(0.0);
@@ -178,6 +182,7 @@ impl RawArgs {
             "--poster" => {
                 self.poster = Some(PathBuf::from(next_arg_value(iter, flag)?));
             }
+            "--poster-only" => self.poster_only = true,
             "--camera" => {
                 self.camera_preset = CameraPreset::parse(&next_arg_value(iter, flag)?)?;
             }
@@ -213,6 +218,10 @@ where
         }
     }
 
+    if raw.poster_only && raw.poster.is_none() {
+        return Err("--poster-only requires --poster <path>".to_string());
+    }
+
     let collection = HandlingPresetCollection::load_default_or_disk();
     let (_, preset) = collection.find(&raw.preset_query).ok_or_else(|| {
         let available: Vec<&str> = collection.presets.iter().map(|p| p.id.as_str()).collect();
@@ -236,8 +245,9 @@ where
         fps: raw.fps,
         out,
         poster: raw.poster,
+        poster_only: raw.poster_only,
         no_ghost: raw.no_ghost,
-        audio: raw.audio,
+        audio: raw.audio && !raw.poster_only,
         camera_preset: raw.camera_preset,
         #[cfg(feature = "dev-tools")]
         preset_id: preset.id.clone(),
@@ -261,6 +271,7 @@ mod tests {
         assert_eq!(cfg.fps, 30);
         assert_eq!(cfg.out, PathBuf::from("proofs/proof_race.mp4"));
         assert!(cfg.poster.is_none());
+        assert!(!cfg.poster_only);
         assert!(!cfg.no_ghost);
         assert!(cfg.audio);
         assert_eq!(cfg.camera_preset, CameraPreset::Wide);
@@ -344,6 +355,27 @@ mod tests {
         assert!(parse_args_from(["--duration", "abc"]).is_err());
         assert!(parse_args_from(["--width", "xyz"]).is_err());
         assert!(parse_args_from(["--preset", "nonexistent-preset"]).is_err());
+        assert!(parse_args_from(["--poster-only"]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn poster_only_disables_audio_and_allows_sub_second_duration() -> Result<(), String> {
+        let cfg = parse_args_from([
+            "--scenario",
+            "loading",
+            "--duration",
+            "0.35",
+            "--poster",
+            "proofs/loading.png",
+            "--poster-only",
+        ])?
+        .ok_or_else(|| "expected Some(CliConfig)".to_string())?;
+
+        assert!(cfg.poster_only);
+        assert!(!cfg.audio);
+        assert!((cfg.duration - 0.35).abs() < 1e-5);
+        assert_eq!(cfg.poster, Some(PathBuf::from("proofs/loading.png")));
         Ok(())
     }
 }

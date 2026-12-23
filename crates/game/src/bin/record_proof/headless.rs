@@ -1,7 +1,7 @@
 //! Headless simulation stepping and showcase camera choreography for `record_proof`.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 
 use bevy::{
@@ -155,6 +155,75 @@ impl HeadlessApp {
         }
 
         captured_count.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn capture_poster(
+        &mut self,
+        target_handle: &Handle<Image>,
+        cfg: &CliConfig,
+        total_frames: usize,
+    ) -> Result<(), String> {
+        let poster_path = cfg
+            .poster
+            .clone()
+            .ok_or_else(|| "--poster-only requires --poster <path>".to_string())?;
+        let captured = Arc::new(AtomicBool::new(false));
+        let capture_err: Arc<std::sync::Mutex<Option<String>>> =
+            Arc::new(std::sync::Mutex::new(None));
+        let last_frame = total_frames.saturating_sub(1);
+        self.set_sim_active(true);
+
+        for frame_idx in 0..total_frames {
+            if frame_idx == last_frame {
+                let captured_flag = Arc::clone(&captured);
+                let err_slot = Arc::clone(&capture_err);
+                let p_path = poster_path.clone();
+                let width = cfg.width;
+                let height = cfg.height;
+
+                self.sub_apps
+                    .main
+                    .world_mut()
+                    .spawn(Screenshot::image(target_handle.clone()))
+                    .observe(move |trigger: On<ScreenshotCaptured>| {
+                        let img = &trigger.image;
+                        let res =
+                            headless::extract_rgba_bytes(img, width, height).and_then(|bytes| {
+                                game::png::save_rgba_png(&p_path, width, height, &bytes).map_err(
+                                    |err| {
+                                        format!("Failed to save poster {}: {err}", p_path.display())
+                                    },
+                                )
+                            });
+                        if let Err(err) = res
+                            && let Ok(mut slot) = err_slot.lock()
+                        {
+                            *slot = Some(err);
+                        }
+                        captured_flag.store(true, Ordering::SeqCst);
+                    });
+            }
+
+            self.update_and_wait();
+        }
+
+        self.set_sim_active(false);
+        for _ in 0..16 {
+            if captured.load(Ordering::SeqCst) {
+                break;
+            }
+            self.update_and_wait();
+        }
+
+        if let Ok(mut slot) = capture_err.lock()
+            && let Some(err) = slot.take()
+        {
+            return Err(err);
+        }
+        if !captured.load(Ordering::SeqCst) {
+            return Err("Timed out waiting for poster screenshot readback".to_string());
+        }
+        Ok(())
     }
 
     pub(crate) fn audio_samples(&self) -> &[f32] {
