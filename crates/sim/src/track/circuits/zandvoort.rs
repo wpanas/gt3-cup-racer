@@ -4,6 +4,9 @@ use glam::Vec2;
 
 use super::super::{Track, spline::TrackControlPoint};
 
+/// Initial rolling speed (m/s, ~142 km/h) matching a real flying lap 130 m before Start/Finish.
+const FLYING_START_SPEED_MPS: f32 = 39.5;
+
 /// Builds Circuit Zandvoort: a compact GT3 Cup scale (~2.0 km) coastal dune circuit.
 pub fn build() -> Track {
     let control_points = [
@@ -57,4 +60,5 @@ pub fn build() -> Track {
         7.2,
         760,
     )
+    .with_flying_start_speed_mps(FLYING_START_SPEED_MPS)
 }

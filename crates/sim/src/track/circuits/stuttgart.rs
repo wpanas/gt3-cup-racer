@@ -4,6 +4,9 @@ use glam::Vec2;
 
 use super::super::{Track, spline::TrackControlPoint};
 
+/// Initial rolling speed (m/s, ~131 km/h) matching a real flying lap 130 m before Start/Finish.
+const FLYING_START_SPEED_MPS: f32 = 36.5;
+
 /// Builds the Stuttgart Cup Ring: a flowing ~1.3 km GT circuit with a fast sweeper,
 /// uphill T1 climb, downhill T3 braking, cresting Porsche Esses, and banked T9 sweeper.
 pub fn build() -> Track {
@@ -45,4 +48,5 @@ pub fn build() -> Track {
         7.2,
         560,
     )
+    .with_flying_start_speed_mps(FLYING_START_SPEED_MPS)
 }
