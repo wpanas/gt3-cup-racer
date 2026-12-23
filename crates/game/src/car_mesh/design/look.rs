@@ -220,7 +220,7 @@ impl Default for LiveryDesign {
             roundel_u: 0.515,
             roundel_v_offset: 0.335,
             roundel_scale: 1.0,
-            racing_number: "91".to_string(),
+            racing_number: "94".to_string(),
         }
     }
 }

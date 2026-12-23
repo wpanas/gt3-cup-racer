@@ -52,7 +52,7 @@ pub struct CarDesign {
 impl Default for CarDesign {
     fn default() -> Self {
         Self {
-            name: "Porsche 911 GT3 Cup #91".to_string(),
+            name: "Porsche 911 GT3 Cup #94".to_string(),
             body: BodyDesign::default(),
             cabin: CabinDesign::default(),
             aero: AeroDesign::default(),
