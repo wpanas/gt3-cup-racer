@@ -75,6 +75,10 @@ run_coverage_inner() {
         feature_args=(--features dev-fast)
     fi
 
+    # Clear stale workspace coverage artifacts so `sim` never inherits `game`
+    # coverage binaries left behind by another worktree.
+    cargo llvm-cov clean --workspace
+
     echo "==> [coverage] sim --lib"
     cargo llvm-cov -p sim --lib --json --summary-only \
         | python3 "$SCRIPT_DIR/quality-ratchet.py" check-coverage --crate sim

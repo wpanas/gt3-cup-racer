@@ -44,8 +44,13 @@ gt3_invalidate_stale_for_scope() {
         if [[ ! -f "$marker" ]] || [[ "$(cat "$marker" 2>/dev/null)" != "$_gt3_repo_root" ]]; then
             find "$dir" -maxdepth 4 -type d \( \
                 \( \( -name 'sim' -o -name 'game' \) -path '*/build/*' \) -o \
-                \( \( -name 'sim-*' -o -name 'game-*' \) -path '*/.fingerprint/*' \) \
+                \( \( -name 'sim-*' -o -name 'game-*' \) \( -path '*/.fingerprint/*' -o -path '*/incremental/*' \) \) \
             \) -exec rm -rf {} + 2>/dev/null || true
+            if [[ "$(basename "$dir")" == "llvm-cov-target" ]]; then
+                find "$dir" -maxdepth 1 -type f \( \
+                    -name '*.profraw' -o -name '*.profdata' -o -name '*-profraw-list' \
+                \) -delete 2>/dev/null || true
+            fi
             printf '%s\n' "$_gt3_repo_root" > "$marker" 2>/dev/null || true
         fi
     done < <(_gt3_scope_dirs "$CARGO_TARGET_DIR" "$scope")
@@ -112,11 +117,18 @@ def invalidate_dir(base):
                     shutil.rmtree(p, ignore_errors=True)
                     if name in subdirs:
                         subdirs.remove(name)
-        elif base_name == ".fingerprint":
+        elif base_name in (".fingerprint", "incremental"):
             for name in list(subdirs):
                 if name.startswith("sim-") or name.startswith("game-"):
                     shutil.rmtree(os.path.join(root, name), ignore_errors=True)
                     subdirs.remove(name)
+    if os.path.basename(base) == "llvm-cov-target":
+        for entry in os.listdir(base):
+            if entry.endswith((".profraw", ".profdata", "-profraw-list")):
+                try:
+                    os.remove(os.path.join(base, entry))
+                except OSError:
+                    pass
     try:
         with open(marker, "w", encoding="utf-8") as fh:
             fh.write(repo_root + "\n")
