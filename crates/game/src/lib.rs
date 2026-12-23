@@ -11,6 +11,7 @@ pub mod grandstands;
 pub mod headless;
 pub mod hud;
 pub mod loading;
+pub mod pause;
 pub mod persistence;
 pub mod png;
 pub mod props;
@@ -99,7 +100,7 @@ pub fn add_world_and_sync_systems(app: &mut App) {
 pub fn add_staged_world_and_sync_systems(app: &mut App) {
     app.add_plugins((wet_asphalt::WetAsphaltPlugin, effects::EffectsPlugin))
         .init_state::<loading::AppState>()
-        .add_plugins(loading::LoadingPlugin);
+        .add_plugins((loading::LoadingPlugin, pause::PausePlugin));
     add_sync_systems(app, true);
 }
 
@@ -125,7 +126,6 @@ fn add_sync_systems(app: &mut App, gate_on_playing: bool) {
             hud::sync_timing_hud_system,
             hud::sync_telemetry_hud_system,
             hud::sync_minimap_hud_system,
-            hud::sync_overlays_hud_system,
         )
             .in_set(hud::HudSystems),
         dev_presets::sync_dev_preset_hud_system,
@@ -152,15 +152,30 @@ fn add_sync_systems(app: &mut App, gate_on_playing: bool) {
             hud::sync_timing_hud_system,
             hud::sync_telemetry_hud_system,
             hud::sync_minimap_hud_system,
-            hud::sync_overlays_hud_system,
         )
             .in_set(hud::HudSystems),
     )
         .chain();
     if gate_on_playing {
-        app.add_systems(Update, systems.run_if(in_state(loading::AppState::Playing)));
+        app.add_systems(
+            Update,
+            (
+                systems
+                    .run_if(in_state(loading::AppState::Playing))
+                    .run_if(in_state(pause::PauseState::Running)),
+                hud::sync_overlays_hud_system
+                    .in_set(hud::HudSystems)
+                    .run_if(in_state(loading::AppState::Playing)),
+            ),
+        );
     } else {
-        app.add_systems(Update, systems);
+        app.add_systems(
+            Update,
+            (
+                systems,
+                hud::sync_overlays_hud_system.in_set(hud::HudSystems),
+            ),
+        );
     }
 }
 

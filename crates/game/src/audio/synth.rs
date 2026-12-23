@@ -67,6 +67,10 @@ impl RaceAudioSynth {
         self.crowd.trigger_lap_complete(is_new_best);
     }
 
+    pub fn trigger_countdown_beep(&mut self, is_go: bool) {
+        self.events.trigger_countdown_beep(is_go);
+    }
+
     /// Clears transient states and snaps smoothing back to grid idle on race restart.
     pub fn reset(&mut self) {
         let muted = self.telemetry.muted;
@@ -124,21 +128,25 @@ impl RaceAudioSynth {
 
         let engine_curb_duck = 1.0 - 0.22 * surface_out.curb_duck;
         let engine_cheer_duck = 1.0 - 0.18 * crowd_out.cheer_intensity;
-        let mono_center = engine_total * engine_curb_duck * engine_cheer_duck
+        let pause_gain = self.smooth.pause_gain;
+        let racing_mono = (engine_total * engine_curb_duck * engine_cheer_duck
             + surface_out.grass
-            + surface_out.gravel
-            + events_out;
+            + surface_out.gravel)
+            * pause_gain;
+        let mono_center = racing_mono + events_out;
         let raw_pair = [
             mono_center
-                + tire_stereo[0]
-                + surface_out.curb_stereo[0]
-                + surface_out.wind_stereo[0]
-                + crowd_out.stereo[0],
+                + (tire_stereo[0]
+                    + surface_out.curb_stereo[0]
+                    + surface_out.wind_stereo[0]
+                    + crowd_out.stereo[0])
+                    * pause_gain,
             mono_center
-                + tire_stereo[1]
-                + surface_out.curb_stereo[1]
-                + surface_out.wind_stereo[1]
-                + crowd_out.stereo[1],
+                + (tire_stereo[1]
+                    + surface_out.curb_stereo[1]
+                    + surface_out.wind_stereo[1]
+                    + crowd_out.stereo[1])
+                    * pause_gain,
         ];
 
         self.master.process(raw_pair, self.smooth.mute_gain)
@@ -397,5 +405,68 @@ mod tests {
         assert!(synth.telemetry.muted);
         let buf = render_mono(&mut synth, 2205);
         assert!(rms(&buf) < 1e-4, "Reset should preserve mute state");
+    }
+
+    #[test]
+    fn paused_silences_racing_audio_while_allowing_countdown_beeps() {
+        let mut synth = RaceAudioSynth::new(SAMPLE_RATE);
+        synth.update_telemetry(AudioTelemetry {
+            rpm: 7800.0,
+            throttle: 1.0,
+            speed_kmh: 185.0,
+            gear: 4,
+            is_racing: true,
+            paused: false,
+            muted: false,
+            ..AudioTelemetry::default()
+        });
+        let _ = render_mono(&mut synth, 4410);
+
+        synth.update_telemetry(AudioTelemetry {
+            rpm: 7800.0,
+            throttle: 1.0,
+            speed_kmh: 185.0,
+            gear: 4,
+            is_racing: true,
+            paused: true,
+            muted: false,
+            ..AudioTelemetry::default()
+        });
+        let _ = render_mono(&mut synth, 4410); // 100ms ramp
+        let silent_rms = rms(&render_mono(&mut synth, 2205));
+        assert!(
+            silent_rms < 1e-4,
+            "Paused racing audio should decay below 1e-4, got {silent_rms}"
+        );
+
+        synth.trigger_countdown_beep(false);
+        let beep_rms = rms(&render_mono(&mut synth, 4410));
+        assert!(
+            beep_rms > 0.01,
+            "Countdown beep should be audible while paused, got {beep_rms}"
+        );
+
+        synth.trigger_countdown_beep(true);
+        let go_rms = rms(&render_mono(&mut synth, 4410));
+        assert!(
+            go_rms > 0.01,
+            "GO beep should be audible while paused, got {go_rms}"
+        );
+
+        // Wait for beep to finish, then verify muted silences countdown beeps too.
+        let _ = render_mono(&mut synth, 22050);
+        synth.update_telemetry(AudioTelemetry {
+            is_racing: true,
+            paused: true,
+            muted: true,
+            ..AudioTelemetry::default()
+        });
+        let _ = render_mono(&mut synth, 4410);
+        synth.trigger_countdown_beep(true);
+        let muted_beep_rms = rms(&render_mono(&mut synth, 4410));
+        assert!(
+            muted_beep_rms < 1e-4,
+            "Muted should silence countdown beep too, got {muted_beep_rms}"
+        );
     }
 }

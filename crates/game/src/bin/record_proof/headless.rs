@@ -18,6 +18,7 @@ use game::{
     headless,
     hud::{HudSystems, StartPromptOverlay},
     loading::AppState,
+    pause::{PausePlugin, PauseState, ResumeCountdown, spawn_countdown_overlay},
     register_prop_impacts, register_wall_impact, register_wall_sparks,
 };
 use sim::{GameSession, SessionEvent};
@@ -53,6 +54,7 @@ impl HeadlessApp {
         app.insert_resource(audio_rec);
 
         let is_loading = driver.scenario == Scenario::Loading;
+        let is_pause = driver.scenario == Scenario::Pause;
         let target_handle = headless::attach_offscreen_target(&mut app, cfg.width, cfg.height);
         app.insert_resource(driver);
 
@@ -62,6 +64,19 @@ impl HeadlessApp {
                 FixedUpdate,
                 step_proof_simulation.run_if(in_state(AppState::Playing)),
             );
+        } else if is_pause {
+            add_world_and_sync_systems(&mut app);
+            app.init_state::<AppState>()
+                .insert_state(AppState::Playing)
+                .add_plugins(PausePlugin)
+                .add_systems(Startup, |mut commands: Commands| {
+                    spawn_countdown_overlay(&mut commands);
+                })
+                .add_systems(
+                    FixedUpdate,
+                    step_proof_simulation.run_if(in_state(PauseState::Running)),
+                )
+                .add_systems(Update, update_pause_sequence);
         } else {
             add_world_and_sync_systems(&mut app);
             app.add_systems(FixedUpdate, step_proof_simulation);
@@ -338,5 +353,50 @@ fn update_showcase_sequence(
 
     if let Ok(mut vis) = prompt_query.single_mut() {
         *vis = Visibility::Hidden;
+    }
+}
+
+fn update_pause_sequence(
+    time: Res<Time>,
+    mut driver: ResMut<ProofDriver>,
+    session: Res<SimSessionResource>,
+    pause_state: Res<State<PauseState>>,
+    mut next_pause: ResMut<NextState<PauseState>>,
+    countdown: Res<ResumeCountdown>,
+    mut audio_rec: ResMut<ProofAudioRecorder>,
+) {
+    if driver.scenario != Scenario::Pause || !driver.sim_active {
+        return;
+    }
+    let dt = time.delta_secs();
+    driver.pause_elapsed += dt;
+
+    if driver.pause_stage == 0 && driver.pause_elapsed >= 1.8 {
+        driver.pause_stage = 1;
+        next_pause.set(PauseState::Paused);
+    } else if driver.pause_stage == 1 && driver.pause_elapsed >= 3.8 {
+        driver.pause_stage = 2;
+        driver.pause_last_digit = 3;
+        next_pause.set(PauseState::Countdown);
+        audio_rec.trigger_countdown_beep(false);
+    }
+
+    match pause_state.get() {
+        PauseState::Paused => {
+            audio_rec.record_paused_step(&session.0, dt);
+        }
+        PauseState::Countdown => {
+            if countdown.last_announced_digit < driver.pause_last_digit {
+                driver.pause_last_digit = countdown.last_announced_digit;
+                audio_rec.trigger_countdown_beep(false);
+            }
+            audio_rec.record_paused_step(&session.0, dt);
+        }
+        PauseState::Running => {
+            if driver.pause_stage == 2 {
+                driver.pause_stage = 3;
+                audio_rec.trigger_countdown_beep(true);
+            }
+        }
     }
 }

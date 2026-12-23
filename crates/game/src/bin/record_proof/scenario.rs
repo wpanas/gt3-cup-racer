@@ -15,6 +15,9 @@ pub(crate) struct ProofDriver {
     pub(crate) sim_time: f32,
     pub(crate) showcase_time: f32,
     pub(crate) showcase_released: bool,
+    pub(crate) pause_elapsed: f32,
+    pub(crate) pause_stage: u8,
+    pub(crate) pause_last_digit: u8,
     pub(crate) bot: BotDriver,
     pub(crate) peak_speed_kmh: f32,
     pub(crate) peak_rear_slip_deg: f32,
@@ -28,6 +31,9 @@ impl ProofDriver {
             sim_time: 0.0,
             showcase_time: 0.0,
             showcase_released: true,
+            pause_elapsed: 0.0,
+            pause_stage: 0,
+            pause_last_digit: 3,
             bot,
             peak_speed_kmh: 0.0,
             peak_rear_slip_deg: 0.0,
@@ -36,7 +42,7 @@ impl ProofDriver {
 
     pub(crate) fn next_input(&self, session: &GameSession) -> CarInput {
         match self.scenario {
-            Scenario::Race | Scenario::GhostFinish | Scenario::Showcase => {
+            Scenario::Race | Scenario::GhostFinish | Scenario::Showcase | Scenario::Pause => {
                 self.bot.compute_input(session)
             }
             Scenario::Loading => CarInput::default(),
@@ -230,7 +236,8 @@ pub(crate) fn build_initial_session_and_driver(cfg: &CliConfig) -> (GameSession,
         | Scenario::WallImpact
         | Scenario::OffTrack
         | Scenario::CurbCut
-        | Scenario::Debris => {
+        | Scenario::Debris
+        | Scenario::Pause => {
             let mut session = GameSession::new(track, None);
             session.params = cfg.preset_params.clone();
             let mut driver = ProofDriver::new(cfg.scenario, BotDriver::default());

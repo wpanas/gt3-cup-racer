@@ -260,7 +260,7 @@ fn spawn_loading_footer(card: &mut ChildSpawnerCommands, palette: &LoadingPalett
     ))
     .with_children(|footer| {
         footer.spawn((
-            Text::new("WASD / Arrows Drive  |  C Camera  |  R Reset  |  M Mute"),
+            Text::new("WASD/Arrows Drive | C Cam | R Reset | M Mute | Q Pause"),
             TextFont {
                 font_size: FontSize::Px(12.0),
                 ..default()

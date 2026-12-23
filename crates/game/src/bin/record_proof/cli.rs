@@ -16,6 +16,7 @@ pub(crate) enum Scenario {
     CurbCut,
     Debris,
     Loading,
+    Pause,
 }
 
 impl Scenario {
@@ -30,8 +31,9 @@ impl Scenario {
             "curb-cut" => Ok(Self::CurbCut),
             "debris" => Ok(Self::Debris),
             "loading" => Ok(Self::Loading),
+            "pause" => Ok(Self::Pause),
             other => Err(format!(
-                "Unknown scenario '{other}'. Expected one of: race, oversteer, ghost-finish, showcase, wall-impact, off-track, curb-cut, debris, loading"
+                "Unknown scenario '{other}'. Expected one of: race, oversteer, ghost-finish, showcase, wall-impact, off-track, curb-cut, debris, loading, pause"
             )),
         }
     }
@@ -47,6 +49,7 @@ impl Scenario {
             Self::CurbCut => "curb-cut",
             Self::Debris => "debris",
             Self::Loading => "loading",
+            Self::Pause => "pause",
         }
     }
 }
@@ -77,7 +80,7 @@ fn print_help() {
 Headless max-720p video proof recorder for GT3 Cup Racer.
 
 Options:
-  --scenario <name>   race | oversteer | ghost-finish | showcase | wall-impact | off-track | curb-cut | debris | loading (default: race)
+  --scenario <name>   race | oversteer | ghost-finish | showcase | wall-impact | off-track | curb-cut | debris | loading | pause (default: race)
   --duration <secs>   Capture duration in seconds, 0.1..=180 (default: 10.0)
   --skip <secs>       Fast-forward simulation seconds before recording (default: 0.0)
   --width <px>        Video width, clamped 320..=1280 and even (default: 1280)
