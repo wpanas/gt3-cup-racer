@@ -22,7 +22,7 @@ Automated perceptual visual regression check for car snapshots and proof posters
 Options:
   --update               Regenerate compressed reference PNGs in tests/visual-refs/
   --threshold <float>    Minimum SSIM score to pass (default: 0.985)
-  --only <name>          Run a single target: car_sheet | race | oversteer
+  --only <name>          Run a single target: car_sheet | race | oversteer | off_track | curb_cut | ghost_finish | wall_impact | debris | loading | overview
   -h, --help             Show this help message
 EOF
 }
@@ -43,7 +43,7 @@ while [[ $# -gt 0 ]]; do
             ;;
         --only)
             if [[ $# -lt 2 ]]; then
-                echo "Error: --only requires a target name (car_sheet | race | oversteer)" >&2
+                echo "Error: --only requires a target name" >&2
                 exit 2
             fi
             ONLY="$2"
@@ -71,17 +71,21 @@ if ! command -v python3 >/dev/null 2>&1; then
     exit 1
 fi
 
-TARGETS=(car_sheet race oversteer)
+TARGETS=(car_sheet race oversteer off_track curb_cut ghost_finish wall_impact debris loading overview)
 if [[ -n "$ONLY" ]]; then
-    case "$ONLY" in
-        car_sheet|race|oversteer)
-            TARGETS=("$ONLY")
-            ;;
-        *)
-            echo "Error: unknown target '$ONLY'. Expected: car_sheet, race, or oversteer" >&2
-            exit 2
-            ;;
-    esac
+    local_match=0
+    for t in "${TARGETS[@]}"; do
+        if [[ "$t" == "$ONLY" ]]; then
+            local_match=1
+            break
+        fi
+    done
+    if [[ "$local_match" -eq 1 ]]; then
+        TARGETS=("$ONLY")
+    else
+        echo "Error: unknown target '$ONLY'. Expected one of: ${TARGETS[*]}" >&2
+        exit 2
+    fi
 fi
 
 TMP_DIR="$(mktemp -d)"
@@ -104,14 +108,40 @@ render_target() {
                 --snapshot --out "$out_png" >/dev/null
             ;;
         race)
-            local tmp_mp4="$TMP_DIR/race.mp4"
             cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
-                --scenario race --duration 6 --fps 15 --out "$tmp_mp4" --poster "$out_png" >/dev/null
+                --scenario race --skip 1.5 --duration 1.5 --fps 15 --poster "$out_png" --poster-only >/dev/null
             ;;
         oversteer)
-            local tmp_mp4="$TMP_DIR/oversteer.mp4"
             cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
-                --scenario oversteer --duration 6 --fps 15 --out "$tmp_mp4" --poster "$out_png" >/dev/null
+                --scenario oversteer --skip 1.5 --duration 1.5 --fps 15 --poster "$out_png" --poster-only >/dev/null
+            ;;
+        off_track)
+            cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
+                --scenario off-track --skip 3.2 --duration 2.3 --fps 15 --poster "$out_png" --poster-only >/dev/null
+            ;;
+        curb_cut)
+            cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
+                --scenario curb-cut --skip 5.0 --duration 2.5 --fps 15 --poster "$out_png" --poster-only >/dev/null
+            ;;
+        ghost_finish)
+            cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
+                --scenario ghost-finish --skip 2.5 --duration 2.2 --fps 15 --poster "$out_png" --poster-only >/dev/null
+            ;;
+        wall_impact)
+            cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
+                --scenario wall-impact --camera close --skip 3.7 --duration 2.5 --fps 15 --poster "$out_png" --poster-only >/dev/null
+            ;;
+        debris)
+            cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
+                --scenario debris --camera close --skip 3.8 --duration 2.0 --fps 15 --poster "$out_png" --poster-only >/dev/null
+            ;;
+        loading)
+            cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
+                --scenario loading --duration 0.35 --fps 15 --poster "$out_png" --poster-only >/dev/null
+            ;;
+        overview)
+            cargo run --profile dev-play -p game --bin record-proof ${feature_args[@]+"${feature_args[@]}"} -- \
+                --scenario race --camera overview --skip 10.0 --duration 1.5 --fps 15 --poster "$out_png" --poster-only >/dev/null
             ;;
     esac
 }
