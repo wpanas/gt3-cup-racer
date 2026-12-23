@@ -143,15 +143,13 @@ fn build_minimap_image(track: &Track, proj: &MinimapProjection) -> Image {
             } else if min_d <= 4.3 {
                 let ribbon_alpha = ((2.75 - min_d) / 1.1).clamp(0.0, 1.0);
                 let casing_alpha = ((4.3 - min_d) / 1.1).clamp(0.0, 1.0);
-                // Subtle elevation tint: cool slate-blue at low valleys -> bright warm silver at high crests.
+                // Shared elevation palette: cool blue-cyan valleys -> silver -> warm amber-gold crests.
                 let elev_t = if elev_span > 0.5 {
                     ((track.samples[best_i].elevation - min_e) / elev_span).clamp(0.0, 1.0)
                 } else {
                     0.5
                 };
-                let tint_r = 152.0 + elev_t * 88.0;
-                let tint_g = 178.0 + elev_t * 54.0;
-                let tint_b = 216.0 - elev_t * 16.0;
+                let [tint_r, tint_g, tint_b] = super::elevation::elevation_palette_rgb(elev_t);
                 let r = 12.0 + ribbon_alpha * (tint_r - 12.0);
                 let g = 18.0 + ribbon_alpha * (tint_g - 18.0);
                 let b = 30.0 + ribbon_alpha * (tint_b - 30.0);

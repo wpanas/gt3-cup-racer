@@ -12,13 +12,27 @@ use super::ribbon::RibbonBuffers;
 use crate::textures::TrackPbrTextures;
 
 #[inline]
-pub(super) fn terrain_vertex_color(h: f32, normal_y: f32, min_e: f32, elev_span: f32) -> [f32; 4] {
+pub(super) fn terrain_vertex_color(h: f32, normal: Vec3, min_e: f32, elev_span: f32) -> [f32; 4] {
+    if elev_span < 0.5 {
+        return [0.92, 0.96, 0.94, 1.0];
+    }
     let h_norm = ((h - min_e) / elev_span).clamp(0.0, 1.0);
-    let slope_ao = (0.86 + 0.14 * normal_y).clamp(0.84, 1.0);
-    let r = (0.84 + 0.24 * h_norm) * slope_ao;
-    let g = (0.90 + 0.22 * h_norm) * slope_ao;
-    let b = (0.92 + 0.12 * h_norm) * slope_ao;
-    [r, g, b, 1.0]
+    let base_r = 0.54 + (1.26 - 0.54) * h_norm;
+    let base_g = 0.64 + (1.32 - 0.64) * h_norm;
+    let base_b = 0.72 + (1.08 - 0.72) * h_norm;
+
+    // Soft organic terraced elevation bands + directional slope hillshading aligned with moonlight.
+    let terrace = 1.0 + 0.09 * (h * std::f32::consts::TAU / 3.0).cos();
+    let slope_lit = normal.x * 0.757 + normal.z * 0.653;
+    let hillshade = (1.0 + slope_lit * 2.4).clamp(0.70, 1.32);
+    let factor = terrace * hillshade;
+
+    [
+        (base_r * factor).clamp(0.32, 1.45),
+        (base_g * factor).clamp(0.32, 1.45),
+        (base_b * factor).clamp(0.32, 1.45),
+        1.0,
+    ]
 }
 
 /// Builds a sculpted terrain mesh covering the circuit and surrounding stadium hills,
@@ -68,7 +82,7 @@ pub(super) fn build_terrain_mesh(track: &Track) -> Mesh {
             positions.push([x, h, z]);
             normals.push([n.x, n.y, n.z]);
             uvs.push([x * inv_tile, z * inv_tile]);
-            colors.push(terrain_vertex_color(h_raw, n.y, min_e, elev_span));
+            colors.push(terrain_vertex_color(h_raw, n, min_e, elev_span));
         }
     }
 
@@ -133,9 +147,9 @@ pub(super) fn build_grass_shoulder_mesh(track: &Track, side: f32) -> Mesh {
 
         for (lat_a, lat_b) in strips {
             let hn = buf.push_segment(a, b, lat_a, lat_b, curb_w, y_offset, inv_tile);
-            for (h, ny) in hn {
+            for (h, n) in hn {
                 buf.colors
-                    .push(terrain_vertex_color(h, ny, min_e, elev_span));
+                    .push(terrain_vertex_color(h, n, min_e, elev_span));
             }
         }
     }
@@ -181,11 +195,21 @@ mod tests {
 
     #[test]
     fn terrain_vertex_color_clamps_and_preserves_opaque_alpha() {
-        let low = terrain_vertex_color(-100.0, 0.0, 0.0, 10.0);
-        let high = terrain_vertex_color(100.0, 2.0, 0.0, 10.0);
+        let up = Vec3::Y;
+        let low = terrain_vertex_color(-100.0, up, 0.0, 10.0);
+        let high = terrain_vertex_color(100.0, up, 0.0, 10.0);
         assert_eq!(low[3], 1.0);
         assert_eq!(high[3], 1.0);
-        assert!(high[0] > low[0] && high[1] > low[1]);
+        assert!(high[0] > low[0] + 0.4 && high[1] > low[1] + 0.4);
+
+        let lit_slope =
+            terrain_vertex_color(5.0, Vec3::new(0.15, 0.98, 0.12).normalize(), 0.0, 10.0);
+        let dark_slope =
+            terrain_vertex_color(5.0, Vec3::new(-0.15, 0.98, -0.12).normalize(), 0.0, 10.0);
+        assert!(lit_slope[0] > dark_slope[0] && lit_slope[1] > dark_slope[1]);
+
+        let flat = terrain_vertex_color(0.0, up, 0.0, 0.0);
+        assert_eq!(flat, [0.92, 0.96, 0.94, 1.0]);
     }
 
     #[test]

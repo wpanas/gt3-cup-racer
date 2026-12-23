@@ -125,6 +125,7 @@ fn add_sync_systems(app: &mut App, gate_on_playing: bool) {
         (
             hud::sync_timing_hud_system,
             hud::sync_telemetry_hud_system,
+            hud::sync_elevation_hud_system,
             hud::sync_minimap_hud_system,
         )
             .in_set(hud::HudSystems),
@@ -151,6 +152,7 @@ fn add_sync_systems(app: &mut App, gate_on_playing: bool) {
         (
             hud::sync_timing_hud_system,
             hud::sync_telemetry_hud_system,
+            hud::sync_elevation_hud_system,
             hud::sync_minimap_hud_system,
         )
             .in_set(hud::HudSystems),

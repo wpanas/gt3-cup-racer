@@ -1,5 +1,6 @@
 //! Racing HUD spawning and per-frame telemetry, timing, and overlay updates.
 
+mod elevation;
 mod minimap;
 mod overlays;
 mod telemetry;
@@ -9,6 +10,7 @@ mod vignette;
 use bevy::prelude::*;
 use sim::Track;
 
+pub use elevation::{ElevationProfileImage, sync_elevation_hud_system};
 pub use minimap::{MinimapProjection, sync_minimap_hud_system};
 pub use overlays::{StartPromptOverlay, sync_overlays_hud_system};
 pub use telemetry::sync_telemetry_hud_system;
@@ -46,6 +48,7 @@ pub fn spawn_hud(commands: &mut Commands, track: &Track, images: &mut Assets<Ima
     vignette::spawn_impact_vignette(commands);
     timing::spawn_timing_hud(commands);
     overlays::spawn_top_right_hints(commands);
+    elevation::spawn_elevation_hud(commands, track, images);
     minimap::spawn_minimap_hud(commands, track, images);
     telemetry::spawn_telemetry_hud(commands);
     overlays::spawn_start_prompt(commands);
@@ -81,6 +84,7 @@ mod tests {
             (
                 sync_timing_hud_system,
                 sync_telemetry_hud_system,
+                sync_elevation_hud_system,
                 sync_minimap_hud_system,
                 sync_overlays_hud_system,
             )
