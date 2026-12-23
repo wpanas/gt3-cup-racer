@@ -64,32 +64,18 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/wpanas/gt3-cup-racer-ci:latest
     steps:
       - uses: actions/checkout@v6
-
-      - name: Install Bevy Linux system dependencies & mold
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            clang \
-            libasound2-dev \
-            libudev-dev \
-            libx11-dev \
-            libwayland-dev \
-            libxkbcommon-dev \
-            mold \
-            pkg-config
 
       - name: Install Rust toolchain
         run: rustup install
 
-      - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@cargo-llvm-cov
-
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
         with:
-          prefix-key: native-v1
+          prefix-key: native-v2
 
       - name: Run quality ratchet, native workspace checks & coverage
         env:
