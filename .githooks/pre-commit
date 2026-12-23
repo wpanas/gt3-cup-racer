@@ -4,6 +4,11 @@ set -euo pipefail
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 staged_files="$(git diff --cached --name-only)"
 
+if [[ -n "$staged_files" ]] && printf '%s\n' "$staged_files" | grep -qE '\.md$'; then
+    echo "pre-commit: markdown changes detected, running check.sh docs..."
+    "$REPO_ROOT/scripts/check.sh" docs
+fi
+
 if [[ -n "$staged_files" ]] && printf '%s\n' "$staged_files" | grep -qE '^(crates/sim/|Cargo\.toml$|Cargo\.lock$)'; then
     echo "pre-commit: sim or Cargo manifest changes detected, running check.sh fast..."
     exec "$REPO_ROOT/scripts/check.sh" fast

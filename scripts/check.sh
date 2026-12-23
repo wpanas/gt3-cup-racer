@@ -16,6 +16,11 @@ run_quality() {
     python3 "$SCRIPT_DIR/quality-ratchet.py" check-files
 }
 
+run_docs() {
+    echo "==> [docs] doc drift check"
+    python3 "$SCRIPT_DIR/quality-ratchet.py" check-docs
+}
+
 run_fast() {
     run_quality
     gt3_with_cache_lock debug bash -c '
@@ -121,6 +126,9 @@ case "$mode" in
     quality)
         run_quality
         ;;
+    docs)
+        run_docs
+        ;;
     fast)
         run_fast
         ;;
@@ -147,7 +155,7 @@ case "$mode" in
         run_web
         ;;
     *)
-        echo "Usage: $0 {quality|fast|native|wasm|coverage|full|web|web-release|all}" >&2
+        echo "Usage: $0 {quality|docs|fast|native|wasm|coverage|full|web|web-release|all}" >&2
         exit 1
         ;;
 esac

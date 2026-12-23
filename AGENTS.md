@@ -46,7 +46,7 @@ rm -rf ~/Library/Caches/gt3-cup-racer/target
 
 Note: Native dev runs use `--features dev-fast` (`bevy/dynamic_linking`) via `./scripts/run-native.sh`. Always pass `--features dev-fast` for ad-hoc native `cargo test`/`check` commands on `game` to avoid recompiling static Bevy. Never enable `dev-fast` for `wasm32` or release builds.
 
-Note: `bevy` in workspace `Cargo.toml` uses `default-features = false` with an explicit minimal feature set (and target-scoped `webgl2` / `x11` / `wayland` in `crates/game/Cargo.toml`) to minimize dependency bloat. If you add new engine subsystems (audio, glTF, gizmos, post-processing, etc.), enable the corresponding Bevy feature in workspace `Cargo.toml`. In `[profile.dev]`, workspace crates and proc-macros/build scripts compile at `opt-level = 0`, while runtime-hot math, ECS, rendering, and UI dependencies are selectively optimized at `opt-level = 2`.
+Note: `bevy` in workspace `Cargo.toml` uses `default-features = false` with an explicit minimal feature set (and target-scoped `webgl2` / `x11` / `wayland` in `crates/game/Cargo.toml`) to minimize dependency bloat. If you add new engine subsystems (audio, glTF, gizmos, post-processing, etc.), enable the corresponding Bevy feature in workspace `Cargo.toml`. `[profile.dev]` uses `opt-level = 0` everywhere (including `build-override` and dependencies). Interactive scripts (`scripts/run-native.sh`, `scripts/car-studio.sh`, `scripts/car-snapshot.sh`, `scripts/record-proof.sh`) use `[profile.dev-play]`, which inherits `dev` with `opt-level = 1` for workspace crates and `opt-level = 2` for runtime-hot math, ECS, rendering, UI, and audio dependencies.
 
 ## Fast Agentic Feedback Loop
 1. **Physics / Track / Session iteration (`< 1-2s`)**:
@@ -55,6 +55,7 @@ Note: `bevy` in workspace `Cargo.toml` uses `default-features = false` with an e
    ```
    Runs:
    - `cargo fmt --all -- --check` + `quality-ratchet.py check-files` (`quality`)
+   - `quality-ratchet.py check-docs` runs independently via `./scripts/check.sh docs` (triggered on `.md` changes in `pre-commit` and as its own workflow in `.github/workflows/docs.yml`)
    - `cargo test -p sim` (unit & invariant tests)
    - `cargo run -p sim --bin sim-bench` (2-lap bot telemetry, oversteer/rear-loss verification, determinism check)
    - `cargo clippy -p sim --all-targets -- -D warnings`
@@ -69,7 +70,7 @@ Note: `bevy` in workspace `Cargo.toml` uses `default-features = false` with an e
    - `cargo check -p game --target wasm32-unknown-unknown` (default and `dev-tools`)
    - `cargo llvm-cov` line-coverage ratchet for `sim --lib` and `game --lib` (`./scripts/check.sh coverage`)
 
-   Always run `./scripts/check.sh full` after changes outside `crates/sim` (or when adding new crates or tests) so no crate's tests, lints, or coverage floors are skipped. Other available modes: `quality`, `native`, `wasm`, `coverage`, `web`, `web-release`, `all`.
+   Always run `./scripts/check.sh full` after changes outside `crates/sim` (or when adding new crates or tests) so no crate's tests, lints, or coverage floors are skipped. Other available modes: `quality`, `docs`, `native`, `wasm`, `coverage`, `web`, `web-release`, `all`.
 3. **Full WASM bundle build (`dist/`)**:
    ```sh
    ./scripts/check.sh web
@@ -81,10 +82,9 @@ Note: `bevy` in workspace `Cargo.toml` uses `default-features = false` with an e
 ### Code Quality & Ratchet Policy
 - **Strict Lints & Formatting**: Root `Cargo.toml` (`[workspace.lints]`), `clippy.toml`, and `rustfmt.toml` enforce `rustfmt`, `clippy::pedantic`, `unwrap_used`, `panic`, `dbg_macro`, `todo`, `unimplemented`, `cognitive_complexity <= 20`, `too_many_lines <= 100`, `allow_attributes` (use `#[expect(..., reason = "...")]` only when unavoidable), and `unsafe_code`. `crates/sim` additionally enables `expect_used`, `too_many_arguments`, `type_complexity`, and `needless_pass_by_value`.
 - **File-Size, `#[expect]`, & Coverage Ratchet (`quality-ratchet.json`)**:
-  - New/small `.rs` files must stay at `<= 600` lines (`max_file_lines`).
-  - Pre-existing oversized files (`file_line_caps`) and pre-existing `#[expect]` attributes (`expect_caps`) are grandfathered at their exact counts and may **only shrink**.
+  - All `.rs` files in `crates/` must stay at `<= 600` lines (`max_file_lines`) with zero `#[expect(...)]` attributes (no grandfathered exceptions).
   - `coverage_floors` enforces minimum `cargo-llvm-cov` line coverage for `sim --lib` and `game --lib`.
-- **Zero-Ratchet-Regression Rule**: Agents must **never** raise `file_line_caps`, raise `expect_caps`, lower `coverage_floors`, or weaken `[workspace.lints]`/`clippy.toml` to pass checks. Split modules/functions and write unit tests instead. When a refactor shrinks a grandfathered file or removes `#[expect(...)]`, run `python3 scripts/quality-ratchet.py tighten` to lock in the improvement; when coverage rises, bump `coverage_floors` in `quality-ratchet.json` (leave at least a 0.1% margin below the rounded 2-decimal percentage printed by `cargo-llvm-cov` if the hundredths digit is `0`, since the ratchet checks the unrounded float).
+- **Zero-Ratchet-Regression Rule**: Agents must **never** raise `max_file_lines`, add `#[expect(...)]` exceptions, lower `coverage_floors`, or weaken `[workspace.lints]`/`clippy.toml` to pass checks. Split modules/functions and write unit tests instead. When coverage rises, bump `coverage_floors` in `quality-ratchet.json` (leave at least a 0.1% margin below the rounded 2-decimal percentage printed by `cargo-llvm-cov` if the hundredths digit is `0`, since the ratchet checks the unrounded float).
 - **Testability**: Keep deterministic simulation and math in `crates/sim`, and extract pure helper functions in `crates/game` so unit tests can cover logic without requiring a GPU or window.
 
 ### Pre-Merge Gate & Zero-Tolerance Policy
@@ -93,6 +93,7 @@ Note: `bevy` in workspace `Cargo.toml` uses `default-features = false` with an e
 - **No local paths in tracked files:** Never commit absolute local filesystem paths (such as `/Users/<name>/...` or `/home/<name>/...`). Use placeholders like `<main-repo>` in docs and comments.
 - **Protected `main` history:** `main` cannot be force-pushed or rewritten on GitHub. Always fix forward on a branch/PR instead of attempting to rewrite `main`.
 - Version-controlled Git hooks live in `.githooks/` (`pre-commit`, `pre-merge-commit`, `pre-push`) and are enabled via `./scripts/install-hooks.sh`. Never bypass hooks with `--no-verify`.
+- **Adding or moving checks:** Keep each independent check domain (such as docs) in its own dedicated `.github/workflows/<name>.yml` workflow rather than adding extra outputs or conditional jobs to `.github/workflows/ci.yml`, and verify that both `.githooks/pre-commit` and the workflow actually run on isolated changes to the files being checked (e.g. docs-only commits/PRs).
 - Prefer `git merge --no-ff` so `pre-merge-commit` runs on the merged tree before creating the merge commit; for any fast-forward merge into `main`, run `./scripts/check.sh full` immediately beforehand.
 
 ## Video Proof Capture (Max 720p)
@@ -132,11 +133,11 @@ Car proportions, aero kit, wheels, lights, PBR materials, and procedural livery 
 - **Determinism**: Verifies bit-identical final state from identical inputs.
 
 ## Key Tuning Knobs
-- **Vehicle handling & balance**: `CarParams` in `crates/sim/src/car.rs`
+- **Vehicle handling & balance**: `CarParams` in `crates/sim/src/car/params.rs`
   - `rear_weight_bias`: Rear static weight share (higher = stronger traction & livelier rear rotation).
   - `lateral_grip_front` / `lateral_grip_rear`: Peak cornering grip multipliers.
   - `post_peak_grip_ratio`: Grip retained past peak slip angle (lower = sharper snap oversteer; higher = progressive catchable slide).
   - `peak_slip_angle`: Slip angle (radians) at peak lateral grip.
   - `max_engine_force`, `max_brake_force`, `brake_bias_front`: Straight-line punch and trail-brake rotation.
-- **Track layout & surfaces**: `crates/sim/src/track.rs`
-- **Car paint & future custom shaders**: `gt_metallic_paint_material` in `crates/game/src/car_mesh.rs`. Bevy 0.20 uses `StandardMaterial` metallic + clearcoat out of the box and supports WESL (`.wesl`) `MaterialExtension` shaders for custom metallic flake or livery effects.
+- **Track layout & surfaces**: `crates/sim/src/track/`
+- **Car paint & future custom shaders**: `gt_metallic_paint_material` in `crates/game/src/car_mesh/runtime/materials.rs`. Bevy 0.20 uses `StandardMaterial` metallic + clearcoat out of the box and supports WESL (`.wesl`) `MaterialExtension` shaders for custom metallic flake or livery effects.

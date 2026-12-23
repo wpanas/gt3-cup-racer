@@ -1,7 +1,5 @@
 {
   "max_file_lines": 600,
-  "file_line_caps": {},
-  "expect_caps": {},
   "coverage_floors": {
     "sim": 98.0,
     "game": 89.8

@@ -11,7 +11,7 @@ Status values: `todo` | `in-progress` | `done` | `dropped`
 
 | ID | Item | Impact | Status |
 | --- | --- | --- | --- |
-| R1 | Fix doc drift in `AGENTS.md` + add drift guard | High | todo |
+| R1 | Fix doc drift in `AGENTS.md` + add drift guard | High | done |
 | R2 | Turn `sim-bench` telemetry into hard assertions + baseline | High | todo |
 | R3 | Git unusable in default sandbox for worktrees | High | in-progress |
 | R4 | Shared target cache thrashes with parallel worktrees | High | done |
@@ -230,4 +230,5 @@ Proposed work:
 - 2026-12-20: R3 in progress: sandbox git workaround documented in `AGENTS.md`.
 - 2026-12-21: Added R13 (zero-warnings rule).
 - 2026-12-21: R3 linked to upstream issue antigravity-cli#1988.
+- 2026-12-21: R1 done: fixed stale paths and profile description in `AGENTS.md`, generalized `.agents/skills/refactor-module/SKILL.md`, removed `file_line_caps`/`expect_caps`/`tighten`, and added an independent `./scripts/check.sh docs` drift guard in `.githooks/pre-commit` and `.github/workflows/docs.yml`.
 - 2026-12-21: R4 done: scoped `.last-worktree` markers per profile/target and serialized shared-cache access with `fcntl.flock` (`scripts/env.sh`, `scripts/check.sh`, `scripts/cargo.sh`) after proving Cargo `1.100.1` collides on local crate hashes across worktrees.
