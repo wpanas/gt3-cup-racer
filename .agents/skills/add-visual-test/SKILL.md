@@ -38,9 +38,10 @@ covered by automated SSIM regression checks in `scripts/visual-check.sh`.
 
 3. **Wire the target into `scripts/visual-check.sh`**:
    - Add the new target name to `TARGETS` and `print_usage`, and add its
-     `render_target` case.
-   - Pass `--poster-only --fps 15 --poster "$out_png"` so `record-proof` skips
-     MP4 encoding and audio synthesis (keeps CI fast under software Vulkan
+     entry to `specs` in `build_render_cmd`.
+   - `build_render_cmd` automatically passes `--poster-only --fps 15 --poster`
+     so `record-proof` skips MP4 encoding, audio synthesis, and intermediate
+     GPU frame rasterization (keeping CI fast under software Vulkan
      `lavapipe`).
    - Prefer `--camera close` when testing small-area effects, props, or car
      details so visual regressions register clearly against the `0.985` SSIM

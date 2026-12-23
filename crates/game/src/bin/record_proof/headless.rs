@@ -97,6 +97,10 @@ impl HeadlessApp {
         headless::update_and_wait(&mut self.sub_apps);
     }
 
+    pub(crate) fn set_render_enabled(&mut self, enabled: bool) {
+        headless::set_render_enabled(&mut self.sub_apps, enabled);
+    }
+
     pub(crate) fn set_sim_active(&mut self, active: bool) {
         self.sub_apps
             .main
@@ -192,7 +196,9 @@ impl HeadlessApp {
         self.set_sim_active(true);
 
         for frame_idx in 0..total_frames {
-            if frame_idx == last_frame {
+            let is_capture = frame_idx == last_frame;
+            self.set_render_enabled(is_capture);
+            if is_capture {
                 let captured_flag = Arc::clone(&captured);
                 let err_slot = Arc::clone(&capture_err);
                 let p_path = poster_path.clone();
@@ -226,6 +232,7 @@ impl HeadlessApp {
         }
 
         self.set_sim_active(false);
+        self.set_render_enabled(false);
         for _ in 0..16 {
             if captured.load(Ordering::SeqCst) {
                 break;

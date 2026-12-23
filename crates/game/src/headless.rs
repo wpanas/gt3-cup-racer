@@ -5,6 +5,7 @@ use std::time::Duration;
 use bevy::{
     app::SubApps,
     asset::RenderAssetUsages,
+    light::cluster::Clusters,
     prelude::*,
     render::{
         RenderPlugin,
@@ -35,6 +36,55 @@ pub fn headless_plugin_config(fps: f64) -> (WindowPlugin, RenderPlugin, TimeUpda
     (window_plugin, render_plugin, time_strategy)
 }
 
+/// Controls whether headless cameras execute GPU render passes on the current frame.
+///
+/// When `enabled` is `false`, cameras are deactivated before `RenderApp` extraction so `Main`
+/// simulation, visual effects, HUD state, and asset uploads still advance without running
+/// expensive software/GPU rasterization passes.
+#[derive(Resource, Debug, Clone, Copy)]
+pub struct HeadlessRenderGate {
+    pub enabled: bool,
+}
+
+impl Default for HeadlessRenderGate {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
+/// Default cluster far depth used when GPU light clustering has not yet completed a
+/// prior rendered frame's readback (`last_frame_farthest_z` is `None`). Matches the
+/// camera far clip plane so all `PointLight` and `SpotLight` sources illuminate the very
+/// first rendered frame identically to multi-frame capture.
+const HEADLESS_INITIAL_CLUSTER_FAR_Z: f32 = 900.0;
+
+fn enable_headless_cameras_system(mut cameras: Query<(&mut Camera, Option<&mut Clusters>)>) {
+    for (mut camera, clusters) in &mut cameras {
+        if !camera.is_active {
+            camera.is_active = true;
+        }
+        if let Some(mut clusters) = clusters
+            && clusters.last_frame_farthest_z.is_none_or(|z| z <= 1.0)
+        {
+            clusters.last_frame_farthest_z = Some(HEADLESS_INITIAL_CLUSTER_FAR_Z);
+        }
+    }
+}
+
+fn apply_headless_camera_gate_system(
+    gate: Res<HeadlessRenderGate>,
+    mut cameras: Query<&mut Camera>,
+) {
+    if gate.enabled {
+        return;
+    }
+    for mut camera in &mut cameras {
+        if camera.is_active {
+            camera.is_active = false;
+        }
+    }
+}
+
 /// Builds a headless Bevy [`App`] with no OS window, synchronous pipeline compilation,
 /// audio/winit disabled, and a fixed manual frame duration matching `fps`.
 pub fn create_headless_app(fps: f64) -> App {
@@ -49,7 +99,22 @@ pub fn create_headless_app(fps: f64) -> App {
             .disable::<bevy::audio::AudioPlugin>(),
     );
     app.insert_resource(time_strategy);
+    app.init_resource::<HeadlessRenderGate>();
+    // Keep cameras active through Update/PostUpdate so camera projection, frusta,
+    // visibility, UI layout, and light clusters stay up to date every frame; only
+    // deactivate in Last (right before RenderApp extraction) when GPU rendering is gated.
+    app.add_systems(First, enable_headless_cameras_system);
+    app.add_systems(Last, apply_headless_camera_gate_system);
     app
+}
+
+/// Enables or disables GPU camera rendering for subsequent headless frames.
+pub fn set_render_enabled(sub_apps: &mut SubApps, enabled: bool) {
+    sub_apps
+        .main
+        .world_mut()
+        .resource_mut::<HeadlessRenderGate>()
+        .enabled = enabled;
 }
 
 /// Creates an offscreen RGBA8 sRGB render target image usable for GPU screenshot readback.
@@ -238,5 +303,78 @@ mod tests {
         );
         let out = extract_rgba_bytes(&img, 1, 1).expect("bgra conversion should succeed");
         assert_eq!(out, vec![30, 20, 10, 255]);
+    }
+
+    #[test]
+    fn headless_render_gate_toggles_camera_active_flag_and_seeds_cluster_far_z() {
+        let mut world = World::new();
+        world.init_resource::<HeadlessRenderGate>();
+        let cam = world.spawn((Camera::default(), Clusters::default())).id();
+
+        let mut gate_sched = Schedule::default();
+        gate_sched.add_systems(apply_headless_camera_gate_system);
+        let mut enable_sched = Schedule::default();
+        enable_sched.add_systems(enable_headless_cameras_system);
+
+        world.resource_mut::<HeadlessRenderGate>().enabled = false;
+        gate_sched.run(&mut world);
+        assert!(
+            !world
+                .entity(cam)
+                .get::<Camera>()
+                .expect("camera exists")
+                .is_active
+        );
+
+        // Simulate Bevy's assign_objects_to_clusters resetting last_frame_farthest_z to 0.0
+        // on a non-rendered frame.
+        world
+            .entity_mut(cam)
+            .get_mut::<Clusters>()
+            .expect("clusters exists")
+            .last_frame_farthest_z = Some(0.0);
+
+        enable_sched.run(&mut world);
+        assert!(
+            world
+                .entity(cam)
+                .get::<Camera>()
+                .expect("camera exists")
+                .is_active
+        );
+        assert_eq!(
+            world
+                .entity(cam)
+                .get::<Clusters>()
+                .expect("clusters exists")
+                .last_frame_farthest_z,
+            Some(HEADLESS_INITIAL_CLUSTER_FAR_Z)
+        );
+
+        // Valid cluster depths from previous GPU readbacks are preserved.
+        world
+            .entity_mut(cam)
+            .get_mut::<Clusters>()
+            .expect("clusters exists")
+            .last_frame_farthest_z = Some(240.0);
+        enable_sched.run(&mut world);
+        assert_eq!(
+            world
+                .entity(cam)
+                .get::<Clusters>()
+                .expect("clusters exists")
+                .last_frame_farthest_z,
+            Some(240.0)
+        );
+
+        world.resource_mut::<HeadlessRenderGate>().enabled = true;
+        gate_sched.run(&mut world);
+        assert!(
+            world
+                .entity(cam)
+                .get::<Camera>()
+                .expect("camera exists")
+                .is_active
+        );
     }
 }

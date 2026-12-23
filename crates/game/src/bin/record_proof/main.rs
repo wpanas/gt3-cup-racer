@@ -38,7 +38,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let (mut headless, target_handle) = headless::HeadlessApp::new(&cfg, session, driver);
 
     // Warmup frames ensure shaders, shadows, UI layout, and font atlases are ready.
+    // In poster-only mode, defer GPU rasterization until the final captured frame so
+    // software Vulkan (lavapipe) renders only the single frame saved to disk.
     headless.set_sim_active(false);
+    headless.set_render_enabled(!cfg.poster_only);
     headless.update_and_wait();
     headless.update_and_wait();
 
