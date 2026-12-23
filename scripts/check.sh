@@ -105,8 +105,8 @@ run_fast() {
             "Hint: inspect failing sim tests with ./scripts/cargo.sh test -p sim" \
             cargo test -p sim
         run_step "[sim] telemetry benchmark" \
-            "Hint: inspect sim-bench output with ./scripts/cargo.sh run -p sim --bin sim-bench" \
-            cargo run -p sim --bin sim-bench
+            "Hint: if this physics change is intentional, run ./scripts/cargo.sh run -p sim --bin sim-bench -- --update-baseline and review bench-baseline.json" \
+            cargo run -p sim --bin sim-bench -- --check-baseline
         run_step "[sim] clippy" \
             "Hint: fix clippy warnings in crates/sim; run ./scripts/cargo.sh clippy -p sim --all-targets -- -D warnings" \
             cargo clippy -p sim --all-targets -- -D warnings
