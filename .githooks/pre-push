@@ -32,10 +32,16 @@ has_any=0
 has_md=0
 has_sim=0
 has_other=0
+has_visual=0
 
 while IFS= read -r path; do
     [[ -z "$path" ]] && continue
     has_any=1
+    case "$path" in
+        crates/*|assets/*|scripts/visual-check.sh|tests/visual-refs/*|.github/workflows/visual.yml)
+            has_visual=1
+            ;;
+    esac
     case "$path" in
         *.md)
             has_md=1
@@ -70,4 +76,9 @@ elif [[ "$has_sim" -eq 1 ]]; then
 elif [[ "$has_md" -eq 1 ]]; then
     echo "pre-push: running check.sh docs (markdown only)..."
     "$REPO_ROOT/scripts/check.sh" docs
+fi
+
+if [[ "$has_visual" -eq 1 ]]; then
+    echo "pre-push: running visual-check.sh..."
+    "$REPO_ROOT/scripts/visual-check.sh"
 fi
