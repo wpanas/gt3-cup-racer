@@ -24,4 +24,6 @@ pub use props::{
     DebrisChunk, DebrisKind, PropImpactEvent, PropKind, PropState, PropWorld, TrackProp,
 };
 pub use session::{GameSession, RunState, SessionEvent};
-pub use track::{SurfaceType, Track, TrackProjection, TrackSample};
+pub use track::{
+    SurfaceType, Track, TrackCatalog, TrackId, TrackMeta, TrackProjection, TrackSample,
+};

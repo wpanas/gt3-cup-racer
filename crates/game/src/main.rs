@@ -4,7 +4,8 @@ use bevy::prelude::*;
 #[cfg(feature = "dev-tools")]
 use game::dev_presets;
 use game::{
-    SimSessionResource, VisualSyncState, add_staged_world_and_sync_systems, audio,
+    SimSessionResource, TrackPersistenceEnabled, VisualSyncState,
+    add_staged_world_and_sync_systems, audio,
     camera::{self, CameraPreset, ChaseCamera, ImpactShake},
     configure_scene_resources, effects,
     loading::AppState,
@@ -14,12 +15,14 @@ use game::{
 use sim::{CarInput, GameSession, SessionEvent, Track};
 
 fn main() {
-    let track = Track::stuttgart_cup_ring();
-    let best_ghost = persistence::load_best_ghost();
+    let track_id = persistence::load_last_track();
+    let track = Track::by_id(track_id);
+    let best_ghost = persistence::load_best_ghost(track_id.id());
     let session = GameSession::new(track, best_ghost);
 
     let mut app = App::new();
     configure_scene_resources(&mut app, session);
+    app.insert_resource(TrackPersistenceEnabled(true));
     let plugins = DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
             title: "GT3 Cup Racer".to_string(),
@@ -166,7 +169,7 @@ fn step_simulation(
                 }
             } else {
                 // Non-stock dev preset laps must not overwrite the player's real PB ghost.
-                session.0.best_ghost = persistence::load_best_ghost();
+                session.0.best_ghost = persistence::load_best_ghost(&session.0.track.id);
             }
             #[cfg(feature = "dev-tools")]
             dev_presets.on_lap_reset();

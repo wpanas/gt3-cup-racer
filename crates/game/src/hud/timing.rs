@@ -1,7 +1,7 @@
 //! Current/best/last lap timer, live ghost delta, and new-best banner HUD systems.
 
 use bevy::prelude::*;
-use sim::{GameSession, RunState};
+use sim::{GameSession, RunState, Track};
 
 use crate::SimSessionResource;
 
@@ -43,128 +43,147 @@ pub struct TimingHudCache {
 }
 
 /// Spawns the top-left timing card and floating status banners below it.
-pub(super) fn spawn_timing_hud(commands: &mut Commands) {
-    spawn_timing_card(commands);
-    spawn_status_banners(commands);
-}
-
-fn spawn_timing_card(commands: &mut Commands) {
+pub(super) fn spawn_timing_hud(commands: &mut Commands, track: &Track) {
     commands
         .spawn((
+            crate::TrackSceneEntity,
             Node {
                 position_type: PositionType::Absolute,
                 top: Val::Px(16.0),
                 left: Val::Px(18.0),
-                padding: UiRect::axes(Val::Px(16.0), Val::Px(12.0)),
                 flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(4.0),
-                border: UiRect {
-                    left: Val::Px(3.0),
-                    top: Val::Px(1.0),
-                    right: Val::Px(1.0),
-                    bottom: Val::Px(1.0),
-                },
-                border_radius: BorderRadius::all(Val::Px(8.0)),
+                align_items: AlignItems::FlexStart,
+                row_gap: Val::Px(8.0),
                 ..default()
             },
-            BorderColor {
-                left: ACCENT_RED,
-                top: SUBTLE_BORDER,
-                right: SUBTLE_BORDER,
-                bottom: SUBTLE_BORDER,
-            },
-            BackgroundColor(PANEL_BG),
         ))
-        .with_children(|col| {
-            col.spawn((
-                Text::new("STUTTGART CUP RING"),
-                TextFont {
-                    font_size: FontSize::Px(12.0),
-                    ..default()
-                },
-                TextColor(Color::srgb(0.88, 0.22, 0.22)),
-            ));
-            col.spawn((
-                LapTimeText,
-                Text::new("00:00.000"),
-                TextFont {
-                    font_size: FontSize::Px(32.0),
-                    ..default()
-                },
-                TextColor(Color::WHITE),
-            ));
-            col.spawn((
-                DeltaText,
-                Text::new(""),
-                TextFont {
-                    font_size: FontSize::Px(20.0),
-                    ..default()
-                },
-                TextColor(Color::srgb(0.25, 0.92, 0.45)),
-            ));
-            col.spawn((
-                BestTimeText,
-                Text::new("BEST  --:--.---"),
-                TextFont {
-                    font_size: FontSize::Px(14.0),
-                    ..default()
-                },
-                TextColor(Color::srgb(0.96, 0.82, 0.25)),
-            ));
-            col.spawn((
-                LastTimeText,
-                Text::new("LAST  --:--.---"),
-                TextFont {
-                    font_size: FontSize::Px(14.0),
-                    ..default()
-                },
-                TextColor(SUBTLE_TEXT),
-            ));
+        .with_children(|root| {
+            spawn_timing_card(root, track);
+            spawn_status_banners(root);
         });
 }
 
-fn spawn_status_banners(commands: &mut Commands) {
-    commands
-        .spawn(Node {
-            position_type: PositionType::Absolute,
-            top: Val::Px(156.0),
-            left: Val::Px(18.0),
+fn spawn_timing_card(root: &mut ChildSpawnerCommands, track: &Track) {
+    root.spawn((
+        Node {
+            padding: UiRect::axes(Val::Px(16.0), Val::Px(12.0)),
             flex_direction: FlexDirection::Column,
             row_gap: Val::Px(4.0),
+            border: UiRect {
+                left: Val::Px(3.0),
+                top: Val::Px(1.0),
+                right: Val::Px(1.0),
+                bottom: Val::Px(1.0),
+            },
+            border_radius: BorderRadius::all(Val::Px(8.0)),
             ..default()
-        })
-        .with_children(|banners| {
-            banners.spawn((
-                NewBestBanner,
-                Text::new("NEW BEST LAP!"),
-                TextFont {
-                    font_size: FontSize::Px(16.0),
-                    ..default()
-                },
-                TextColor(Color::srgb(1.0, 0.84, 0.18)),
-                Visibility::Hidden,
-            ));
-            banners.spawn((
-                LapInvalidBanner,
-                Text::new("LAP INVALID - CORNER CUT"),
-                TextFont {
-                    font_size: FontSize::Px(15.0),
-                    ..default()
-                },
-                TextColor(Color::srgb(0.98, 0.28, 0.24)),
-                Visibility::Hidden,
-            ));
-            banners.spawn((
-                FlyingStartBanner,
-                Text::new("FLYING START"),
-                TextFont {
-                    font_size: FontSize::Px(14.0),
-                    ..default()
-                },
-                TextColor(Color::srgb(0.32, 0.86, 0.98)),
-                Visibility::Hidden,
-            ));
-        });
+        },
+        BorderColor {
+            left: ACCENT_RED,
+            top: SUBTLE_BORDER,
+            right: SUBTLE_BORDER,
+            bottom: SUBTLE_BORDER,
+        },
+        BackgroundColor(PANEL_BG),
+    ))
+    .with_children(|col| {
+        col.spawn((
+            Text::new(track.name.to_uppercase()),
+            TextFont {
+                font_size: FontSize::Px(12.0),
+                ..default()
+            },
+            TextColor(Color::srgb(0.88, 0.22, 0.22)),
+        ));
+        col.spawn((
+            LapTimeText,
+            Text::new("00:00.000"),
+            TextFont {
+                font_size: FontSize::Px(32.0),
+                ..default()
+            },
+            TextColor(Color::WHITE),
+        ));
+        col.spawn((
+            DeltaText,
+            Text::new(""),
+            TextFont {
+                font_size: FontSize::Px(20.0),
+                ..default()
+            },
+            TextColor(Color::srgb(0.25, 0.92, 0.45)),
+        ));
+        col.spawn((
+            BestTimeText,
+            Text::new("BEST  --:--.---"),
+            TextFont {
+                font_size: FontSize::Px(14.0),
+                ..default()
+            },
+            TextColor(Color::srgb(0.96, 0.82, 0.25)),
+        ));
+        col.spawn((
+            LastTimeText,
+            Text::new("LAST  --:--.---"),
+            TextFont {
+                font_size: FontSize::Px(14.0),
+                ..default()
+            },
+            TextColor(SUBTLE_TEXT),
+        ));
+    });
+}
+
+fn spawn_status_banners(root: &mut ChildSpawnerCommands) {
+    root.spawn(Node {
+        flex_direction: FlexDirection::Column,
+        row_gap: Val::Px(4.0),
+        ..default()
+    })
+    .with_children(|banners| {
+        banners.spawn((
+            NewBestBanner,
+            Node {
+                display: Display::None,
+                ..default()
+            },
+            Text::new("NEW BEST LAP!"),
+            TextFont {
+                font_size: FontSize::Px(16.0),
+                ..default()
+            },
+            TextColor(Color::srgb(1.0, 0.84, 0.18)),
+            Visibility::Hidden,
+        ));
+        banners.spawn((
+            LapInvalidBanner,
+            Node {
+                display: Display::None,
+                ..default()
+            },
+            Text::new("LAP INVALID - CORNER CUT"),
+            TextFont {
+                font_size: FontSize::Px(15.0),
+                ..default()
+            },
+            TextColor(Color::srgb(0.98, 0.28, 0.24)),
+            Visibility::Hidden,
+        ));
+        banners.spawn((
+            FlyingStartBanner,
+            Node {
+                display: Display::None,
+                ..default()
+            },
+            Text::new("FLYING START"),
+            TextFont {
+                font_size: FontSize::Px(14.0),
+                ..default()
+            },
+            TextColor(Color::srgb(0.32, 0.86, 0.98)),
+            Visibility::Hidden,
+        ));
+    });
 }
 
 fn to_ms(seconds: f32) -> u64 {
@@ -269,35 +288,44 @@ fn sync_delta(
     }
 }
 
+fn set_banner_visible(vis: &mut Visibility, node: &mut Node, visible: bool) {
+    *vis = visibility_from_bool(visible);
+    node.display = if visible {
+        Display::Flex
+    } else {
+        Display::None
+    };
+}
+
 fn sync_banners(
     session: &GameSession,
     cache: &mut TimingHudCache,
     visibilities: &mut ParamSet<(
-        Query<&mut Visibility, With<NewBestBanner>>,
-        Query<&mut Visibility, With<LapInvalidBanner>>,
-        Query<&mut Visibility, With<FlyingStartBanner>>,
+        Query<(&mut Visibility, &mut Node), With<NewBestBanner>>,
+        Query<(&mut Visibility, &mut Node), With<LapInvalidBanner>>,
+        Query<(&mut Visibility, &mut Node), With<FlyingStartBanner>>,
     )>,
 ) {
     let new_best_vis = session.new_best_flash_timer > 0.0;
     if cache.new_best_visible != Some(new_best_vis) {
         cache.new_best_visible = Some(new_best_vis);
-        if let Ok(mut vis) = visibilities.p0().single_mut() {
-            *vis = visibility_from_bool(new_best_vis);
+        if let Ok((mut vis, mut node)) = visibilities.p0().single_mut() {
+            set_banner_visible(&mut vis, &mut node, new_best_vis);
         }
     }
 
     if cache.invalid_banner_visible != Some(session.lap_invalidated) {
         cache.invalid_banner_visible = Some(session.lap_invalidated);
-        if let Ok(mut vis) = visibilities.p1().single_mut() {
-            *vis = visibility_from_bool(session.lap_invalidated);
+        if let Ok((mut vis, mut node)) = visibilities.p1().single_mut() {
+            set_banner_visible(&mut vis, &mut node, session.lap_invalidated);
         }
     }
 
     let flying_start_vis = session.run_state == RunState::RunUp;
     if cache.flying_start_visible != Some(flying_start_vis) {
         cache.flying_start_visible = Some(flying_start_vis);
-        if let Ok(mut vis) = visibilities.p2().single_mut() {
-            *vis = visibility_from_bool(flying_start_vis);
+        if let Ok((mut vis, mut node)) = visibilities.p2().single_mut() {
+            set_banner_visible(&mut vis, &mut node, flying_start_vis);
         }
     }
 }
@@ -313,9 +341,9 @@ pub fn sync_timing_hud_system(
         Query<(&mut Text, &mut TextColor), With<DeltaText>>,
     )>,
     mut visibilities: ParamSet<(
-        Query<&mut Visibility, With<NewBestBanner>>,
-        Query<&mut Visibility, With<LapInvalidBanner>>,
-        Query<&mut Visibility, With<FlyingStartBanner>>,
+        Query<(&mut Visibility, &mut Node), With<NewBestBanner>>,
+        Query<(&mut Visibility, &mut Node), With<LapInvalidBanner>>,
+        Query<(&mut Visibility, &mut Node), With<FlyingStartBanner>>,
     )>,
 ) {
     let session = &session.0;
@@ -401,7 +429,7 @@ mod tests {
     fn sync_timing_updates_card_and_banners_across_states() {
         let mut world = World::new();
         let track = Track::stuttgart_cup_ring();
-        let mut session = GameSession::new(track, None);
+        let mut session = GameSession::new(track.clone(), None);
         session.run_state = RunState::RunUp;
         session.lap_invalidated = true;
         session.last_lap_invalidated = true;
@@ -410,8 +438,8 @@ mod tests {
         world.insert_resource(SimSessionResource(session));
 
         let mut spawn_sched = Schedule::default();
-        spawn_sched.add_systems(|mut commands: Commands| {
-            spawn_timing_hud(&mut commands);
+        spawn_sched.add_systems(move |mut commands: Commands| {
+            spawn_timing_hud(&mut commands, &track);
         });
         spawn_sched.run(&mut world);
 

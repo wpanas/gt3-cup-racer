@@ -1,6 +1,7 @@
-//! Closed-circuit Stuttgart Cup Ring track geometry and surface definitions.
+//! Closed-circuit track geometry, surface definitions, and circuit catalog.
 
 mod barriers;
+mod circuits;
 mod curbs;
 mod query;
 mod spatial;
@@ -14,13 +15,15 @@ use curbs::assign_gravel_and_curbs;
 use spatial::TrackSpatialGrid;
 use spline::{TrackControlPoint, build_base_samples};
 
+pub use circuits::{TrackCatalog, TrackId, TrackMeta};
 pub use types::{SurfaceType, TrackProjection, TrackSample};
 
-/// Closed GT Cup circuit ("Stuttgart Cup Ring").
+/// Closed GT Cup circuit.
 #[derive(Debug, Clone)]
 pub struct Track {
     pub id: String,
     pub name: String,
+    pub banner_text: String,
     pub samples: Vec<TrackSample>,
     pub total_length: f32,
     pub curb_width: f32,
@@ -34,40 +37,20 @@ pub struct Track {
 }
 
 impl Track {
+    /// Builds a circuit by [`TrackId`].
+    pub fn by_id(id: TrackId) -> Self {
+        id.build()
+    }
+
     /// Builds the Stuttgart Cup Ring: a flowing ~1.3 km GT circuit with a fast sweeper,
     /// uphill T1 climb, downhill T3 braking, cresting Porsche Esses, and banked T9 sweeper.
     pub fn stuttgart_cup_ring() -> Self {
-        let control_points = [
-            // (x, z, elevation_m, bank_deg; negative bank = right-turn inward banking)
-            (0.0, -120.0, 0.0, 0.0),     // Start/Finish straight
-            (105.0, -120.0, 1.0, 0.0),   // End of main straight
-            (182.0, -106.0, 6.5, -4.5),  // T1 Nordkurve entry (uphill + banked)
-            (218.0, -52.0, 12.5, -5.0),  // T1 exit
-            (192.0, 12.0, 15.5, -1.0),   // Short chute crest
-            (162.0, 62.0, 13.5, 1.5),    // T2 infield flick
-            (202.0, 102.0, 7.0, -2.5),   // T3 Spitzkehre hairpin entry (downhill braking)
-            (186.0, 146.0, 4.0, -3.5),   // T3 Spitzkehre hairpin exit (compression)
-            (124.0, 150.0, 5.5, 0.0),    // Hairpin straightaway
-            (62.0, 114.0, 11.0, -2.0),   // T4 Esses right
-            (2.0, 66.0, 14.0, -2.0),     // T5 Esses left crest (subtle crest + slight off-camber)
-            (-64.0, 96.0, 9.0, 2.5),     // T6 Esses exit (downhill drop)
-            (-142.0, 118.0, 7.5, 0.0),   // Back straight entry
-            (-204.0, 80.0, 10.5, -2.5),  // T7 GT chicane entry
-            (-188.0, 22.0, 8.5, 2.0),    // T8 GT chicane apex
-            (-214.0, -44.0, 4.5, -4.5),  // T9 Sachs sweeper entry
-            (-176.0, -104.0, 1.2, -5.5), // T9 Sachs sweeper exit (positively banked)
-            (-98.0, -120.0, 0.0, 0.0),   // Straight lead-in
-        ];
-        let pts: Vec<TrackControlPoint> = control_points
-            .iter()
-            .map(|&(x, z, elev, bank_deg)| TrackControlPoint {
-                pos: Vec2::new(x, z),
-                elevation: elev,
-                bank: (bank_deg as f32).to_radians(),
-            })
-            .collect();
+        TrackId::StuttgartCupRing.build()
+    }
 
-        Self::from_closed_catmull_rom("stuttgart_cup_ring", "Stuttgart Cup Ring", &pts, 7.2, 560)
+    /// Builds Circuit Zandvoort: a compact GT3 Cup scale coastal dune circuit.
+    pub fn zandvoort() -> Self {
+        TrackId::Zandvoort.build()
     }
 
     /// Huge, wide, nearly straight asphalt test pad (400 m radius ring, 240 m wide) used by
@@ -86,12 +69,25 @@ impl Track {
                 }
             })
             .collect();
-        Self::from_closed_catmull_rom("test_pad", "Handling Test Pad", &pts, 120.0, 720)
+        Self::from_closed_catmull_rom(
+            "test_pad",
+            "Handling Test Pad",
+            "HANDLING TEST PAD",
+            &pts,
+            120.0,
+            720,
+        )
+    }
+
+    /// Returns the uppercase fascia banner text for grandstands.
+    pub fn banner_text(&self) -> &str {
+        &self.banner_text
     }
 
     fn from_closed_catmull_rom(
         id: &str,
         name: &str,
+        banner_text: &str,
         pts: &[TrackControlPoint],
         half_width: f32,
         target_samples: usize,
@@ -121,6 +117,7 @@ impl Track {
         Self {
             id: id.to_string(),
             name: name.to_string(),
+            banner_text: banner_text.to_string(),
             samples,
             total_length: total,
             curb_width,
@@ -139,6 +136,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn track_catalog_metadata_parse_and_constructors_are_consistent() {
+        let catalog = TrackCatalog::all();
+        assert_eq!(catalog.len(), TrackId::ALL.len());
+
+        for meta in &catalog {
+            assert_eq!(meta.id.meta(), *meta);
+            assert_eq!(meta.slug, meta.id.id());
+            assert_eq!(meta.name, meta.id.name());
+            assert_eq!(meta.banner_text, meta.id.banner_text());
+            assert_eq!(TrackId::parse(meta.slug), Some(meta.id));
+            assert_eq!(TrackId::parse(meta.name), Some(meta.id));
+
+            let built = Track::by_id(meta.id);
+            assert_eq!(built.id, meta.slug);
+            assert_eq!(built.name, meta.name);
+            assert_eq!(built.banner_text(), meta.banner_text);
+        }
+
+        assert_eq!(TrackId::parse("stuttgart"), Some(TrackId::StuttgartCupRing));
+        assert_eq!(TrackId::parse("ZANDVOORT"), Some(TrackId::Zandvoort));
+        assert_eq!(TrackId::parse("unknown_circuit"), None);
+        assert_eq!(Track::zandvoort().id, "zandvoort");
+    }
+
+    #[test]
     fn track_is_non_self_intersecting_and_valid() {
         let track = Track::stuttgart_cup_ring();
         assert!(track.total_length > 950.0 && track.total_length < 1600.0);
@@ -153,6 +175,64 @@ mod tests {
                         dist > 30.0,
                         "Track samples {i} and {j} are too close ({dist:.2} m)"
                     );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn all_catalog_tracks_are_non_self_intersecting_and_valid() {
+        for &track_id in TrackId::ALL {
+            let track = track_id.build();
+            let slug = track_id.id();
+            assert!(
+                (track.total_length - track_id.approx_length_m()).abs() <= 15.0,
+                "{slug}: total_length {:.1} m differs from approx_length_m {:.1} m by > 15 m",
+                track.total_length,
+                track_id.approx_length_m()
+            );
+
+            let n = track.samples.len();
+            assert!(n > 100, "{slug}: expected > 100 samples, got {n}");
+            let mut has_curb = false;
+            let mut has_gravel = false;
+
+            for (i, s) in track.samples.iter().enumerate() {
+                assert!(
+                    s.elevation.is_finite()
+                        && s.grade.is_finite()
+                        && s.vertical_curvature.is_finite()
+                        && s.bank.is_finite()
+                        && s.curvature.is_finite(),
+                    "{slug}: non-finite sample attributes at {i}"
+                );
+                assert!(
+                    s.tangent.is_finite()
+                        && s.normal.is_finite()
+                        && (s.tangent.length() - 1.0).abs() < 1e-3
+                        && (s.normal.length() - 1.0).abs() < 1e-3,
+                    "{slug}: invalid tangent/normal at {i}"
+                );
+                assert!(
+                    s.left_barrier_offset > s.half_width && s.right_barrier_offset > s.half_width,
+                    "{slug}: barrier offset inside track at {i}"
+                );
+                has_curb |= s.left_curb || s.right_curb;
+                has_gravel |= s.left_gravel || s.right_gravel;
+            }
+            assert!(has_curb, "{slug}: expected at least one curb section");
+            assert!(has_gravel, "{slug}: expected at least one gravel trap");
+
+            for i in 0..n {
+                for j in (i + 1)..n {
+                    let wrap_dist = (j - i).min(n - (j - i));
+                    if wrap_dist > 22 {
+                        let dist = track.samples[i].pos.distance(track.samples[j].pos);
+                        assert!(
+                            dist > 28.0,
+                            "{slug}: samples {i} and {j} are too close ({dist:.2} m)"
+                        );
+                    }
                 }
             }
         }

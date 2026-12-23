@@ -28,6 +28,7 @@ pub struct OverlaysHudCache {
 pub(super) fn spawn_top_right_hints(commands: &mut Commands) {
     commands
         .spawn((
+            crate::TrackSceneEntity,
             Node {
                 position_type: PositionType::Absolute,
                 top: Val::Px(16.0),
@@ -84,6 +85,7 @@ pub(super) fn spawn_top_right_hints(commands: &mut Commands) {
 pub(super) fn spawn_start_prompt(commands: &mut Commands) {
     commands
         .spawn((
+            crate::TrackSceneEntity,
             StartPromptOverlay,
             Node {
                 position_type: PositionType::Absolute,

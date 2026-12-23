@@ -42,9 +42,11 @@ impl ProofDriver {
 
     pub(crate) fn next_input(&self, session: &GameSession) -> CarInput {
         match self.scenario {
-            Scenario::Race | Scenario::GhostFinish | Scenario::Showcase | Scenario::Pause => {
-                self.bot.compute_input(session)
-            }
+            Scenario::Race
+            | Scenario::GhostFinish
+            | Scenario::Showcase
+            | Scenario::Pause
+            | Scenario::PauseTracks => self.bot.compute_input(session),
             Scenario::Loading => CarInput::default(),
             Scenario::Oversteer => self.oversteer_input(session),
             Scenario::WallImpact => self.wall_impact_input(session),
@@ -218,7 +220,7 @@ fn fast_forward_session(session: &mut GameSession, driver: &mut ProofDriver, sec
 }
 
 pub(crate) fn build_initial_session_and_driver(cfg: &CliConfig) -> (GameSession, ProofDriver) {
-    let track = Track::stuttgart_cup_ring();
+    let track = Track::by_id(cfg.track_id);
     match cfg.scenario {
         Scenario::Race | Scenario::Loading => {
             let best_ghost = if cfg.no_ghost || cfg.scenario == Scenario::Loading {
@@ -237,7 +239,8 @@ pub(crate) fn build_initial_session_and_driver(cfg: &CliConfig) -> (GameSession,
         | Scenario::OffTrack
         | Scenario::CurbCut
         | Scenario::Debris
-        | Scenario::Pause => {
+        | Scenario::Pause
+        | Scenario::PauseTracks => {
             let mut session = GameSession::new(track, None);
             session.params = cfg.preset_params.clone();
             let mut driver = ProofDriver::new(cfg.scenario, BotDriver::default());
@@ -282,13 +285,14 @@ mod tests {
     use std::path::PathBuf;
 
     use game::camera::CameraPreset;
-    use sim::CarParams;
+    use sim::{CarParams, TrackId};
 
     use super::*;
 
     fn test_config(scenario: Scenario, skip: f32) -> CliConfig {
         CliConfig {
             scenario,
+            track_id: TrackId::StuttgartCupRing,
             duration: 1.0,
             skip,
             width: 320,

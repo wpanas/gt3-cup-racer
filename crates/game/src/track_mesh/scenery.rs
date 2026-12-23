@@ -178,6 +178,7 @@ pub(super) fn spawn_floodlight_towers(
         let light_pos = sample.pos + sample.normal * light_lat;
         let light_ground_y = sample.surface_height_at_lateral(light_lat, track.curb_width);
         commands.spawn((
+            crate::TrackSceneEntity,
             PointLight {
                 color: Color::srgb(1.0, 0.94, 0.84),
                 intensity: point_intensity,
@@ -189,6 +190,7 @@ pub(super) fn spawn_floodlight_towers(
             Transform::from_xyz(light_pos.x, light_ground_y + 10.5, light_pos.y),
         ));
         commands.spawn((
+            crate::TrackSceneEntity,
             Mesh3d(meshes.add(build_conforming_light_pool_mesh(track, light_pos))),
             MeshMaterial3d(pool_mat.clone()),
             NotShadowCaster,
@@ -196,10 +198,15 @@ pub(super) fn spawn_floodlight_towers(
     }
 
     if let Some(mesh) = merge_transformed_meshes(&steel_parts) {
-        commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(steel_mat)));
+        commands.spawn((
+            crate::TrackSceneEntity,
+            Mesh3d(meshes.add(mesh)),
+            MeshMaterial3d(steel_mat),
+        ));
     }
     if let Some(mesh) = merge_transformed_meshes(&face_parts) {
         commands.spawn((
+            crate::TrackSceneEntity,
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(lamp_face_mat),
             NotShadowCaster,
@@ -297,11 +304,19 @@ pub(super) fn spawn_pine_groves(
     }
 
     if let Some(mesh) = merge_transformed_meshes(&trunk_parts) {
-        commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(trunk_mat)));
+        commands.spawn((
+            crate::TrackSceneEntity,
+            Mesh3d(meshes.add(mesh)),
+            MeshMaterial3d(trunk_mat),
+        ));
     }
     for (parts, mat) in foliage_parts.into_iter().zip(foliage_mats) {
         if let Some(mesh) = merge_transformed_meshes(&parts) {
-            commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(mat)));
+            commands.spawn((
+                crate::TrackSceneEntity,
+                Mesh3d(meshes.add(mesh)),
+                MeshMaterial3d(mat),
+            ));
         }
     }
 }
@@ -361,10 +376,15 @@ fn spawn_marshal_panels(
     }
 
     if let Some(mesh) = merge_transformed_meshes(&post_parts) {
-        commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(post_mat)));
+        commands.spawn((
+            crate::TrackSceneEntity,
+            Mesh3d(meshes.add(mesh)),
+            MeshMaterial3d(post_mat),
+        ));
     }
     if let Some(mesh) = merge_transformed_meshes(&marshal_parts) {
         commands.spawn((
+            crate::TrackSceneEntity,
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(marshal_led_mat),
             NotShadowCaster,
@@ -418,10 +438,15 @@ fn spawn_corner_chevrons(
     }
 
     if let Some(mesh) = merge_transformed_meshes(&chev_board_parts) {
-        commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(chevron_panel_mat)));
+        commands.spawn((
+            crate::TrackSceneEntity,
+            Mesh3d(meshes.add(mesh)),
+            MeshMaterial3d(chevron_panel_mat),
+        ));
     }
     if let Some(mesh) = merge_transformed_meshes(&chev_led_parts) {
         commands.spawn((
+            crate::TrackSceneEntity,
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(chevron_led_mat),
             NotShadowCaster,

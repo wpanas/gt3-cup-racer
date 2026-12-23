@@ -5,15 +5,21 @@ mod ui;
 use bevy::app::AppExit;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
-use sim::RunState;
+use sim::{RunState, TrackId};
 
-use crate::{SimSessionResource, audio::AudioControl, loading::AppState};
+use crate::{
+    PendingTrackSwitch, SimSessionResource, TrackPersistenceEnabled, audio::AudioControl,
+    loading::AppState, persistence,
+};
 
 use ui::{
     COUNTDOWN_NUM_COLOR, CountdownNumberText, set_countdown_display, spawn_pause_menu,
     sync_pause_menu_visuals_system,
 };
-pub use ui::{CountdownOverlayRoot, PauseMenuButton, PauseMenuRoot, spawn_countdown_overlay};
+pub use ui::{
+    CountdownOverlayRoot, PauseMenuButton, PauseMenuRoot, TrackSelectButton,
+    spawn_countdown_overlay,
+};
 
 pub const COUNTDOWN_DURATION_SECS: f32 = 3.0;
 
@@ -26,35 +32,60 @@ pub enum PauseState {
     Countdown,
 }
 
-/// Selectable options in the pause menu.
+/// Active sub-view inside the pause menu overlay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PauseView {
+    #[default]
+    Main,
+    TrackSelect,
+}
+
+/// Selectable options in the main pause menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PauseMenuItem {
     #[default]
     Resume,
+    ChangeTrack,
     Quit,
 }
 
 impl PauseMenuItem {
+    pub const ALL: [Self; 3] = [Self::Resume, Self::ChangeTrack, Self::Quit];
+
     #[must_use]
-    pub fn toggle(self) -> Self {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Resume => Self::ChangeTrack,
+            Self::ChangeTrack => Self::Quit,
+            Self::Quit => Self::Resume,
+        }
+    }
+
+    #[must_use]
+    pub fn prev(self) -> Self {
         match self {
             Self::Resume => Self::Quit,
-            Self::Quit => Self::Resume,
+            Self::ChangeTrack => Self::Resume,
+            Self::Quit => Self::ChangeTrack,
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Resume => "RESUME",
+            Self::ChangeTrack => "CHANGE TRACK",
             Self::Quit => "QUIT",
         }
     }
 }
 
-/// Tracks pause menu selection and web tab-close fallback state.
+/// Tracks pause menu view, selection, track PBs, and web tab-close fallback state.
 #[derive(Resource, Debug, Default)]
 pub struct PauseMenuState {
+    pub view: PauseView,
     pub selected: PauseMenuItem,
+    pub selected_track_index: usize,
+    pub track_pbs: Vec<Option<f32>>,
     pub web_close_attempted: bool,
 }
 
@@ -134,6 +165,28 @@ pub fn is_pause_toggle_pressed(keys: &ButtonInput<KeyCode>) -> bool {
     keys.just_pressed(KeyCode::KeyQ) || keys.just_pressed(KeyCode::Escape)
 }
 
+fn current_track_index(track_id: &str) -> usize {
+    TrackId::ALL
+        .iter()
+        .position(|id| id.id() == track_id)
+        .unwrap_or(0)
+}
+
+fn collect_track_pbs(session: &sim::GameSession, persistence_enabled: bool) -> Vec<Option<f32>> {
+    TrackId::ALL
+        .iter()
+        .map(|id| {
+            if id.id() == session.track.id {
+                session.best_lap_time()
+            } else if persistence_enabled {
+                persistence::load_best_ghost(id.id()).map(|g| g.lap_time)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
 fn spawn_countdown_overlay_if_missing(
     mut commands: Commands,
     existing: Query<Entity, With<CountdownOverlayRoot>>,
@@ -145,15 +198,21 @@ fn spawn_countdown_overlay_if_missing(
 
 fn enter_paused_system(
     mut commands: Commands,
+    session: Res<SimSessionResource>,
+    persistence_enabled: Option<Res<TrackPersistenceEnabled>>,
     mut menu_state: ResMut<PauseMenuState>,
     mut countdown_overlay: Query<&mut Visibility, With<CountdownOverlayRoot>>,
 ) {
+    let persist = persistence_enabled.is_some_and(|e| e.0);
+    menu_state.view = PauseView::Main;
     menu_state.selected = PauseMenuItem::Resume;
+    menu_state.selected_track_index = current_track_index(&session.0.track.id);
+    menu_state.track_pbs = collect_track_pbs(&session.0, persist);
     menu_state.web_close_attempted = false;
     for mut vis in &mut countdown_overlay {
         *vis = Visibility::Hidden;
     }
-    spawn_pause_menu(&mut commands);
+    spawn_pause_menu(&mut commands, &menu_state, &session.0);
 }
 
 fn despawn_pause_menu_system(
@@ -199,35 +258,80 @@ fn handle_pause_menu_input_system(
     session: Res<SimSessionResource>,
     mut menu_state: ResMut<PauseMenuState>,
     mut next_pause: ResMut<NextState<PauseState>>,
-    hovered_buttons: Query<(Ref<RelativeCursorPosition>, &PauseMenuButton)>,
+    mut pending_switch: ResMut<PendingTrackSwitch>,
+    main_buttons: Query<(Ref<RelativeCursorPosition>, &PauseMenuButton)>,
+    track_buttons: Query<(Ref<RelativeCursorPosition>, &TrackSelectButton)>,
     mut app_exit: MessageWriter<AppExit>,
 ) {
-    if is_pause_toggle_pressed(&keys) {
+    match menu_state.view {
+        PauseView::Main => handle_main_menu_input(
+            &keys,
+            &mouse_buttons,
+            &session,
+            &mut menu_state,
+            &mut next_pause,
+            &main_buttons,
+            &mut app_exit,
+        ),
+        PauseView::TrackSelect => handle_track_select_input(
+            &keys,
+            &mouse_buttons,
+            &session,
+            &mut menu_state,
+            &mut next_pause,
+            &mut pending_switch,
+            &track_buttons,
+        ),
+    }
+}
+
+fn hovered_or_clicked<C: Component, T: Copy>(
+    hovered: &Query<(Ref<RelativeCursorPosition>, &C)>,
+    left_clicked: bool,
+    extract: fn(&C) -> T,
+    current: &mut T,
+) -> Option<T> {
+    let mut activated = None;
+    for (rel_pos, comp) in hovered {
+        if rel_pos.cursor_over() {
+            let val = extract(comp);
+            if rel_pos.is_changed() {
+                *current = val;
+            }
+            if left_clicked {
+                activated = Some(val);
+            }
+        }
+    }
+    activated
+}
+
+fn handle_main_menu_input(
+    keys: &ButtonInput<KeyCode>,
+    mouse_buttons: &ButtonInput<MouseButton>,
+    session: &SimSessionResource,
+    menu_state: &mut PauseMenuState,
+    next_pause: &mut NextState<PauseState>,
+    hovered_buttons: &Query<(Ref<RelativeCursorPosition>, &PauseMenuButton)>,
+    app_exit: &mut MessageWriter<AppExit>,
+) {
+    if is_pause_toggle_pressed(keys) {
         next_pause.set(next_state_on_resume(session.0.run_state));
         return;
     }
 
-    if keys.just_pressed(KeyCode::KeyW)
-        || keys.just_pressed(KeyCode::ArrowUp)
-        || keys.just_pressed(KeyCode::KeyS)
-        || keys.just_pressed(KeyCode::ArrowDown)
-    {
-        menu_state.selected = menu_state.selected.toggle();
+    if keys.just_pressed(KeyCode::KeyW) || keys.just_pressed(KeyCode::ArrowUp) {
+        menu_state.selected = menu_state.selected.prev();
+    } else if keys.just_pressed(KeyCode::KeyS) || keys.just_pressed(KeyCode::ArrowDown) {
+        menu_state.selected = menu_state.selected.next();
     }
 
-    let mut activated: Option<PauseMenuItem> = None;
-    let left_clicked = mouse_buttons.just_pressed(MouseButton::Left);
-    for (rel_pos, btn) in &hovered_buttons {
-        if rel_pos.cursor_over() {
-            if rel_pos.is_changed() {
-                menu_state.selected = btn.0;
-            }
-            if left_clicked {
-                activated = Some(btn.0);
-            }
-        }
-    }
-
+    let mut activated = hovered_or_clicked(
+        hovered_buttons,
+        mouse_buttons.just_pressed(MouseButton::Left),
+        |b| b.0,
+        &mut menu_state.selected,
+    );
     if activated.is_none()
         && (keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::Space))
     {
@@ -238,10 +342,64 @@ fn handle_pause_menu_input_system(
         Some(PauseMenuItem::Resume) => {
             next_pause.set(next_state_on_resume(session.0.run_state));
         }
-        Some(PauseMenuItem::Quit) => {
-            trigger_quit(&mut menu_state, &mut app_exit);
+        Some(PauseMenuItem::ChangeTrack) => {
+            menu_state.view = PauseView::TrackSelect;
+            menu_state.selected_track_index = current_track_index(&session.0.track.id);
         }
+        Some(PauseMenuItem::Quit) => trigger_quit(menu_state, app_exit),
         None => {}
+    }
+}
+
+fn handle_track_select_input(
+    keys: &ButtonInput<KeyCode>,
+    mouse_buttons: &ButtonInput<MouseButton>,
+    session: &SimSessionResource,
+    menu_state: &mut PauseMenuState,
+    next_pause: &mut NextState<PauseState>,
+    pending_switch: &mut PendingTrackSwitch,
+    hovered_buttons: &Query<(Ref<RelativeCursorPosition>, &TrackSelectButton)>,
+) {
+    if is_pause_toggle_pressed(keys) {
+        menu_state.view = PauseView::Main;
+        menu_state.selected = PauseMenuItem::ChangeTrack;
+        return;
+    }
+
+    let item_count = TrackId::ALL.len() + 1;
+    if keys.just_pressed(KeyCode::KeyW) || keys.just_pressed(KeyCode::ArrowUp) {
+        menu_state.selected_track_index =
+            (menu_state.selected_track_index + item_count - 1) % item_count;
+    } else if keys.just_pressed(KeyCode::KeyS) || keys.just_pressed(KeyCode::ArrowDown) {
+        menu_state.selected_track_index = (menu_state.selected_track_index + 1) % item_count;
+    }
+
+    let mut activated = hovered_or_clicked(
+        hovered_buttons,
+        mouse_buttons.just_pressed(MouseButton::Left),
+        |b| b.0,
+        &mut menu_state.selected_track_index,
+    );
+    if activated.is_none()
+        && (keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::Space))
+    {
+        activated = Some(menu_state.selected_track_index);
+    }
+
+    let Some(idx) = activated else {
+        return;
+    };
+    if idx == TrackId::ALL.len() {
+        menu_state.view = PauseView::Main;
+        menu_state.selected = PauseMenuItem::ChangeTrack;
+        return;
+    }
+    if let Some(&track_id) = TrackId::ALL.get(idx) {
+        if track_id.id() == session.0.track.id {
+            next_pause.set(next_state_on_resume(session.0.run_state));
+        } else {
+            pending_switch.0 = Some(track_id);
+        }
     }
 }
 
@@ -294,115 +452,4 @@ fn tick_resume_countdown_system(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use sim::{GameSession, Track};
-
-    #[test]
-    fn pause_menu_item_toggles_and_formats() {
-        assert_eq!(PauseMenuItem::Resume.toggle(), PauseMenuItem::Quit);
-        assert_eq!(PauseMenuItem::Quit.toggle(), PauseMenuItem::Resume);
-        assert_eq!(PauseMenuItem::Resume.label(), "RESUME");
-        assert_eq!(PauseMenuItem::Quit.label(), "QUIT");
-    }
-
-    #[test]
-    fn next_state_on_resume_skips_countdown_in_ready_state() {
-        assert_eq!(next_state_on_resume(RunState::Ready), PauseState::Running);
-        assert_eq!(next_state_on_resume(RunState::RunUp), PauseState::Countdown);
-        assert_eq!(
-            next_state_on_resume(RunState::Racing),
-            PauseState::Countdown
-        );
-    }
-
-    #[test]
-    fn advance_countdown_emits_3_2_1_and_go() {
-        let mut cd = ResumeCountdown {
-            remaining_secs: COUNTDOWN_DURATION_SECS,
-            last_announced_digit: 3,
-        };
-        assert_eq!(countdown_digit(3.0), 3);
-        assert_eq!(countdown_digit(2.01), 3);
-        assert_eq!(countdown_digit(2.0), 2);
-        assert_eq!(countdown_digit(1.0), 1);
-
-        assert_eq!(advance_countdown(&mut cd, 0.5), CountdownTick::None);
-        assert_eq!(advance_countdown(&mut cd, 0.55), CountdownTick::Beep(2));
-        assert_eq!(advance_countdown(&mut cd, 0.85), CountdownTick::None);
-        assert_eq!(advance_countdown(&mut cd, 0.2), CountdownTick::Beep(1));
-        assert_eq!(advance_countdown(&mut cd, 1.0), CountdownTick::Go);
-    }
-
-    #[test]
-    fn is_pause_toggle_pressed_accepts_q_and_escape() {
-        let mut keys = ButtonInput::<KeyCode>::default();
-        assert!(!is_pause_toggle_pressed(&keys));
-        keys.press(KeyCode::KeyQ);
-        assert!(is_pause_toggle_pressed(&keys));
-
-        let mut esc_keys = ButtonInput::<KeyCode>::default();
-        esc_keys.press(KeyCode::Escape);
-        assert!(is_pause_toggle_pressed(&esc_keys));
-    }
-
-    #[test]
-    fn pause_menu_and_countdown_ecs_schedules_run_without_conflicts() {
-        let mut world = World::new();
-        let session = GameSession::new(Track::stuttgart_cup_ring(), None);
-        world.insert_resource(SimSessionResource(session));
-        world.insert_resource(PauseMenuState::default());
-        world.insert_resource(ResumeCountdown::default());
-        world.insert_resource(ButtonInput::<KeyCode>::default());
-        world.insert_resource(ButtonInput::<MouseButton>::default());
-        world.insert_resource(Time::<()>::default());
-        world.insert_resource(State::new(PauseState::Paused));
-        world.insert_resource(NextState::<PauseState>::default());
-        world.insert_resource(Messages::<AppExit>::default());
-
-        let mut enter_sched = Schedule::default();
-        enter_sched.add_systems((spawn_countdown_overlay_if_missing, enter_paused_system));
-        enter_sched.run(&mut world);
-
-        assert_eq!(
-            world
-                .query_filtered::<Entity, With<PauseMenuRoot>>()
-                .iter(&world)
-                .count(),
-            1
-        );
-        assert_eq!(
-            world
-                .query_filtered::<Entity, With<CountdownOverlayRoot>>()
-                .iter(&world)
-                .count(),
-            1
-        );
-
-        let mut update_sched = Schedule::default();
-        update_sched.add_systems((
-            handle_pause_toggle_system,
-            handle_pause_menu_input_system,
-            sync_pause_menu_visuals_system,
-            tick_resume_countdown_system,
-        ));
-        update_sched.run(&mut world);
-
-        let mut exit_sched = Schedule::default();
-        exit_sched.add_systems((despawn_pause_menu_system, enter_countdown_system));
-        exit_sched.run(&mut world);
-
-        assert_eq!(
-            world
-                .query_filtered::<Entity, With<PauseMenuRoot>>()
-                .iter(&world)
-                .count(),
-            0
-        );
-        let vis = world
-            .query_filtered::<&Visibility, With<CountdownOverlayRoot>>()
-            .single(&world)
-            .unwrap();
-        assert_eq!(*vis, Visibility::Inherited);
-    }
-}
+mod tests;

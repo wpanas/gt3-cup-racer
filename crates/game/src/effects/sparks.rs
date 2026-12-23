@@ -79,6 +79,7 @@ pub(super) fn spawn_sparks(
     for _ in 0..MAX_IMPACT_SPARKS {
         let e = commands
             .spawn((
+                crate::TrackSceneEntity,
                 ImpactSpark {
                     age: 1.0,
                     max_age: 0.4,

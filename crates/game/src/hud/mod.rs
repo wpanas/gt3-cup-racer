@@ -46,7 +46,7 @@ pub(super) fn visibility_from_bool(visible: bool) -> Visibility {
 pub fn spawn_hud(commands: &mut Commands, track: &Track, images: &mut Assets<Image>) {
     // Impact vignette must be spawned first so it renders beneath the HUD panels.
     vignette::spawn_impact_vignette(commands);
-    timing::spawn_timing_hud(commands);
+    timing::spawn_timing_hud(commands, track);
     overlays::spawn_top_right_hints(commands);
     elevation::spawn_elevation_hud(commands, track, images);
     minimap::spawn_minimap_hud(commands, track, images);

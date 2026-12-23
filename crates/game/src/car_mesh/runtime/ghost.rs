@@ -67,7 +67,12 @@ pub fn spawn_ghost_car_with_design(
         build_ghost_meshes_with_design(front_x, rear_x, design);
 
     commands
-        .spawn((GhostCarRoot, Transform::default(), Visibility::Hidden))
+        .spawn((
+            crate::TrackSceneEntity,
+            GhostCarRoot,
+            Transform::default(),
+            Visibility::Hidden,
+        ))
         .with_children(|root| {
             root.spawn((
                 Mesh3d(ghost_halo_quad),

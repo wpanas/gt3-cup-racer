@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use game::camera::CameraPreset;
-use sim::{CarParams, HandlingPresetCollection};
+use sim::{CarParams, HandlingPresetCollection, TrackId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Scenario {
@@ -17,6 +17,7 @@ pub(crate) enum Scenario {
     Debris,
     Loading,
     Pause,
+    PauseTracks,
 }
 
 impl Scenario {
@@ -32,8 +33,9 @@ impl Scenario {
             "debris" => Ok(Self::Debris),
             "loading" => Ok(Self::Loading),
             "pause" => Ok(Self::Pause),
+            "pause-tracks" => Ok(Self::PauseTracks),
             other => Err(format!(
-                "Unknown scenario '{other}'. Expected one of: race, oversteer, ghost-finish, showcase, wall-impact, off-track, curb-cut, debris, loading, pause"
+                "Unknown scenario '{other}'. Expected one of: race, oversteer, ghost-finish, showcase, wall-impact, off-track, curb-cut, debris, loading, pause, pause-tracks"
             )),
         }
     }
@@ -50,6 +52,7 @@ impl Scenario {
             Self::Debris => "debris",
             Self::Loading => "loading",
             Self::Pause => "pause",
+            Self::PauseTracks => "pause-tracks",
         }
     }
 }
@@ -57,6 +60,7 @@ impl Scenario {
 #[derive(Debug, Clone)]
 pub(crate) struct CliConfig {
     pub(crate) scenario: Scenario,
+    pub(crate) track_id: TrackId,
     pub(crate) duration: f32,
     pub(crate) skip: f32,
     pub(crate) width: u32,
@@ -80,7 +84,8 @@ fn print_help() {
 Headless max-720p video proof recorder for GT3 Cup Racer.
 
 Options:
-  --scenario <name>   race | oversteer | ghost-finish | showcase | wall-impact | off-track | curb-cut | debris | loading | pause (default: race)
+  --scenario <name>   race | oversteer | ghost-finish | showcase | wall-impact | off-track | curb-cut | debris | loading | pause | pause-tracks (default: race)
+  --track <id>        Circuit id or name (default: stuttgart_cup_ring)
   --duration <secs>   Capture duration in seconds, 0.1..=180 (default: 10.0)
   --skip <secs>       Fast-forward simulation seconds before recording (default: 0.0)
   --width <px>        Video width, clamped 320..=1280 and even (default: 1280)
@@ -99,6 +104,7 @@ Options:
 
 struct RawArgs {
     scenario: Scenario,
+    track_id: TrackId,
     duration: f32,
     skip: f32,
     width: u32,
@@ -117,6 +123,7 @@ impl Default for RawArgs {
     fn default() -> Self {
         Self {
             scenario: Scenario::Race,
+            track_id: TrackId::StuttgartCupRing,
             duration: 10.0,
             skip: 0.0,
             width: 1280,
@@ -163,6 +170,16 @@ impl RawArgs {
             }
             "--scenario" => {
                 self.scenario = Scenario::parse(&next_arg_value(iter, flag)?)?;
+            }
+            "--track" => {
+                let val = next_arg_value(iter, flag)?;
+                self.track_id = TrackId::parse(&val).ok_or_else(|| {
+                    let available: Vec<&str> = TrackId::ALL.iter().map(|t| t.id()).collect();
+                    format!(
+                        "Unknown --track '{val}'. Available: {}",
+                        available.join(", ")
+                    )
+                })?;
             }
             "--duration" => {
                 self.duration = parse_f32_arg(iter, flag)?.clamp(0.1, 180.0);
@@ -241,6 +258,7 @@ where
 
     Ok(Some(CliConfig {
         scenario: raw.scenario,
+        track_id: raw.track_id,
         duration: raw.duration,
         skip: raw.skip,
         width: raw.width,
@@ -267,6 +285,7 @@ mod tests {
         let cfg = parse_args_from(std::iter::empty::<&str>())?
             .ok_or_else(|| "expected Some(CliConfig)".to_string())?;
         assert_eq!(cfg.scenario, Scenario::Race);
+        assert_eq!(cfg.track_id, TrackId::StuttgartCupRing);
         assert_eq!(cfg.duration, 10.0);
         assert_eq!(cfg.skip, 0.0);
         assert_eq!(cfg.width, 1280);
@@ -300,6 +319,8 @@ mod tests {
             "curb-cut",
             "debris",
             "loading",
+            "pause",
+            "pause-tracks",
         ];
         for name in names {
             let parsed = Scenario::parse(name)?;
@@ -358,7 +379,12 @@ mod tests {
         assert!(parse_args_from(["--duration", "abc"]).is_err());
         assert!(parse_args_from(["--width", "xyz"]).is_err());
         assert!(parse_args_from(["--preset", "nonexistent-preset"]).is_err());
+        assert!(parse_args_from(["--track", "unknown-circuit"]).is_err());
         assert!(parse_args_from(["--poster-only"]).is_err());
+
+        let zandvoort = parse_args_from(["--track", "zandvoort"])?
+            .ok_or_else(|| "expected Some(CliConfig)".to_string())?;
+        assert_eq!(zandvoort.track_id, TrackId::Zandvoort);
         Ok(())
     }
 

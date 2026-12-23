@@ -28,6 +28,20 @@ use sim::GameSession;
 #[derive(Resource)]
 pub struct SimSessionResource(pub GameSession);
 
+/// Marker for every top-level entity belonging to the active track/world scene
+/// that should be despawned and rebuilt when switching circuits.
+#[derive(Component)]
+pub struct TrackSceneEntity;
+
+/// Enables reading/writing track selection and best-ghost persistence files.
+/// Enabled only by the interactive `game` binary; headless tools leave it `false`.
+#[derive(Resource, Debug, Clone, Copy, Default)]
+pub struct TrackPersistenceEnabled(pub bool);
+
+/// Pending circuit switch requested by the pause menu, consumed by `LoadingPlugin`.
+#[derive(Resource, Debug, Clone, Copy, Default)]
+pub struct PendingTrackSwitch(pub Option<sim::TrackId>);
+
 #[derive(Resource, Clone)]
 pub struct OffscreenRenderTarget(pub Handle<Image>);
 
@@ -78,6 +92,8 @@ pub fn configure_scene_resources(
             ..default()
         })
         .insert_resource(SimSessionResource(session))
+        .insert_resource(TrackPersistenceEnabled::default())
+        .insert_resource(PendingTrackSwitch::default())
         .insert_resource(camera::CameraPreset::default())
         .insert_resource(AutoChaseCamera(true))
         .insert_resource(camera::ImpactShake::default())
@@ -265,6 +281,7 @@ pub fn spawn_lighting_and_camera(
 
     // Cool moonlight key directional light casting crisp long twilight shadows across the circuit.
     commands.spawn((
+        TrackSceneEntity,
         DirectionalLight {
             illuminance: primary_illuminance,
             color: Color::srgb(0.76, 0.86, 1.0),
@@ -277,6 +294,7 @@ pub fn spawn_lighting_and_camera(
 
     // Secondary twilight-horizon warm/violet rim fill so metallic clearcoat paint & wet puddles gleam.
     commands.spawn((
+        TrackSceneEntity,
         DirectionalLight {
             illuminance: secondary_illuminance,
             color: Color::srgb(0.96, 0.72, 0.84),
