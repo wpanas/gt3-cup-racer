@@ -18,7 +18,7 @@ Status values: `todo` | `in-progress` | `done` | `dropped`
 | R5 | Module map + `//!` docs for `crates/game` | Medium | done |
 | R6 | Concise, actionable `check.sh` output | Medium | done |
 | R7 | Pin the Rust toolchain | Medium | done |
-| R8 | Automated visual regression for proofs/snapshots | Medium | todo |
+| R8 | Automated visual regression for proofs/snapshots | Medium | done |
 | R9 | Cheaper, path-aware `pre-push` hook | Medium | done |
 | R10 | `scripts/doctor.sh` environment check | Small | done |
 | R11 | Task-specific skills (handling, HUD, props) | Small | done |
@@ -235,3 +235,4 @@ Proposed work:
 - 2026-12-23: Batch 1 done (R5, R6, R9, R10, R11, R12, R13): added `//!` module doc headers across `crates/` with `quality-ratchet.py` enforcement and `crates/game/README.md` (R5), added `--summary` / `CHECK_QUIET=1` and remediation hints to `scripts/check.sh` (R6), made `.githooks/pre-push` path-aware (R9), added `scripts/doctor.sh` (R10), added `tune-handling`, `add-hud-element`, and `add-track-prop` skills (R11), documented ghost persistence side effects in `AGENTS.md` (R12), and fixed `wasm32` unused-import warnings in `hot_reload.rs` with `-D warnings` enforced in `check.sh wasm` (R13).
 - 2026-12-23: R7 done: pinned Rust `1.100.1` (`clippy`, `rustfmt`, `llvm-tools-preview`, `wasm32-unknown-unknown`) in `rust-toolchain.toml`, updated `.github/workflows/ci.yml` and `.github/workflows/pages.yml` to honor `rust-toolchain.toml` via `rustup show active-toolchain`, and documented in `AGENTS.md`.
 - 2026-12-23: R2 done: added `--json`, `--check-baseline`, and `--update-baseline` to `sim-bench`, committed `bench-baseline.json` for `stock` with tight cross-platform float tolerances, wired `--check-baseline` into `scripts/check.sh fast`, and corrected Lap 1/Lap 2 flying-lap docs in `AGENTS.md` and `tune-handling/SKILL.md`.
+- 2026-12-23: R8 done: added `scripts/visual-check.sh` (`ffmpeg` SSIM comparison + 4x amplified diff PNGs under `proofs/` + `--update`), committed compressed references in `tests/visual-refs/` (`car_sheet.png`, `race.png`, `oversteer.png`), added `.github/workflows/visual.yml` (Linux `lavapipe` CI check), and documented in `AGENTS.md`.
