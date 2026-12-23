@@ -1,3 +1,5 @@
+//! Closed-circuit Stuttgart Cup Ring track geometry and surface definitions.
+
 mod barriers;
 mod curbs;
 mod query;

@@ -1,3 +1,5 @@
+//! Trackside safety barrier, guardrail, and catch-fence mesh builders.
+
 use bevy::{
     asset::RenderAssetUsages,
     light::NotShadowCaster,

@@ -1,3 +1,5 @@
+//! Command-line argument parsing and help output for `car_studio`.
+
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::path::PathBuf;
 

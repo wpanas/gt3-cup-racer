@@ -1,3 +1,5 @@
+//! Custom `WetAsphaltExtension` shader material and per-frame reflection uniform sync.
+
 use bevy::{
     asset::embedded_asset,
     pbr::{ExtendedMaterial, MaterialExtension},

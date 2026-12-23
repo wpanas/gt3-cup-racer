@@ -1,3 +1,5 @@
+//! Rigid-body ballistic integration and ground-plane bounce for props and debris.
+
 use glam::{Quat, Vec2, Vec3};
 
 use crate::track::Track;

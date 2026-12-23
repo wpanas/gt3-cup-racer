@@ -1,3 +1,5 @@
+//! Unit tests for session lifecycle, lap timing, track limits, and restarts.
+
 use super::*;
 use crate::track::Track;
 

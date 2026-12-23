@@ -1,3 +1,5 @@
+//! `Bevy` entity spawners for trackside braking boards and apex bollards.
+
 use std::collections::HashMap;
 
 use bevy::{light::NotShadowCaster, prelude::*};

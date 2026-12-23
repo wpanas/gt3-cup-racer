@@ -1,3 +1,5 @@
+//! Deterministic trackside prop world state, collisions, and debris simulation.
+
 mod collision;
 mod debris;
 mod physics;

@@ -1,3 +1,5 @@
+//! Wheel-surface emitters for tire smoke, wet spray, and off-track dirt puffs.
+
 use bevy::prelude::*;
 use sim::{CarState, SurfaceType};
 

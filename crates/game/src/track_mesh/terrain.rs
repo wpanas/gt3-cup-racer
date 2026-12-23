@@ -1,3 +1,5 @@
+//! Continuous infield/outfield terrain and grass-shoulder mesh generators.
+
 use bevy::{
     asset::RenderAssetUsages,
     light::NotShadowCaster,

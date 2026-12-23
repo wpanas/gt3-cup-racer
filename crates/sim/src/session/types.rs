@@ -1,3 +1,5 @@
+//! Session run-state enums, events, and flying-start constants.
+
 /// Distance (meters) before Start/Finish where a flying-start run-up begins (straightaway after final corner exit).
 pub const FLYING_START_BACKOFF_M: f32 = 130.0;
 /// Initial rolling speed (m/s, ~131 km/h) matching a real flying lap at 130 m before Start/Finish.

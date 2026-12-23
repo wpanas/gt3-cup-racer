@@ -1,3 +1,5 @@
+//! Orbit camera presets, transforms, and steer-preview state for `car_studio`.
+
 use bevy::prelude::*;
 
 use crate::cli::StudioAngle;

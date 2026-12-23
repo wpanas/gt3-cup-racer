@@ -1,3 +1,5 @@
+//! Starting grid markings, checkered line, start gantry, and pit-lane complex.
+
 use bevy::{light::NotShadowCaster, prelude::*};
 use sim::Track;
 

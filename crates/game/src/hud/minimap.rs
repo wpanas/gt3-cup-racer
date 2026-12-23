@@ -1,3 +1,5 @@
+//! Track-outline minimap UI projection and player/ghost dot sync.
+
 use bevy::{
     asset::RenderAssetUsages,
     prelude::*,

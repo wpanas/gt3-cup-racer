@@ -1,3 +1,5 @@
+//! `Bevy` rendering, audio, HUD, camera, and persistence shell for GT3 Cup Racer.
+
 pub mod audio;
 pub mod camera;
 pub mod car_mesh;

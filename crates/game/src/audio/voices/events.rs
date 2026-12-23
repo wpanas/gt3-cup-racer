@@ -1,3 +1,5 @@
+//! One-shot barrier impact, prop hit, and lap-completion chime audio voice.
+
 use core::f32::consts::TAU;
 
 use super::FrameNoise;

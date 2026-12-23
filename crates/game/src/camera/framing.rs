@@ -1,3 +1,5 @@
+//! Dynamic chase-camera framing, ground-span calculation, and look-target smoothing.
+
 use std::borrow::Cow;
 
 use bevy::prelude::*;

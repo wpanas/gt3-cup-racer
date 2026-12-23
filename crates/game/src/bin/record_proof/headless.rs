@@ -1,3 +1,5 @@
+//! Headless simulation stepping and showcase camera choreography for `record_proof`.
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;

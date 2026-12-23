@@ -1,3 +1,5 @@
+//! Race session state machine, lap timing, ghost playback, and prop integration.
+
 mod lap;
 mod run_up;
 mod track_limits;

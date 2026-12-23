@@ -1,3 +1,5 @@
+//! Pooled smoke and spray particle components, spawning, and update system.
+
 mod emitters;
 
 use bevy::{

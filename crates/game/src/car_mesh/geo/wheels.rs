@@ -1,3 +1,5 @@
+//! Racing slick tire, concave twin-spoke rim, and center-lock nut meshes.
+
 use bevy::prelude::*;
 use std::f32::consts::TAU;
 

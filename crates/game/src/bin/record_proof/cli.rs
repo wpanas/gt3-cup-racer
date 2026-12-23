@@ -1,3 +1,5 @@
+//! Command-line argument parsing, scenario selection, and help text for `record_proof`.
+
 use std::path::PathBuf;
 
 use game::camera::CameraPreset;

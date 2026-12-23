@@ -1,3 +1,5 @@
+//! Speed-sensitive steering geometry, recentering, and slide countersteer assist.
+
 use super::params::CarParams;
 use super::state::{CarInput, CarState};
 

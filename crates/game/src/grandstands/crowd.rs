@@ -1,3 +1,5 @@
+//! Procedural spectator, flag, and camera-flash mesh/entity spawners.
+
 use std::f32::consts::FRAC_PI_2;
 
 use bevy::{light::NotShadowCaster, prelude::*};

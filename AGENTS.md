@@ -22,7 +22,7 @@ Planned agent-effectiveness improvements are tracked in [`docs/AGENT_ROADMAP.md`
 
 ## Architecture
 - `crates/sim`: Pure-Rust deterministic racing simulation (`glam`, `serde`, `serde_json` only — **zero Bevy/GPU dependencies**). Contains track geometry, Porsche GT Cup vehicle physics, ghost recording/interpolation, session loop, and an automated `BotDriver` + `sim-bench` telemetry harness.
-- `crates/game`: Thin Bevy `0.20.1` rendering, input, audio-free HUD, skidmarks, camera, and persistence shell targeting both **native desktop (macOS Metal)** and **web (`wasm32-unknown-unknown` via `trunk`)**.
+- `crates/game`: Thin Bevy `0.20.1` rendering, input, audio, HUD, skidmarks, camera, and persistence shell targeting both **native desktop (macOS Metal)** and **web (`wasm32-unknown-unknown` via `trunk`)**. See [`crates/game/README.md`](crates/game/README.md) for the module map and "Where to Change X" table.
 
 Keeping all physics, track math, and lap/ghost logic in `crates/sim` gives agents sub-second test and telemetry feedback without waiting on Bevy/wgpu compilation.
 
@@ -71,6 +71,8 @@ Note: `bevy` in workspace `Cargo.toml` uses `default-features = false` with an e
    - `cargo llvm-cov` line-coverage ratchet for `sim --lib` and `game --lib` (`./scripts/check.sh coverage`)
 
    Always run `./scripts/check.sh full` after changes outside `crates/sim` (or when adding new crates or tests) so no crate's tests, lints, or coverage floors are skipped. Other available modes: `quality`, `docs`, `native`, `wasm`, `coverage`, `web`, `web-release`, `all`.
+   - For concise agent-friendly output, pass `--summary` (e.g. `./scripts/check.sh --summary full`) or set `CHECK_QUIET=1` to print one line per step plus only the first error block and remediation hint on failure.
+   - Run `./scripts/doctor.sh` to verify local toolchain, `cargo-llvm-cov`, `trunk`, `ffmpeg`, `wasm32-unknown-unknown`, git hooks, shared cache writability, and Metal GPU availability.
 3. **Full WASM bundle build (`dist/`)**:
    ```sh
    ./scripts/check.sh web
@@ -81,18 +83,18 @@ Note: `bevy` in workspace `Cargo.toml` uses `default-features = false` with an e
 
 ### Code Quality & Ratchet Policy
 - **Strict Lints & Formatting**: Root `Cargo.toml` (`[workspace.lints]`), `clippy.toml`, and `rustfmt.toml` enforce `rustfmt`, `clippy::pedantic`, `unwrap_used`, `panic`, `dbg_macro`, `todo`, `unimplemented`, `cognitive_complexity <= 20`, `too_many_lines <= 100`, `allow_attributes` (use `#[expect(..., reason = "...")]` only when unavoidable), and `unsafe_code`. `crates/sim` additionally enables `expect_used`, `too_many_arguments`, `type_complexity`, and `needless_pass_by_value`.
-- **File-Size, `#[expect]`, & Coverage Ratchet (`quality-ratchet.json`)**:
-  - All `.rs` files in `crates/` must stay at `<= 600` lines (`max_file_lines`) with zero `#[expect(...)]` attributes (no grandfathered exceptions).
+- **File-Size, `#[expect]`, Module-Doc & Coverage Ratchet (`quality-ratchet.json`)**:
+  - All `.rs` files in `crates/` must stay at `<= 600` lines (`max_file_lines`), contain zero `#[expect(...)]` attributes (no grandfathered exceptions), and start with a `//!` module doc comment (enforced by `quality-ratchet.py check-files`).
   - `coverage_floors` enforces minimum `cargo-llvm-cov` line coverage for `sim --lib` and `game --lib`.
 - **Zero-Ratchet-Regression Rule**: Agents must **never** raise `max_file_lines`, add `#[expect(...)]` exceptions, lower `coverage_floors`, or weaken `[workspace.lints]`/`clippy.toml` to pass checks. Split modules/functions and write unit tests instead. When coverage rises, bump `coverage_floors` in `quality-ratchet.json` (leave at least a 0.1% margin below the rounded 2-decimal percentage printed by `cargo-llvm-cov` if the hundredths digit is `0`, since the ratchet checks the unrounded float).
 - **Testability**: Keep deterministic simulation and math in `crates/sim`, and extract pure helper functions in `crates/game` so unit tests can cover logic without requiring a GPU or window.
 
 ### Pre-Merge Gate & Zero-Tolerance Policy
 - **Never ignore or dismiss a failing `./scripts/check.sh` check (including `sim-bench` or `clippy`) as "pre-existing" or "unrelated".** All checks must pass green before committing or merging; if `main` is broken, fix it or escalate as a blocker.
-- **Zero-warnings rule:** Never ignore compiler or tool warnings (including `wasm32` warnings) as "pre-existing" or "unrelated". Clean them up in the same change or a small follow-up commit.
+- **Zero-warnings rule:** Never ignore compiler or tool warnings (including `wasm32` warnings) as "pre-existing" or "unrelated". Clean them up in the same change or a small follow-up commit. `./scripts/check.sh wasm` enforces `-D warnings` on both default and `dev-tools` `wasm32-unknown-unknown` builds.
 - **No local paths in tracked files:** Never commit absolute local filesystem paths (such as `/Users/<name>/...` or `/home/<name>/...`). Use placeholders like `<main-repo>` in docs and comments.
 - **Protected `main` history:** `main` cannot be force-pushed or rewritten on GitHub. Always fix forward on a branch/PR instead of attempting to rewrite `main`.
-- Version-controlled Git hooks live in `.githooks/` (`pre-commit`, `pre-merge-commit`, `pre-push`) and are enabled via `./scripts/install-hooks.sh`. Never bypass hooks with `--no-verify`.
+- Version-controlled Git hooks live in `.githooks/` (`pre-commit`, `pre-merge-commit`, `pre-push`) and are enabled via `./scripts/install-hooks.sh`. `.githooks/pre-push` is path-aware (`docs` for markdown-only pushes, `fast` for `crates/sim/`-only pushes, `full` otherwise). Never bypass hooks with `--no-verify`.
 - **Adding or moving checks:** Keep each independent check domain (such as docs) in its own dedicated `.github/workflows/<name>.yml` workflow rather than adding extra outputs or conditional jobs to `.github/workflows/ci.yml`, and verify that both `.githooks/pre-commit` and the workflow actually run on isolated changes to the files being checked (e.g. docs-only commits/PRs).
 - Prefer `git merge --no-ff` so `pre-merge-commit` runs on the merged tree before creating the merge commit; for any fast-forward merge into `main`, run `./scripts/check.sh full` immediately beforehand.
 
@@ -125,6 +127,12 @@ Car proportions, aero kit, wheels, lights, PBR materials, and procedural livery 
   ./scripts/car-snapshot.sh --angle front34         # Single 1280x720 PNG
   ./scripts/car-snapshot.sh --spec <path.json>      # Preview a variant spec without touching assets/car_design.json
   ```
+
+## Persistence & Local State Side Effects
+- **Native (`crates/game/src/persistence.rs`)**: When running from a source checkout (detected via `assets/car_design.json` in the working directory), `load_best_ghost` and `save_best_ghost` read and write `ghost_best.json` in the repo root (ignored by `.gitignore`). Otherwise they use OS app-data directories (`~/Library/Application Support/GT3 Cup Racer/ghost_best.json` on macOS, `%APPDATA%/GT3 Cup Racer/ghost_best.json` on Windows, `${XDG_DATA_HOME:-~/.local/share}/gt3-cup-racer/ghost_best.json` on Linux). Invalid or outdated-rules files are automatically removed on load.
+- **Web (`wasm32`)**: Uses browser `localStorage` key `gt_cup_best_ghost_v2` (and removes legacy `gt_cup_best_ghost_v1`).
+- **Which tools touch persistence**: Only the interactive `game` binary (`crates/game/src/main.rs`, launched via `./scripts/run-native.sh` or `./scripts/run-web.sh`) reads and writes ghost persistence. Headless and dev tools (`./scripts/record-proof.sh`, `./scripts/car-studio.sh`, `./scripts/car-snapshot.sh`, `./scripts/check.sh`, and `sim-bench`) do not read or write `ghost_best.json`.
+- **Avoiding local state pollution**: Prefer `./scripts/record-proof.sh`, `./scripts/car-snapshot.sh`, and `./scripts/check.sh` for verification. If you run `./scripts/run-native.sh`, remove `ghost_best.json` afterward if you do not want a local ghost carried into subsequent interactive runs.
 
 ## Reading `sim-bench` Telemetry
 - **Lap 1 / Lap 2 times**: Standing-start and flying-lap benchmarks around Stuttgart Cup Ring (~1,316 m). Target ~40–52s.

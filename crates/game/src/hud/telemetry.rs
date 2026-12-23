@@ -1,3 +1,5 @@
+//! Gear, speed, RPM LED bar, slip, throttle, and brake HUD gauge systems.
+
 use bevy::prelude::*;
 use sim::CarState;
 

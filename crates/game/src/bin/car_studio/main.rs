@@ -1,3 +1,5 @@
+//! Entry point for the `car_studio` interactive viewer and snapshot renderer.
+
 #[cfg(target_arch = "wasm32")]
 fn main() {}
 

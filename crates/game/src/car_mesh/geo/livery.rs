@@ -1,3 +1,5 @@
+//! Procedural SDF racing number and stripe livery texture generator.
+
 use bevy::{
     asset::RenderAssetUsages,
     prelude::*,

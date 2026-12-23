@@ -1,3 +1,5 @@
+//! Smooth FIA-style asymmetric barrier offset solver along the track loop.
+
 use super::types::TrackSample;
 
 struct BarrierConstraints {

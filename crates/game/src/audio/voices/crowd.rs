@@ -1,3 +1,5 @@
+//! Grandstand crowd ambience, vocal cheers, and applause synthesis voice.
+
 use core::f32::consts::TAU;
 
 use super::FrameNoise;

@@ -1,3 +1,5 @@
+//! Full-screen red barrier-impact vignette gradient overlay.
+
 use bevy::prelude::*;
 
 /// Full-screen red edge vignette that flashes on barrier impacts.

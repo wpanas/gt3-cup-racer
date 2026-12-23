@@ -1,3 +1,5 @@
+//! Fastback greenhouse glass, painted roof canopy, pillars, and roof stripe meshes.
+
 use bevy::prelude::*;
 
 use super::super::design::CarDesign;

@@ -1,3 +1,5 @@
+//! Current/best/last lap timer, live ghost delta, and new-best banner HUD systems.
+
 use bevy::prelude::*;
 use sim::{GameSession, RunState};
 

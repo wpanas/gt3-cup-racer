@@ -1,3 +1,5 @@
+//! Procedural front splitter, dive planes, side skirts, diffuser, and rear wing meshes.
+
 use bevy::prelude::*;
 use std::f32::consts::PI;
 

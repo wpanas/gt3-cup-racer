@@ -1,3 +1,5 @@
+//! Native and WASM binary entry point, keyboard input mapping, and main `Bevy` loop.
+
 use bevy::prelude::*;
 #[cfg(feature = "dev-tools")]
 use game::dev_presets;

@@ -1,3 +1,5 @@
+//! Complete circuit scene spawner combining road, barriers, structures, and terrain.
+
 mod barriers;
 mod ribbon;
 mod scenery;

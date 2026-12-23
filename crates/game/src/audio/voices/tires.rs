@@ -1,3 +1,5 @@
+//! Dual-band tire scrub and slip-angle squeal synthesizer voice.
+
 use core::f32::consts::TAU;
 
 use super::FrameNoise;

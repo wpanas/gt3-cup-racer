@@ -1,3 +1,5 @@
+//! Holographic ghost-car entity spawning from `CarDesign` and `CarParams`.
+
 use bevy::{
     camera::visibility::NoFrustumCulling,
     light::{NotShadowCaster, NotShadowReceiver},

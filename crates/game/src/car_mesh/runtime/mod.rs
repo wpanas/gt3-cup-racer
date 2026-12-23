@@ -1,3 +1,5 @@
+//! Runtime car spawning, material, hot-reload, and transform-sync exports.
+
 mod components;
 mod ghost;
 mod hot_reload;

@@ -1,3 +1,5 @@
+//! Grandstand jumbotron pulse and crowd wave/camera-flash animation systems.
+
 use bevy::prelude::*;
 
 use super::{hash_u32, placement::finish_approach_hype};

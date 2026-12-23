@@ -1,3 +1,5 @@
+//! Keyboard hotkeys, mouse orbit, and zoom systems for interactive `car_studio`.
+
 use std::f32::consts::TAU;
 
 use bevy::{

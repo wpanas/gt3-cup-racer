@@ -1,3 +1,5 @@
+//! Lock-free telemetry bridge and `Bevy` audio stream decoder for procedural racing SFX.
+
 use core::time::Duration;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};

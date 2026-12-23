@@ -1,3 +1,5 @@
+//! `Bevy` ECS marker and state components for player and ghost car entities.
+
 use bevy::prelude::*;
 
 #[derive(Component)]

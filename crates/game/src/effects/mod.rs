@@ -1,3 +1,5 @@
+//! Visual effects module exports and `ClearEffects` reset event.
+
 mod ghost_trail;
 mod particles;
 mod ring_mesh;

@@ -1,3 +1,5 @@
+//! Deterministic Porsche 911 GT3 Cup vehicle physics and integration loop.
+
 mod collision;
 mod params;
 mod powertrain;

@@ -1,3 +1,5 @@
+//! Procedural oval headlight housings/lenses and full-width rear brake-light meshes.
+
 use bevy::prelude::*;
 use std::f32::consts::PI;
 

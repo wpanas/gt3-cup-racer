@@ -1,3 +1,5 @@
+//! Pure-pursuit and curvature-lookahead bot driver for automated track testing.
+
 use crate::car::CarInput;
 use crate::session::{GameSession, SessionEvent};
 use crate::track::SurfaceType;

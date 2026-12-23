@@ -1,3 +1,5 @@
+//! Procedural stereo racing audio plugin, constants, and `Bevy` resource exports.
+
 mod bridge;
 mod dsp;
 mod synth;

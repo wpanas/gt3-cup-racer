@@ -1,3 +1,5 @@
+//! Start/finish line crossing detection and corner-cut track-limit enforcement.
+
 use crate::car::{CarInput, CarState};
 
 /// Minimum centerline shortcut (meters) in a single inside off-track excursion to trigger a cut.

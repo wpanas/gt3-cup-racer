@@ -1,3 +1,5 @@
+//! Start prompt, camera-preset hint, and audio-mute HUD overlay controls.
+
 use bevy::prelude::*;
 use sim::RunState;
 

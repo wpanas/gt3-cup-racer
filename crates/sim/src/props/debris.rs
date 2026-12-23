@@ -1,3 +1,5 @@
+//! Shattered prop debris chunk spawning, lifetime tracking, and cap eviction.
+
 use glam::{Quat, Vec3};
 
 use super::types::{DebrisChunk, DebrisKind, PendingShatter, PropKind, PropRng};

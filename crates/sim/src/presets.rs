@@ -1,3 +1,5 @@
+//! Named handling-preset collection and JSON loader for live tuning.
+
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};

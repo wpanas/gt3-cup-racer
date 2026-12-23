@@ -1,3 +1,5 @@
+//! JSON-driven `CarDesign` root schema, loader, and default spec path.
+
 mod look;
 mod shape;
 

@@ -2,5 +2,72 @@
 set -euo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
-echo "pre-push: running check.sh full..."
-exec "$REPO_ROOT/scripts/check.sh" full
+ZERO_SHA="0000000000000000000000000000000000000000"
+
+all_changed=""
+while read -r local_ref local_sha remote_ref remote_sha || [[ -n "${local_ref:-}" ]]; do
+    [[ -z "${local_ref:-}" ]] && continue
+    if [[ "$local_sha" == "$ZERO_SHA" ]]; then
+        # Branch deletion: nothing to check.
+        continue
+    fi
+
+    if [[ "$remote_sha" == "$ZERO_SHA" ]]; then
+        # New remote branch: diff against merge-base with origin/main when available.
+        if base="$(git merge-base origin/main "$local_sha" 2>/dev/null)"; then
+            changed="$(git diff --name-only "$base..$local_sha")"
+        else
+            changed="$(git diff-tree --no-commit-id --name-only -r "$local_sha")"
+        fi
+    else
+        changed="$(git diff --name-only "$remote_sha..$local_sha")"
+    fi
+
+    if [[ -n "$changed" ]]; then
+        all_changed+="${changed}"$'\n'
+    fi
+done
+
+has_any=0
+has_md=0
+has_sim=0
+has_other=0
+
+while IFS= read -r path; do
+    [[ -z "$path" ]] && continue
+    has_any=1
+    case "$path" in
+        *.md)
+            has_md=1
+            ;;
+        crates/sim/*)
+            has_sim=1
+            ;;
+        *)
+            has_other=1
+            ;;
+    esac
+done <<< "$all_changed"
+
+if [[ "$has_any" -eq 0 ]]; then
+    exit 0
+fi
+
+if [[ "$has_other" -eq 1 ]]; then
+    echo "pre-push: running check.sh full..."
+    "$REPO_ROOT/scripts/check.sh" full
+    if [[ "$has_md" -eq 1 ]]; then
+        echo "pre-push: running check.sh docs..."
+        "$REPO_ROOT/scripts/check.sh" docs
+    fi
+elif [[ "$has_sim" -eq 1 ]]; then
+    echo "pre-push: running check.sh fast (crates/sim only)..."
+    "$REPO_ROOT/scripts/check.sh" fast
+    if [[ "$has_md" -eq 1 ]]; then
+        echo "pre-push: running check.sh docs..."
+        "$REPO_ROOT/scripts/check.sh" docs
+    fi
+elif [[ "$has_md" -eq 1 ]]; then
+    echo "pre-push: running check.sh docs (markdown only)..."
+    "$REPO_ROOT/scripts/check.sh" docs
+fi

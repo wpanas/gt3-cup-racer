@@ -1,3 +1,5 @@
+//! Sequential 6-speed gearbox, torque curve, traction control, and braking model.
+
 use super::params::CarParams;
 use super::state::{CarInput, CarState};
 

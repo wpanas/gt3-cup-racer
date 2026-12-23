@@ -1,3 +1,5 @@
+//! PBR car paint, brake-lens glow, and material palette builders.
+
 use bevy::{
     asset::RenderAssetUsages,
     prelude::*,

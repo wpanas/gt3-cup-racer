@@ -1,3 +1,5 @@
+//! Pre-allocated `QuadRingBuffer` mesh helper for world-space ribbons and decals.
+
 use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::NoFrustumCulling,

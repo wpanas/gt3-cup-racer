@@ -1,3 +1,5 @@
+//! Additive flat-6 engine order synthesizer with intake, exhaust, and shift pops.
+
 use core::f32::consts::TAU;
 
 use super::FrameNoise;

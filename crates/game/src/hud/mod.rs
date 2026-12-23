@@ -1,3 +1,5 @@
+//! Racing HUD spawning and per-frame telemetry, timing, and overlay updates.
+
 mod minimap;
 mod overlays;
 mod telemetry;

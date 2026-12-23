@@ -1,3 +1,5 @@
+//! Indexed triangle-mesh builder (`RawMesh`) with flat/smooth normal computation.
+
 use bevy::{
     asset::RenderAssetUsages,
     mesh::{Indices, PrimitiveTopology, VertexAttributeValues},

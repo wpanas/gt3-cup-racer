@@ -15,15 +15,15 @@ Status values: `todo` | `in-progress` | `done` | `dropped`
 | R2 | Turn `sim-bench` telemetry into hard assertions + baseline | High | todo |
 | R3 | Git unusable in default sandbox for worktrees | High | in-progress |
 | R4 | Shared target cache thrashes with parallel worktrees | High | done |
-| R5 | Module map + `//!` docs for `crates/game` | Medium | todo |
-| R6 | Concise, actionable `check.sh` output | Medium | todo |
+| R5 | Module map + `//!` docs for `crates/game` | Medium | done |
+| R6 | Concise, actionable `check.sh` output | Medium | done |
 | R7 | Pin the Rust toolchain | Medium | todo |
 | R8 | Automated visual regression for proofs/snapshots | Medium | todo |
-| R9 | Cheaper, path-aware `pre-push` hook | Medium | todo |
-| R10 | `scripts/doctor.sh` environment check | Small | todo |
-| R11 | Task-specific skills (handling, HUD, props) | Small | todo |
-| R12 | Document persistence side effects | Small | todo |
-| R13 | Zero-warnings rule: agents clean up all warnings | Medium | todo |
+| R9 | Cheaper, path-aware `pre-push` hook | Medium | done |
+| R10 | `scripts/doctor.sh` environment check | Small | done |
+| R11 | Task-specific skills (handling, HUD, props) | Small | done |
+| R12 | Document persistence side effects | Small | done |
+| R13 | Zero-warnings rule: agents clean up all warnings | Medium | done |
 
 ---
 
@@ -232,3 +232,4 @@ Proposed work:
 - 2026-12-21: R3 linked to upstream issue antigravity-cli#1988.
 - 2026-12-21: R1 done: fixed stale paths and profile description in `AGENTS.md`, generalized `.agents/skills/refactor-module/SKILL.md`, removed `file_line_caps`/`expect_caps`/`tighten`, and added an independent `./scripts/check.sh docs` drift guard in `.githooks/pre-commit` and `.github/workflows/docs.yml`.
 - 2026-12-21: R4 done: scoped `.last-worktree` markers per profile/target and serialized shared-cache access with `fcntl.flock` (`scripts/env.sh`, `scripts/check.sh`, `scripts/cargo.sh`) after proving Cargo `1.100.1` collides on local crate hashes across worktrees.
+- 2026-12-23: Batch 1 done (R5, R6, R9, R10, R11, R12, R13): added `//!` module doc headers across `crates/` with `quality-ratchet.py` enforcement and `crates/game/README.md` (R5), added `--summary` / `CHECK_QUIET=1` and remediation hints to `scripts/check.sh` (R6), made `.githooks/pre-push` path-aware (R9), added `scripts/doctor.sh` (R10), added `tune-handling`, `add-hud-element`, and `add-track-prop` skills (R11), documented ghost persistence side effects in `AGENTS.md` (R12), and fixed `wasm32` unused-import warnings in `hot_reload.rs` with `-D warnings` enforced in `check.sh wasm` (R13).
