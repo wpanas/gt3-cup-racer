@@ -37,7 +37,7 @@ impl RibbonBuffers {
         curb_width: f32,
         y_offset: f32,
         inv_tile: f32,
-    ) -> [(f32, f32); 4] {
+    ) -> [(f32, Vec3); 4] {
         let (a_r, a_l) = lat_a;
         let (b_r, b_l) = lat_b;
 
@@ -78,7 +78,7 @@ impl RibbonBuffers {
         self.indices
             .extend([base, base + 1, base + 2, base + 2, base + 1, base + 3]);
 
-        [(yl0, nl0.y), (yr0, nr0.y), (yl1, nl1.y), (yr1, nr1.y)]
+        [(yl0, nl0), (yr0, nr0), (yl1, nl1), (yr1, nr1)]
     }
 
     pub fn into_mesh(self, with_tangents: bool) -> Mesh {
