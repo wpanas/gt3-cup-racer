@@ -316,15 +316,15 @@ mod tests {
             let mid = rgb_at(0.515, vc);
             assert!(mid[0] > 220 && mid[1] > 220 && mid[2] > 220);
 
-            let u_one = if is_right {
-                0.515 + 0.28 * 0.062
+            let u_four = if is_right {
+                0.515 + 0.39 * 0.062
             } else {
-                0.515 - 0.28 * 0.062
+                0.515 - 0.39 * 0.062
             };
-            let one_ink = rgb_at(u_one, vc);
+            let four_ink = rgb_at(u_four, vc);
             assert!(
-                one_ink[0] < 40 && one_ink[1] < 40 && one_ink[2] < 40,
-                "expected dark '1' ink on is_right={is_right}, got {one_ink:?}"
+                four_ink[0] < 40 && four_ink[1] < 40 && four_ink[2] < 40,
+                "expected dark '4' ink on is_right={is_right}, got {four_ink:?}"
             );
         }
     }
