@@ -45,6 +45,7 @@ jobs:
             libx11-dev \
             libwayland-dev \
             libxkbcommon-dev \
+            libvulkan1 \
             mesa-vulkan-drivers \
             mold \
             pkg-config
@@ -62,8 +63,12 @@ jobs:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
           RUSTFLAGS: -C link-arg=-fuse-ld=mold
           WGPU_BACKEND: vulkan
-          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
-        run: ./scripts/visual-check.sh
+        run: |
+          ICD="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json 2>/dev/null | head -n 1 || true)"
+          if [ -n "$ICD" ]; then
+            export VK_ICD_FILENAMES="$ICD"
+          fi
+          ./scripts/visual-check.sh
 
       - name: Upload visual diff artifacts on failure
         if: failure()
