@@ -198,4 +198,3 @@ opt-level = 0
 inherits = "release"
 opt-level = "s"
 lto = "thin"
-codegen-units = 1
