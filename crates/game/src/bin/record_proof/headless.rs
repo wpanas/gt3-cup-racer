@@ -6,13 +6,15 @@ use std::sync::mpsc;
 
 use bevy::{
     app::SubApps,
+    pbr::{DistanceFog, FogFalloff},
     prelude::*,
     render::view::screenshot::{Screenshot, ScreenshotCaptured},
 };
 use game::{
     AutoChaseCamera, SimSessionResource, VisualSyncState, add_staged_world_and_sync_systems,
     add_world_and_sync_systems,
-    camera::{ChaseCamera, ImpactShake},
+    atmosphere::sky::SkyDome,
+    camera::{ChaseCamera, ImpactShake, compute_aerial_framing},
     configure_scene_resources,
     effects::SparkPool,
     headless,
@@ -92,7 +94,10 @@ impl HeadlessApp {
             add_world_and_sync_systems(&mut app);
             app.add_systems(FixedUpdate, step_proof_simulation);
         }
-        app.add_systems(Update, update_showcase_sequence.after(HudSystems));
+        app.add_systems(
+            Update,
+            (update_showcase_sequence, update_aerial_camera).after(HudSystems),
+        );
 
         app.finish();
         app.cleanup();
@@ -281,7 +286,7 @@ fn step_proof_simulation(
     mut shake: ResMut<ImpactShake>,
     mut sparks: ResMut<SparkPool>,
 ) {
-    if !driver.sim_active {
+    if !driver.sim_active || driver.scenario == Scenario::Aerial {
         return;
     }
     if driver.scenario == Scenario::Showcase && !driver.showcase_released {
@@ -370,6 +375,56 @@ fn update_showcase_sequence(
     }
 
     if let Ok(mut vis) = prompt_query.single_mut() {
+        *vis = Visibility::Hidden;
+    }
+}
+
+fn update_aerial_camera(
+    driver: Res<ProofDriver>,
+    session: Res<SimSessionResource>,
+    mut auto_cam: ResMut<AutoChaseCamera>,
+    mut cam_query: Query<(
+        &Camera,
+        &mut Transform,
+        &mut Projection,
+        &mut ChaseCamera,
+        Option<&mut DistanceFog>,
+    )>,
+    mut sky_query: Query<&mut Visibility, (With<SkyDome>, Without<Node>)>,
+    mut hud_query: Query<&mut Visibility, (With<Node>, Without<ChildOf>, Without<SkyDome>)>,
+) {
+    if driver.scenario != Scenario::Aerial {
+        return;
+    }
+    auto_cam.0 = false;
+
+    for (camera, mut tf, mut projection, mut cam, fog_opt) in &mut cam_query {
+        let aspect = camera
+            .logical_viewport_size()
+            .filter(|s| s.y > 0.0)
+            .map_or(16.0 / 9.0, |s| s.x / s.y);
+        let framing = compute_aerial_framing(&session.0.track, aspect);
+
+        cam.look_target = framing.look_target;
+        tf.translation = framing.position;
+        tf.look_at(framing.look_target, Vec3::Y);
+
+        if let Projection::Perspective(ref mut persp) = *projection {
+            persp.fov = framing.fov;
+            persp.far = framing.far;
+        }
+        if let Some(mut fog) = fog_opt {
+            fog.falloff = FogFalloff::Linear {
+                start: framing.far,
+                end: framing.far * 2.0,
+            };
+        }
+    }
+
+    for mut vis in &mut sky_query {
+        *vis = Visibility::Hidden;
+    }
+    for mut vis in &mut hud_query {
         *vis = Visibility::Hidden;
     }
 }

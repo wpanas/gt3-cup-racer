@@ -23,7 +23,7 @@ Automated perceptual visual regression check for car snapshots and proof posters
 Options:
   --update               Regenerate compressed reference PNGs in tests/visual-refs/
   --threshold <float>    Minimum SSIM score to pass (default: 0.985)
-  --only <name>          Run a single target: car_sheet | race | oversteer | off_track | curb_cut | ghost_finish | wall_impact | debris | loading | overview | pause_menu | pause_countdown | pause_tracks | zandvoort_race | zandvoort_overview
+  --only <name>          Run a single target: car_sheet | race | oversteer | off_track | curb_cut | ghost_finish | wall_impact | debris | loading | overview | pause_menu | pause_countdown | pause_tracks | zandvoort_race | zandvoort_overview | stuttgart_aerial | zandvoort_aerial
   --jobs <n>             Max concurrent render/check workers (default: auto, up to 4)
   -h, --help             Show this help message
 EOF
@@ -82,7 +82,7 @@ if ! command -v python3 >/dev/null 2>&1; then
 fi
 
 # Ordered roughly heaviest-first so parallel waves stay balanced without stragglers.
-TARGETS=(car_sheet pause_countdown pause_menu pause_tracks curb_cut wall_impact off_track ghost_finish debris oversteer race zandvoort_race overview zandvoort_overview loading)
+TARGETS=(car_sheet pause_countdown pause_menu pause_tracks curb_cut wall_impact off_track ghost_finish debris oversteer race zandvoort_race overview zandvoort_overview loading stuttgart_aerial zandvoort_aerial)
 if [[ -n "$ONLY" ]]; then
     local_match=0
     for t in "${TARGETS[@]}"; do
@@ -229,6 +229,8 @@ def build_render_cmd(name: str, out_png: str) -> list[str]:
         "pause_tracks": ["--scenario", "pause-tracks", "--duration", "2.8"],
         "zandvoort_race": ["--track", "zandvoort", "--scenario", "race", "--skip", "1.5", "--duration", "1.5"],
         "zandvoort_overview": ["--track", "zandvoort", "--camera", "overview", "--scenario", "race", "--skip", "10.0", "--duration", "1.5"],
+        "stuttgart_aerial": ["--track", "stuttgart_cup_ring", "--scenario", "aerial", "--duration", "0.2"],
+        "zandvoort_aerial": ["--track", "zandvoort", "--scenario", "aerial", "--duration", "0.2"],
     }
     return [record_proof, *specs[name], "--fps", "15", "--poster", out_png, "--poster-only"]
 

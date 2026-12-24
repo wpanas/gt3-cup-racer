@@ -16,7 +16,8 @@ use sim::{CarState, Track};
 use crate::textures;
 
 pub use framing::{
-    CameraFraming, compute_desired_framing, framing_car_for_session, ground_view_spans,
+    AerialFraming, CameraFraming, compute_aerial_framing, compute_desired_framing,
+    framing_car_for_session, ground_view_spans,
 };
 pub use preset::CameraPreset;
 pub use shake::{ImpactShake, MIN_IMPACT_SPEED};
