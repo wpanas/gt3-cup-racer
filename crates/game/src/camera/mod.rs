@@ -48,15 +48,12 @@ pub fn spawn_generally_camera(
     car: &CarState,
     track: &Track,
     preset: CameraPreset,
+    profile: &crate::atmosphere::AtmosphereProfile,
     offscreen_target: Option<Handle<Image>>,
 ) -> Entity {
     let framing = compute_desired_framing(car, track, preset, DEFAULT_ASPECT);
-    let (diffuse_map, specular_map) = textures::create_night_stadium_env_map(images);
-    let env_intensity = if cfg!(target_arch = "wasm32") {
-        900.0
-    } else {
-        340.0
-    };
+    let (diffuse_map, specular_map) = textures::create_atmosphere_env_map(images, profile.preset);
+    let env_intensity = profile.env_intensity();
     let mut entity = commands.spawn((
         crate::TrackSceneEntity,
         Camera3d::default(),
@@ -71,13 +68,13 @@ pub fn spawn_generally_camera(
             .looking_at(framing.look_target, Vec3::Y),
         Tonemapping::TonyMcMapface,
         Bloom {
-            intensity: 0.24,
+            intensity: profile.bloom_intensity,
             low_frequency_boost: 0.65,
             low_frequency_boost_curvature: 0.90,
             high_pass_frequency: 1.0,
             prefilter: BloomPrefilter {
-                threshold: 1.0,
-                threshold_softness: 0.35,
+                threshold: profile.bloom_threshold,
+                threshold_softness: profile.bloom_threshold_softness,
             },
             composite_mode: BloomCompositeMode::EnergyConserving,
             ..default()
@@ -89,12 +86,12 @@ pub fn spawn_generally_camera(
             ..default()
         },
         DistanceFog {
-            color: Color::srgba(0.022, 0.036, 0.088, 1.0),
-            directional_light_color: Color::srgba(0.18, 0.24, 0.42, 0.35),
-            directional_light_exponent: 8.0,
+            color: profile.fog_color,
+            directional_light_color: profile.fog_directional_color,
+            directional_light_exponent: profile.fog_directional_exponent,
             falloff: FogFalloff::Linear {
-                start: 185.0,
-                end: 500.0,
+                start: profile.fog_start,
+                end: profile.fog_end,
             },
         },
         ChaseCamera {
@@ -249,12 +246,15 @@ mod tests {
         let mut queue = bevy::ecs::world::CommandQueue::default();
         let entity = world.resource_scope(|world, mut images: Mut<Assets<Image>>| {
             let mut commands = Commands::new(&mut queue, world);
+            let profile =
+                crate::atmosphere::AtmosphereProfile::for_preset(sim::AtmospherePreset::NightRain);
             spawn_generally_camera(
                 &mut commands,
                 &mut images,
                 &car,
                 &track,
                 CameraPreset::Wide,
+                &profile,
                 None,
             )
         });

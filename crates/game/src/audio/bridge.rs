@@ -34,6 +34,9 @@ pub struct AudioTelemetry {
     pub gravel_ratio: f32,
     pub crowd_proximity: f32,
     pub finish_hype: f32,
+    pub rain_level: f32,
+    pub wetness: f32,
+    pub wind_boost: f32,
     pub is_racing: bool,
     pub paused: bool,
     pub muted: bool,
@@ -58,6 +61,9 @@ impl Default for AudioTelemetry {
             gravel_ratio: 0.0,
             crowd_proximity: 0.0,
             finish_hype: 0.0,
+            rain_level: 0.0,
+            wetness: 0.0,
+            wind_boost: 0.0,
             is_racing: false,
             paused: false,
             muted: false,
@@ -117,10 +123,23 @@ impl AudioTelemetry {
             gravel_ratio: gravel,
             crowd_proximity: crate::grandstands::crowd_proximity_in(placements, session.car.pos),
             finish_hype: crate::grandstands::finish_approach_hype(session),
+            rain_level: 0.0,
+            wetness: 0.0,
+            wind_boost: 0.0,
             is_racing: session.run_state != RunState::Ready,
             paused: false,
             muted,
         }
+    }
+
+    /// Populates `rain_level`, `wetness`, and `wind_boost` from an [`sim::AtmospherePreset`].
+    #[must_use]
+    pub fn with_atmosphere(mut self, preset: sim::AtmospherePreset) -> Self {
+        let profile = crate::atmosphere::AtmosphereProfile::for_preset(preset);
+        self.rain_level = profile.audio_rain_level;
+        self.wetness = profile.audio_wetness;
+        self.wind_boost = profile.audio_wind_boost;
+        self
     }
 }
 
@@ -158,6 +177,9 @@ pub struct SharedAudioState {
     gravel_ratio: AtomicF32,
     crowd_proximity: AtomicF32,
     finish_hype: AtomicF32,
+    rain_level: AtomicF32,
+    wetness: AtomicF32,
+    wind_boost: AtomicF32,
     is_racing: AtomicBool,
     paused: AtomicBool,
     muted: AtomicBool,
@@ -193,6 +215,9 @@ impl Default for SharedAudioState {
             gravel_ratio: AtomicF32::new(def.gravel_ratio),
             crowd_proximity: AtomicF32::new(def.crowd_proximity),
             finish_hype: AtomicF32::new(def.finish_hype),
+            rain_level: AtomicF32::new(def.rain_level),
+            wetness: AtomicF32::new(def.wetness),
+            wind_boost: AtomicF32::new(def.wind_boost),
             is_racing: AtomicBool::new(def.is_racing),
             paused: AtomicBool::new(def.paused),
             muted: AtomicBool::new(def.muted),
@@ -228,6 +253,9 @@ impl SharedAudioState {
         self.gravel_ratio.store(t.gravel_ratio);
         self.crowd_proximity.store(t.crowd_proximity);
         self.finish_hype.store(t.finish_hype);
+        self.rain_level.store(t.rain_level);
+        self.wetness.store(t.wetness);
+        self.wind_boost.store(t.wind_boost);
         self.is_racing.store(t.is_racing, Ordering::Relaxed);
         self.paused.store(t.paused, Ordering::Relaxed);
         self.muted.store(t.muted, Ordering::Relaxed);
@@ -251,6 +279,9 @@ impl SharedAudioState {
             gravel_ratio: self.gravel_ratio.load(),
             crowd_proximity: self.crowd_proximity.load(),
             finish_hype: self.finish_hype.load(),
+            rain_level: self.rain_level.load(),
+            wetness: self.wetness.load(),
+            wind_boost: self.wind_boost.load(),
             is_racing: self.is_racing.load(Ordering::Relaxed),
             paused: self.paused.load(Ordering::Relaxed),
             muted: self.muted.load(Ordering::Relaxed),
@@ -486,6 +517,9 @@ mod tests {
             gravel_ratio: 0.0,
             crowd_proximity: 0.6,
             finish_hype: 0.4,
+            rain_level: 0.65,
+            wetness: 1.0,
+            wind_boost: 0.25,
             is_racing: true,
             paused: true,
             muted: false,
@@ -494,6 +528,9 @@ mod tests {
         let loaded = control.shared.load_telemetry();
         assert!((loaded.rpm - 6750.0).abs() < 1e-6);
         assert_eq!(loaded.gear, 4);
+        assert!((loaded.rain_level - 0.65).abs() < 1e-6);
+        assert!((loaded.wetness - 1.0).abs() < 1e-6);
+        assert!((loaded.wind_boost - 0.25).abs() < 1e-6);
         assert!(loaded.is_racing);
         assert!(loaded.paused);
         assert!(!loaded.muted);

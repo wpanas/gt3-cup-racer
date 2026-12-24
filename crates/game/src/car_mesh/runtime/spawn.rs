@@ -175,6 +175,7 @@ fn spawn_ground_decals(
     meshes: &mut Assets<Mesh>,
     palette: &CarMaterialPalette,
     design: &CarDesign,
+    headlights_on: bool,
 ) {
     let light_cfg = &design.lights;
     let brake_glow_quad = meshes.add(Plane3d::default().mesh().size(2.8, 1.4));
@@ -195,7 +196,7 @@ fn spawn_ground_decals(
     }
 
     // Ground-hugging forward headlight beam cones (parented to root so pitch doesn't clip them).
-    if light_cfg.headlights_enabled && light_cfg.headlight_beam_decal_alpha > 0.0 {
+    if headlights_on && light_cfg.headlights_enabled && light_cfg.headlight_beam_decal_alpha > 0.0 {
         let headlight_beam_length = 24.0;
         let headlight_beam_quad =
             meshes.add(Plane3d::default().mesh().size(headlight_beam_length, 7.2));
@@ -352,6 +353,7 @@ fn spawn_lights_and_fx(
     meshes: &mut Assets<Mesh>,
     palette: &CarMaterialPalette,
     design: &CarDesign,
+    headlights_on: bool,
 ) {
     let light_cfg = &design.lights;
     if light_cfg.headlights_enabled {
@@ -365,23 +367,25 @@ fn spawn_lights_and_fx(
             MeshMaterial3d(palette.headlight.clone()),
             Transform::default(),
         ));
-        for side in [-1.0f32, 1.0f32] {
-            let origin = Vec3::new(1.92, 0.56, side * light_cfg.headlight_z);
-            let target = Vec3::new(22.0, 0.0, side * light_cfg.headlight_z * 1.25);
-            body.spawn((
-                HeadlightSpotLight,
-                SpotLight {
-                    color: srgb_from_array(light_cfg.headlight_color),
-                    intensity: light_cfg.headlight_beam_intensity,
-                    range: light_cfg.headlight_beam_range,
-                    radius: 0.14,
-                    inner_angle: 0.20,
-                    outer_angle: 0.54,
-                    shadow_maps_enabled: false,
-                    ..default()
-                },
-                Transform::from_translation(origin).looking_at(target, Vec3::Y),
-            ));
+        if headlights_on {
+            for side in [-1.0f32, 1.0f32] {
+                let origin = Vec3::new(1.92, 0.56, side * light_cfg.headlight_z);
+                let target = Vec3::new(22.0, 0.0, side * light_cfg.headlight_z * 1.25);
+                body.spawn((
+                    HeadlightSpotLight,
+                    SpotLight {
+                        color: srgb_from_array(light_cfg.headlight_color),
+                        intensity: light_cfg.headlight_beam_intensity,
+                        range: light_cfg.headlight_beam_range,
+                        radius: 0.14,
+                        inner_angle: 0.20,
+                        outer_angle: 0.54,
+                        shadow_maps_enabled: false,
+                        ..default()
+                    },
+                    Transform::from_translation(origin).looking_at(target, Vec3::Y),
+                ));
+            }
         }
     }
     body.spawn((
@@ -415,7 +419,19 @@ pub fn spawn_player_car_with_design(
     params: &CarParams,
     design: &CarDesign,
 ) {
-    let palette = CarMaterialPalette::build(materials, images, design);
+    spawn_player_car_with_atmosphere(commands, meshes, materials, images, params, design, true);
+}
+
+pub fn spawn_player_car_with_atmosphere(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
+    params: &CarParams,
+    design: &CarDesign,
+    headlights_on: bool,
+) {
+    let palette = CarMaterialPalette::build(materials, images, design, headlights_on);
     let front_x = params.wheelbase * params.rear_weight_bias;
     let rear_x = -params.wheelbase * (1.0 - params.rear_weight_bias);
     let axles = (front_x, rear_x);
@@ -442,13 +458,13 @@ pub fn spawn_player_car_with_design(
         ))
         .with_children(|root| {
             spawn_wheel_assemblies(root, meshes, &palette, design, axles);
-            spawn_ground_decals(root, meshes, &palette, design);
+            spawn_ground_decals(root, meshes, &palette, design, headlights_on);
 
             root.spawn((CarBodyTilt, Transform::default(), Visibility::default()))
                 .with_children(|body| {
                     spawn_body_and_cabin(body, meshes, &palette, design, axles);
                     spawn_aero_and_trim(body, meshes, materials, &palette, design, axles);
-                    spawn_lights_and_fx(body, meshes, &palette, design);
+                    spawn_lights_and_fx(body, meshes, &palette, design, headlights_on);
                 });
         });
 }
@@ -500,5 +516,61 @@ mod tests {
             );
             assert!(no_cull.is_some(), "expected NoFrustumCulling on beam decal");
         }
+    }
+
+    #[test]
+    fn headlight_spotlights_and_beam_decals_skipped_when_headlights_off() {
+        let mut world = World::new();
+        world.insert_resource(Assets::<Mesh>::default());
+        world.insert_resource(Assets::<StandardMaterial>::default());
+        world.insert_resource(Assets::<Image>::default());
+
+        let mut spawn_schedule = Schedule::default();
+        spawn_schedule.add_systems(
+            |mut commands: Commands,
+             mut meshes: ResMut<Assets<Mesh>>,
+             mut materials: ResMut<Assets<StandardMaterial>>,
+             mut images: ResMut<Assets<Image>>| {
+                spawn_player_car_with_atmosphere(
+                    &mut commands,
+                    &mut meshes,
+                    &mut materials,
+                    &mut images,
+                    &CarParams::default(),
+                    &CarDesign::embedded(),
+                    false,
+                );
+            },
+        );
+        spawn_schedule.run(&mut world);
+
+        assert_eq!(
+            world
+                .query_filtered::<&SpotLight, With<HeadlightSpotLight>>()
+                .iter(&world)
+                .count(),
+            0
+        );
+        assert_eq!(
+            world
+                .query_filtered::<&Transform, With<HeadlightBeamDecal>>()
+                .iter(&world)
+                .count(),
+            0
+        );
+        assert_eq!(
+            world
+                .query_filtered::<&PointLight, With<BrakeGlowLight>>()
+                .iter(&world)
+                .count(),
+            1
+        );
+        assert_eq!(
+            world
+                .query_filtered::<&Transform, With<BrakeGlowDecal>>()
+                .iter(&world)
+                .count(),
+            2
+        );
     }
 }

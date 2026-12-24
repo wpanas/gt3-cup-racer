@@ -139,12 +139,16 @@ impl RaceAudioSynth {
                 + (tire_stereo[0]
                     + surface_out.curb_stereo[0]
                     + surface_out.wind_stereo[0]
+                    + surface_out.rain_stereo[0]
+                    + surface_out.spray_stereo[0]
                     + crowd_out.stereo[0])
                     * pause_gain,
             mono_center
                 + (tire_stereo[1]
                     + surface_out.curb_stereo[1]
                     + surface_out.wind_stereo[1]
+                    + surface_out.rain_stereo[1]
+                    + surface_out.spray_stereo[1]
                     + crowd_out.stereo[1])
                     * pause_gain,
         ];

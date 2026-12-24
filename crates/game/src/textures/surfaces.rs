@@ -66,6 +66,55 @@ pub fn generate_wet_asphalt_maps(size: usize) -> (Image, Image, Image) {
     )
 }
 
+/// Generates dry sunlit racing asphalt: even tarmac albedo, natural high roughness (`0.68..0.84`),
+/// and crisp micro-aggregate normal map without wet puddles or low-frequency blotches.
+pub fn generate_dry_asphalt_maps(size: usize) -> (Image, Image, Image) {
+    let mut albedo = vec![0u8; size * size * 4];
+    let mut mr = vec![0u8; size * size * 4];
+    let mut heights = vec![0.0f32; size * size];
+
+    for y in 0..size {
+        let v = y as f32 / size as f32;
+        for x in 0..size {
+            let u = x as f32 / size as f32;
+
+            // Subtle high-to-mid aggregate variation (avoiding low-freq blotches that tile visibly).
+            let mid_wear = periodic_fbm(u, v, 10, 3, 37);
+            let grit = hash2(x as i32, y as i32, 79);
+            let fine_stone = periodic_noise(u, v, 64, 107) * 0.55
+                + periodic_noise(u, v, 32, 131) * 0.25
+                + grit * 0.20;
+
+            let base_luma = lerp(0.145, 0.168, mid_wear) + (fine_stone - 0.5) * 0.042;
+            let r = (base_luma * 1.02).clamp(0.06, 0.34);
+            let g = (base_luma * 1.00).clamp(0.06, 0.34);
+            let b = (base_luma * 0.96).clamp(0.06, 0.34);
+
+            // Natural dry tarmac roughness (0.68..0.84) with zero mirror-smooth puddles.
+            let roughness =
+                (lerp(0.70, 0.82, mid_wear) + (fine_stone - 0.5) * 0.08).clamp(0.64, 0.88);
+            heights[y * size + x] = fine_stone * 0.82 + mid_wear * 0.18;
+
+            let idx = (y * size + x) * 4;
+            albedo[idx] = (r * 255.0).round() as u8;
+            albedo[idx + 1] = (g * 255.0).round() as u8;
+            albedo[idx + 2] = (b * 255.0).round() as u8;
+            albedo[idx + 3] = 255;
+
+            mr[idx] = 255;
+            mr[idx + 1] = (roughness * 255.0).round() as u8;
+            mr[idx + 2] = 0;
+            mr[idx + 3] = 255;
+        }
+    }
+
+    (
+        make_repeating_image(size, TextureFormat::Rgba8UnormSrgb, albedo),
+        make_repeating_image(size, TextureFormat::Rgba8Unorm, mr),
+        heightfield_to_normal_map(&heights, size, 0.55),
+    )
+}
+
 /// Generates mowed stadium grass with diagonal mowing stripes and organic turf variation.
 pub fn generate_mowed_grass_maps(size: usize) -> (Image, Image) {
     let mut albedo = vec![0u8; size * size * 4];
@@ -195,6 +244,25 @@ mod tests {
             assert!(px[2] >= 128, "Normal Z should face +Z in tangent space");
             assert_eq!(px[3], 255);
         }
+    }
+
+    #[test]
+    fn dry_asphalt_maps_have_even_high_roughness_without_puddles() {
+        let (albedo, mr, normal) = generate_dry_asphalt_maps(64);
+        assert_eq!(albedo.data.as_ref().map(Vec::len), Some(64 * 64 * 4));
+        assert_eq!(mr.data.as_ref().map(Vec::len), Some(64 * 64 * 4));
+        assert_eq!(normal.data.as_ref().map(Vec::len), Some(64 * 64 * 4));
+
+        let mr_bytes = mr.data.as_ref().unwrap();
+        let mut min_rough = 255u8;
+        for px in mr_bytes.as_chunks::<4>().0 {
+            min_rough = min_rough.min(px[1]);
+            assert_eq!(px[2], 0, "Asphalt metallic channel should stay 0");
+        }
+        assert!(
+            min_rough >= 153,
+            "Dry asphalt should have no mirror puddles (min_rough={min_rough})"
+        );
     }
 
     #[test]

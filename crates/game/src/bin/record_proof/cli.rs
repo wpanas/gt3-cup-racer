@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use game::camera::CameraPreset;
-use sim::{CarParams, HandlingPresetCollection, TrackId};
+use sim::{AtmospherePreset, CarParams, HandlingPresetCollection, TrackId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Scenario {
@@ -61,6 +61,7 @@ impl Scenario {
 pub(crate) struct CliConfig {
     pub(crate) scenario: Scenario,
     pub(crate) track_id: TrackId,
+    pub(crate) atmosphere: AtmospherePreset,
     pub(crate) duration: f32,
     pub(crate) skip: f32,
     pub(crate) width: u32,
@@ -86,6 +87,7 @@ Headless max-720p video proof recorder for GT3 Cup Racer.
 Options:
   --scenario <name>   race | oversteer | ghost-finish | showcase | wall-impact | off-track | curb-cut | debris | loading | pause | pause-tracks (default: race)
   --track <id>        Circuit id or name (default: stuttgart_cup_ring)
+  --atmosphere <id>   night_rain | golden_morning (default: track default)
   --duration <secs>   Capture duration in seconds, 0.1..=180 (default: 10.0)
   --skip <secs>       Fast-forward simulation seconds before recording (default: 0.0)
   --width <px>        Video width, clamped 320..=1280 and even (default: 1280)
@@ -105,6 +107,7 @@ Options:
 struct RawArgs {
     scenario: Scenario,
     track_id: TrackId,
+    atmosphere: Option<AtmospherePreset>,
     duration: f32,
     skip: f32,
     width: u32,
@@ -124,6 +127,7 @@ impl Default for RawArgs {
         Self {
             scenario: Scenario::Race,
             track_id: TrackId::StuttgartCupRing,
+            atmosphere: None,
             duration: 10.0,
             skip: 0.0,
             width: 1280,
@@ -180,6 +184,18 @@ impl RawArgs {
                         available.join(", ")
                     )
                 })?;
+            }
+            "--atmosphere" => {
+                let val = next_arg_value(iter, flag)?;
+                let parsed = AtmospherePreset::parse(&val).ok_or_else(|| {
+                    let available: Vec<&str> =
+                        AtmospherePreset::ALL.iter().map(|p| p.id()).collect();
+                    format!(
+                        "Unknown --atmosphere '{val}'. Available: {}",
+                        available.join(", ")
+                    )
+                })?;
+                self.atmosphere = Some(parsed);
             }
             "--duration" => {
                 self.duration = parse_f32_arg(iter, flag)?.clamp(0.1, 180.0);
@@ -256,9 +272,14 @@ where
         .out
         .unwrap_or_else(|| PathBuf::from(format!("proofs/proof_{}.mp4", raw.scenario.as_str())));
 
+    let atmosphere = raw
+        .atmosphere
+        .unwrap_or_else(|| raw.track_id.default_atmosphere());
+
     Ok(Some(CliConfig {
         scenario: raw.scenario,
         track_id: raw.track_id,
+        atmosphere,
         duration: raw.duration,
         skip: raw.skip,
         width: raw.width,
@@ -286,6 +307,7 @@ mod tests {
             .ok_or_else(|| "expected Some(CliConfig)".to_string())?;
         assert_eq!(cfg.scenario, Scenario::Race);
         assert_eq!(cfg.track_id, TrackId::StuttgartCupRing);
+        assert_eq!(cfg.atmosphere, AtmospherePreset::NightRain);
         assert_eq!(cfg.duration, 10.0);
         assert_eq!(cfg.skip, 0.0);
         assert_eq!(cfg.width, 1280);
@@ -380,11 +402,24 @@ mod tests {
         assert!(parse_args_from(["--width", "xyz"]).is_err());
         assert!(parse_args_from(["--preset", "nonexistent-preset"]).is_err());
         assert!(parse_args_from(["--track", "unknown-circuit"]).is_err());
+        assert!(parse_args_from(["--atmosphere", "blizzard"]).is_err());
         assert!(parse_args_from(["--poster-only"]).is_err());
 
         let zandvoort = parse_args_from(["--track", "zandvoort"])?
             .ok_or_else(|| "expected Some(CliConfig)".to_string())?;
         assert_eq!(zandvoort.track_id, TrackId::Zandvoort);
+        assert_eq!(zandvoort.atmosphere, AtmospherePreset::GoldenMorning);
+
+        let override_morning = parse_args_from(["--atmosphere", "golden_morning"])?
+            .ok_or_else(|| "expected Some(CliConfig)".to_string())?;
+        assert_eq!(override_morning.track_id, TrackId::StuttgartCupRing);
+        assert_eq!(override_morning.atmosphere, AtmospherePreset::GoldenMorning);
+
+        let override_rain =
+            parse_args_from(["--track", "zandvoort", "--atmosphere", "night_rain"])?
+                .ok_or_else(|| "expected Some(CliConfig)".to_string())?;
+        assert_eq!(override_rain.track_id, TrackId::Zandvoort);
+        assert_eq!(override_rain.atmosphere, AtmospherePreset::NightRain);
         Ok(())
     }
 

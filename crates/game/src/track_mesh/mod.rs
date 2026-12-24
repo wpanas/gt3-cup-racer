@@ -25,11 +25,21 @@ pub fn spawn_track_scene(
     wet_materials: &mut Assets<WetAsphaltMaterial>,
     images: &mut Assets<Image>,
     track: &Track,
+    profile: &crate::atmosphere::AtmosphereProfile,
 ) {
-    let pbr = textures::create_track_pbr_textures(images);
+    let pbr =
+        textures::create_track_pbr_textures_for_atmosphere(images, profile.asphalt.texture_kind);
 
     terrain::spawn_terrain(commands, meshes, materials, &pbr, track);
-    spawn_asphalt_and_edge_lines(commands, meshes, materials, wet_materials, &pbr, track);
+    spawn_asphalt_and_edge_lines(
+        commands,
+        meshes,
+        materials,
+        wet_materials,
+        &pbr,
+        track,
+        profile,
+    );
     spawn_gravel_and_curbs(commands, meshes, materials, &pbr, track);
     structures::spawn_track_markings(commands, meshes, materials, track);
     barriers::spawn_barriers_and_tire_stacks(commands, meshes, materials, track);
@@ -37,7 +47,7 @@ pub fn spawn_track_scene(
     structures::spawn_start_gantry(commands, meshes, materials, track);
     structures::spawn_sector_gantries(commands, meshes, materials, track);
     spawn_fia_runoff_aprons(commands, meshes, materials, track);
-    scenery::spawn_floodlight_towers(commands, meshes, materials, images, track);
+    scenery::spawn_floodlight_towers(commands, meshes, materials, images, track, profile);
     scenery::spawn_pine_groves(commands, meshes, materials, track);
     scenery::spawn_marshals_and_chevrons(commands, meshes, materials, track);
     structures::spawn_pit_complex(commands, meshes, materials, track);
@@ -51,19 +61,20 @@ fn spawn_asphalt_and_edge_lines(
     wet_materials: &mut Assets<WetAsphaltMaterial>,
     pbr: &TrackPbrTextures,
     track: &Track,
+    profile: &crate::atmosphere::AtmosphereProfile,
 ) {
     let asphalt_mat = wet_materials.add(ExtendedMaterial {
         base: StandardMaterial {
-            base_color: Color::srgb(0.85, 0.88, 0.94),
+            base_color: profile.asphalt.base_color,
             base_color_texture: Some(pbr.asphalt_albedo.clone()),
             metallic_roughness_texture: Some(pbr.asphalt_metallic_roughness.clone()),
             normal_map_texture: Some(pbr.asphalt_normal.clone()),
             metallic: 0.0,
             perceptual_roughness: 1.0,
-            reflectance: 0.68,
+            reflectance: profile.asphalt.reflectance,
             ..default()
         },
-        extension: WetAsphaltExtension::initial(),
+        extension: WetAsphaltExtension::for_profile(profile),
     });
     commands.insert_resource(WetAsphaltMaterialHandle(asphalt_mat.clone()));
     let asphalt_mesh =
@@ -315,6 +326,9 @@ mod tests {
                       mut materials: ResMut<Assets<StandardMaterial>>,
                       mut wet_materials: ResMut<Assets<WetAsphaltMaterial>>,
                       mut images: ResMut<Assets<Image>>| {
+                    let profile = crate::atmosphere::AtmosphereProfile::for_preset(
+                        sim::AtmospherePreset::NightRain,
+                    );
                     spawn_track_scene(
                         &mut commands,
                         &mut meshes,
@@ -322,6 +336,7 @@ mod tests {
                         &mut wet_materials,
                         &mut images,
                         &track,
+                        &profile,
                     );
                 },
             )

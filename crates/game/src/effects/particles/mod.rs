@@ -1,33 +1,40 @@
 //! Pooled smoke and spray particle components, spawning, and update system.
 
+mod dry_smoke;
 mod emitters;
 
 use bevy::{
-    asset::RenderAssetUsages,
     light::{NotShadowCaster, NotShadowReceiver},
-    mesh::{Indices, PrimitiveTopology},
     prelude::*,
 };
-use sim::{CarParams, CarState, Track};
+use sim::{AtmospherePreset, CarParams, CarState, Track};
 
-use crate::{SimSessionResource, VisualSyncState};
+use crate::{
+    SimSessionResource, VisualSyncState,
+    atmosphere::{ActiveAtmosphere, AtmosphereProfile},
+};
 
 use super::ClearEffects;
+use dry_smoke::emit_dry_tire_smoke;
 use emitters::{
-    WheelSample, compute_opacity_bucket, emit_dirt_particles, emit_drift_mist, emit_front_spray,
+    WheelSample, animate_particles, build_dirt_palette, build_particle_mist_mesh,
+    build_unlit_palette, emit_dirt_particles, emit_drift_mist, emit_front_spray,
     emit_high_speed_spray,
 };
 
-const MAX_SMOKE_PUFFS: usize = 220;
+const MAX_SMOKE_PUFFS: usize = 360;
 const SMOKE_OPACITY_LEVELS: usize = 16;
 
-/// Visual category of a ground-skimming mist, spray, or dirt particle.
+/// Visual category of a ground-skimming mist, spray, dry tire smoke, or dirt particle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ParticleKind {
     Spray,
     DriftMist,
     DriftMistBrake,
     FrontSpray,
+    DrySmokeCore,
+    DrySmokePlume,
+    DrySmokeWisp,
     Dirt,
 }
 
@@ -58,12 +65,17 @@ pub struct ParticlePool {
     drift_mist_palette: Vec<Handle<StandardMaterial>>,
     drift_mist_brake_palette: Vec<Handle<StandardMaterial>>,
     front_spray_palette: Vec<Handle<StandardMaterial>>,
+    dry_smoke_core_palette: Vec<Handle<StandardMaterial>>,
+    dry_smoke_plume_palette: Vec<Handle<StandardMaterial>>,
+    dry_smoke_wisp_palette: Vec<Handle<StandardMaterial>>,
     dirt_palette: Vec<Handle<StandardMaterial>>,
     cursor: usize,
     pub(super) rng_seed: u32,
     pub(super) drift_mist_cooldown: f32,
     pub(super) spray_cooldown: f32,
     pub(super) front_spray_cooldown: f32,
+    pub(super) dry_smoke_cooldown: f32,
+    pub(super) dry_smoke_heat: f32,
     pub(super) dirt_cooldown: f32,
 }
 
@@ -74,6 +86,9 @@ impl ParticlePool {
             ParticleKind::DriftMist => &self.drift_mist_palette,
             ParticleKind::DriftMistBrake => &self.drift_mist_brake_palette,
             ParticleKind::FrontSpray => &self.front_spray_palette,
+            ParticleKind::DrySmokeCore => &self.dry_smoke_core_palette,
+            ParticleKind::DrySmokePlume => &self.dry_smoke_plume_palette,
+            ParticleKind::DrySmokeWisp => &self.dry_smoke_wisp_palette,
             ParticleKind::Dirt => &self.dirt_palette,
         }
     }
@@ -85,71 +100,42 @@ impl ParticlePool {
     }
 }
 
-fn build_unlit_palette(
-    materials: &mut Assets<StandardMaterial>,
-    texture: &Handle<Image>,
-    rgb: [f32; 3],
-    max_alpha: f32,
-    emissive: [f32; 3],
-) -> Vec<Handle<StandardMaterial>> {
-    (0..SMOKE_OPACITY_LEVELS)
-        .map(|b| {
-            let alpha = ((b as f32 + 1.0) / SMOKE_OPACITY_LEVELS as f32) * max_alpha;
-            materials.add(StandardMaterial {
-                base_color: Color::srgba(rgb[0], rgb[1], rgb[2], alpha),
-                base_color_texture: Some(texture.clone()),
-                emissive: LinearRgba::rgb(emissive[0], emissive[1], emissive[2]),
-                alpha_mode: AlphaMode::Blend,
-                double_sided: true,
-                cull_mode: None,
-                unlit: true,
-                ..default()
-            })
+fn spawn_particle_entities(
+    commands: &mut Commands,
+    mist_mesh: &Handle<Mesh>,
+    default_mat: &Handle<StandardMaterial>,
+) -> Vec<Entity> {
+    (0..MAX_SMOKE_PUFFS)
+        .map(|_| {
+            commands
+                .spawn((
+                    crate::TrackSceneEntity,
+                    SmokePuff {
+                        age: 1.0,
+                        max_age: 0.65,
+                        velocity: Vec3::ZERO,
+                        yaw: 0.0,
+                        start_len: 2.0,
+                        end_len: 3.5,
+                        start_width: 0.8,
+                        end_width: 1.6,
+                        drag: 2.4,
+                        lift: 0.2,
+                        fade_in_frac: 0.18,
+                        peak_opacity: 1.0,
+                        opacity_bucket: 0,
+                        kind: ParticleKind::Spray,
+                    },
+                    Mesh3d(mist_mesh.clone()),
+                    MeshMaterial3d(default_mat.clone()),
+                    Transform::default(),
+                    Visibility::Hidden,
+                    NotShadowCaster,
+                    NotShadowReceiver,
+                ))
+                .id()
         })
         .collect()
-}
-
-fn build_dirt_palette(
-    materials: &mut Assets<StandardMaterial>,
-    texture: &Handle<Image>,
-) -> Vec<Handle<StandardMaterial>> {
-    (0..SMOKE_OPACITY_LEVELS)
-        .map(|b| {
-            let alpha = ((b as f32 + 1.0) / SMOKE_OPACITY_LEVELS as f32) * 0.26;
-            materials.add(StandardMaterial {
-                base_color: Color::srgba(0.56, 0.45, 0.32, alpha),
-                base_color_texture: Some(texture.clone()),
-                alpha_mode: AlphaMode::Blend,
-                double_sided: true,
-                cull_mode: None,
-                perceptual_roughness: 1.0,
-                ..default()
-            })
-        })
-        .collect()
-}
-
-/// Builds a horizontal XZ unit quad (`[-0.5, 0.0, -0.5]` to `[0.5, 0.0, 0.5]`) for ground-skimming vapor sheets.
-fn build_particle_mist_mesh() -> Mesh {
-    Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::RENDER_WORLD,
-    )
-    .with_inserted_attribute(
-        Mesh::ATTRIBUTE_POSITION,
-        vec![
-            [-0.5, 0.0, -0.5],
-            [0.5, 0.0, -0.5],
-            [-0.5, 0.0, 0.5],
-            [0.5, 0.0, 0.5],
-        ],
-    )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; 4])
-    .with_inserted_attribute(
-        Mesh::ATTRIBUTE_UV_0,
-        vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]],
-    )
-    .with_inserted_indices(Indices::U32(vec![0, 2, 1, 1, 2, 3]))
 }
 
 /// Spawns the pre-allocated particle entity pool and inserts [`ParticlePool`].
@@ -188,41 +174,31 @@ pub(crate) fn spawn_particles(
         0.12,
         [0.06, 0.10, 0.18],
     );
+    let dry_smoke_core_palette = build_unlit_palette(
+        materials,
+        &wet_mist_tex,
+        [0.98, 0.94, 0.86],
+        0.34,
+        [0.32, 0.26, 0.16],
+    );
+    let dry_smoke_plume_palette = build_unlit_palette(
+        materials,
+        &wet_mist_tex,
+        [0.96, 0.84, 0.66],
+        0.22,
+        [0.24, 0.16, 0.08],
+    );
+    let dry_smoke_wisp_palette = build_unlit_palette(
+        materials,
+        &wet_mist_tex,
+        [0.94, 0.78, 0.56],
+        0.14,
+        [0.18, 0.11, 0.05],
+    );
     let dirt_palette = build_dirt_palette(materials, &wet_mist_tex);
 
     let mist_mesh = meshes.add(build_particle_mist_mesh());
-    let default_spray_mat = spray_palette[0].clone();
-    let mut entities = Vec::with_capacity(MAX_SMOKE_PUFFS);
-    for _ in 0..MAX_SMOKE_PUFFS {
-        let e = commands
-            .spawn((
-                crate::TrackSceneEntity,
-                SmokePuff {
-                    age: 1.0,
-                    max_age: 0.65,
-                    velocity: Vec3::ZERO,
-                    yaw: 0.0,
-                    start_len: 2.0,
-                    end_len: 3.5,
-                    start_width: 0.8,
-                    end_width: 1.6,
-                    drag: 2.4,
-                    lift: 0.2,
-                    fade_in_frac: 0.18,
-                    peak_opacity: 1.0,
-                    opacity_bucket: 0,
-                    kind: ParticleKind::Spray,
-                },
-                Mesh3d(mist_mesh.clone()),
-                MeshMaterial3d(default_spray_mat.clone()),
-                Transform::default(),
-                Visibility::Hidden,
-                NotShadowCaster,
-                NotShadowReceiver,
-            ))
-            .id();
-        entities.push(e);
-    }
+    let entities = spawn_particle_entities(commands, &mist_mesh, &spray_palette[0]);
 
     commands.insert_resource(ParticlePool {
         entities,
@@ -230,65 +206,28 @@ pub(crate) fn spawn_particles(
         drift_mist_palette,
         drift_mist_brake_palette,
         front_spray_palette,
+        dry_smoke_core_palette,
+        dry_smoke_plume_palette,
+        dry_smoke_wisp_palette,
         dirt_palette,
         cursor: 0,
         rng_seed: 0x9E37_79B9,
         drift_mist_cooldown: 0.0,
         spray_cooldown: 0.0,
         front_spray_cooldown: 0.0,
+        dry_smoke_cooldown: 0.0,
+        dry_smoke_heat: 0.0,
         dirt_cooldown: 0.0,
     });
 }
 
-fn animate_particles(
-    dt: f32,
-    pool: &ParticlePool,
-    smoke_query: &mut Query<(
-        &mut Transform,
-        &mut Visibility,
-        &mut SmokePuff,
-        &mut MeshMaterial3d<StandardMaterial>,
-    )>,
-) {
-    for (mut tf, mut vis, mut puff, mut mat_handle) in smoke_query.iter_mut() {
-        if puff.age >= puff.max_age {
-            continue;
-        }
-        puff.age += dt;
-        let progress = (puff.age / puff.max_age).clamp(0.0, 1.0);
-        if progress >= 1.0 {
-            *vis = Visibility::Hidden;
-            continue;
-        }
-        let drag_factor = (1.0 - puff.drag * dt).max(0.0);
-        puff.velocity.x *= drag_factor;
-        puff.velocity.z *= drag_factor;
-        puff.velocity.y += (puff.lift - puff.velocity.y) * 2.5 * dt;
-        tf.translation += puff.velocity * dt;
-        if tf.translation.y < 0.10 {
-            tf.translation.y = 0.10;
-        }
-
-        let ease = 1.0 - (1.0 - progress).powi(2);
-        let len = puff.start_len + (puff.end_len - puff.start_len) * ease;
-        let width = puff.start_width + (puff.end_width - puff.start_width) * ease;
-        tf.rotation = Quat::from_rotation_y(puff.yaw);
-        tf.scale = Vec3::new(len, 1.0, width);
-
-        let bucket = compute_opacity_bucket(progress, puff.fade_in_frac, puff.peak_opacity);
-        if bucket != puff.opacity_bucket {
-            puff.opacity_bucket = bucket;
-            mat_handle.0 = pool.palette_for(puff.kind)[bucket as usize].clone();
-        }
-    }
-}
-
-/// Animates active vapor/dirt sheets and emits new particles based on car state and surfaces.
-pub fn update_particles(
+/// Animates active vapor/dirt sheets and emits new particles based on `profile` and car state.
+pub fn update_particles_for_profile(
     dt: f32,
     car: &CarState,
     params: &CarParams,
     track: &Track,
+    profile: &AtmosphereProfile,
     pool: &mut ParticlePool,
     smoke_query: &mut Query<(
         &mut Transform,
@@ -307,6 +246,7 @@ pub fn update_particles(
     pool.spray_cooldown -= dt;
     pool.drift_mist_cooldown -= dt;
     pool.front_spray_cooldown -= dt;
+    pool.dry_smoke_cooldown -= dt;
 
     let wheels = car.wheel_positions(params);
     let wheel_projs = wheels.map(|w| track.project_point(w));
@@ -321,16 +261,24 @@ pub fn update_particles(
     };
 
     emit_dirt_particles(car, &sample, pool, smoke_query);
-    emit_high_speed_spray(car, &sample, pool, smoke_query);
-    emit_drift_mist(car, &sample, pool, smoke_query);
-    emit_front_spray(car, &sample, pool, smoke_query);
+    match profile.tire_vfx {
+        crate::atmosphere::TireVfxMode::WetSpray => {
+            emit_high_speed_spray(car, &sample, pool, smoke_query);
+            emit_drift_mist(car, &sample, pool, smoke_query);
+            emit_front_spray(car, &sample, pool, smoke_query);
+        }
+        crate::atmosphere::TireVfxMode::DrySmoke => {
+            emit_dry_tire_smoke(dt, car, &sample, pool, smoke_query);
+        }
+    }
 }
 
-/// Bevy system synchronizing wet spray, drift mist, and dirt particles.
+/// Bevy system synchronizing wet spray, dry tire smoke, and dirt particles.
 pub fn sync_particles_system(
     time: Res<Time>,
     session: Res<SimSessionResource>,
     visual: Res<VisualSyncState>,
+    atmosphere: Option<Res<ActiveAtmosphere>>,
     mut pool: ResMut<ParticlePool>,
     mut smoke_query: Query<(
         &mut Transform,
@@ -339,12 +287,15 @@ pub fn sync_particles_system(
         &mut MeshMaterial3d<StandardMaterial>,
     )>,
 ) {
+    let preset = atmosphere.map_or(AtmospherePreset::NightRain, |a| a.0);
+    let profile = AtmosphereProfile::for_preset(preset);
     let car = visual.display_car.as_ref().unwrap_or(&session.0.car);
-    update_particles(
+    update_particles_for_profile(
         time.delta_secs().min(0.05),
         car,
         &session.0.params,
         &session.0.track,
+        &profile,
         &mut pool,
         &mut smoke_query,
     );
@@ -363,6 +314,8 @@ pub(crate) fn on_clear_particles(
     pool.drift_mist_cooldown = 0.0;
     pool.spray_cooldown = 0.0;
     pool.front_spray_cooldown = 0.0;
+    pool.dry_smoke_cooldown = 0.0;
+    pool.dry_smoke_heat = 0.0;
     pool.dirt_cooldown = 0.0;
     for &e in &pool.entities {
         if let Ok((mut v, mut p)) = smoke_query.get_mut(e) {
@@ -373,185 +326,4 @@ pub(crate) fn on_clear_particles(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use bevy::ecs::system::SystemState;
-
-    fn setup_particle_world() -> (World, Track) {
-        let mut world = World::new();
-        world.insert_resource(Assets::<Mesh>::default());
-        world.insert_resource(Assets::<StandardMaterial>::default());
-        world.insert_resource(Assets::<Image>::default());
-        world.add_observer(on_clear_particles);
-        world.resource_scope(|world, mut meshes: Mut<Assets<Mesh>>| {
-            world.resource_scope(|world, mut materials: Mut<Assets<StandardMaterial>>| {
-                world.resource_scope(|world, mut images: Mut<Assets<Image>>| {
-                    let mut commands = world.commands();
-                    spawn_particles(&mut commands, &mut meshes, &mut materials, &mut images);
-                });
-            });
-        });
-        world.flush();
-        (world, Track::stuttgart_cup_ring())
-    }
-
-    fn step_particles(
-        world: &mut World,
-        dt: f32,
-        track: &Track,
-        car: &CarState,
-        params: &CarParams,
-    ) {
-        let mut state = SystemState::<(
-            ResMut<ParticlePool>,
-            Query<(
-                &mut Transform,
-                &mut Visibility,
-                &mut SmokePuff,
-                &mut MeshMaterial3d<StandardMaterial>,
-            )>,
-        )>::new(world);
-        let (mut pool, mut smoke_query) = state
-            .get_mut(world)
-            .expect("SystemState::get_mut should succeed");
-        update_particles(dt, car, params, track, &mut pool, &mut smoke_query);
-    }
-
-    #[test]
-    fn wet_drift_emits_drift_mist_alongside_high_speed_spray() {
-        let (mut world, track) = setup_particle_world();
-        let params = CarParams::default();
-        let mut car = CarState::at_start(&track);
-        car.speed_kmh = 120.0;
-        car.vel = car.forward() * 33.3 + Vec2::new(-car.forward().y, car.forward().x) * 8.0;
-        car.rear_slip = 1.35;
-        car.rear_slip_angle = 0.25;
-
-        step_particles(&mut world, 1.0 / 60.0, &track, &car, &params);
-
-        let mut spray_count = 0usize;
-        let mut mist_count = 0usize;
-        for (vis, puff) in world.query::<(&Visibility, &SmokePuff)>().iter(&world) {
-            if *vis != Visibility::Hidden {
-                match puff.kind {
-                    ParticleKind::Spray => spray_count += 1,
-                    ParticleKind::DriftMist | ParticleKind::DriftMistBrake => mist_count += 1,
-                    _ => {}
-                }
-            }
-        }
-        assert!(
-            spray_count >= 1,
-            "Expected high-speed Spray alongside drift"
-        );
-        assert!(mist_count >= 1, "Expected DriftMist during drift");
-    }
-
-    #[test]
-    fn braking_drift_emits_taillight_lit_mist() {
-        let (mut world, track) = setup_particle_world();
-        let params = CarParams::default();
-        let mut car = CarState::at_start(&track);
-        car.speed_kmh = 95.0;
-        car.vel = car.forward() * 26.0 + Vec2::new(-car.forward().y, car.forward().x) * 6.0;
-        car.rear_slip = 1.4;
-        car.rear_slip_angle = 0.3;
-        car.is_braking = true;
-
-        step_particles(&mut world, 1.0 / 60.0, &track, &car, &params);
-
-        let lit_count = world
-            .query::<(&Visibility, &SmokePuff)>()
-            .iter(&world)
-            .filter(|(vis, puff)| {
-                **vis != Visibility::Hidden && puff.kind == ParticleKind::DriftMistBrake
-            })
-            .count();
-        assert!(
-            lit_count >= 1,
-            "Expected DriftMistBrake when braking while drifting"
-        );
-    }
-
-    #[test]
-    fn front_lockup_emits_front_spray() {
-        let (mut world, track) = setup_particle_world();
-        let params = CarParams::default();
-        let mut car = CarState::at_start(&track);
-        car.speed_kmh = 75.0;
-        car.vel = car.forward() * 20.8;
-        car.front_slip = 1.1;
-        car.is_braking = true;
-
-        step_particles(&mut world, 1.0 / 60.0, &track, &car, &params);
-
-        let front_count = world
-            .query::<(&Visibility, &SmokePuff)>()
-            .iter(&world)
-            .filter(|(vis, puff)| {
-                **vis != Visibility::Hidden && puff.kind == ParticleKind::FrontSpray
-            })
-            .count();
-        assert!(front_count >= 1, "Expected FrontSpray on heavy front slip");
-    }
-
-    #[test]
-    fn off_track_emits_dirt_and_clear_hides_active_puffs() {
-        let (mut world, track) = setup_particle_world();
-        let params = CarParams::default();
-        let mut car = CarState::at_start(&track);
-        let s = &track.samples[0];
-        car.pos = s.pos + s.normal * (s.half_width + track.curb_width + 3.0);
-        car.vel = s.tangent * 10.0;
-
-        step_particles(&mut world, 1.0 / 60.0, &track, &car, &params);
-
-        let dirt_count = world
-            .query::<(&Visibility, &SmokePuff)>()
-            .iter(&world)
-            .filter(|(vis, puff)| **vis != Visibility::Hidden && puff.kind == ParticleKind::Dirt)
-            .count();
-        assert!(dirt_count >= 1, "Expected Dirt particles off-track");
-
-        world.trigger(ClearEffects);
-        world.flush();
-        let visible_after = world
-            .query::<(&Visibility, &SmokePuff)>()
-            .iter(&world)
-            .filter(|(vis, _)| **vis != Visibility::Hidden)
-            .count();
-        assert_eq!(visible_after, 0);
-    }
-
-    #[test]
-    fn particles_animate_fade_and_hide_on_expiry() {
-        let (mut world, track) = setup_particle_world();
-        let params = CarParams::default();
-        let mut car = CarState::at_start(&track);
-        car.speed_kmh = 120.0;
-        car.vel = car.forward() * 33.3;
-
-        step_particles(&mut world, 1.0 / 60.0, &track, &car, &params);
-        car.speed_kmh = 0.0;
-        car.vel = Vec2::ZERO;
-
-        for _ in 0..30 {
-            step_particles(&mut world, 1.0 / 30.0, &track, &car, &params);
-        }
-
-        let visible_after = world
-            .query::<(&Visibility, &SmokePuff)>()
-            .iter(&world)
-            .filter(|(vis, _)| **vis != Visibility::Hidden)
-            .count();
-        assert_eq!(visible_after, 0);
-    }
-
-    #[test]
-    fn compute_opacity_bucket_envelope() {
-        assert_eq!(compute_opacity_bucket(0.0, 0.2, 1.0), 0);
-        assert!(compute_opacity_bucket(0.2, 0.2, 1.0) >= 14);
-        assert_eq!(compute_opacity_bucket(1.0, 0.2, 1.0), 0);
-        assert!(compute_opacity_bucket(0.0, 0.0, 1.0) >= 14);
-    }
-}
+mod tests;

@@ -2,22 +2,30 @@
 
 use bevy::prelude::Resource;
 use game::audio::{AudioTelemetry, RaceAudioSynth, SAMPLE_RATE};
-use sim::{GameSession, SessionEvent};
+use sim::{AtmospherePreset, GameSession, SessionEvent};
 
 #[derive(Resource)]
 pub(crate) struct ProofAudioRecorder {
     enabled: bool,
+    atmosphere: AtmospherePreset,
     synth: RaceAudioSynth,
     samples: Vec<f32>,
     sample_remainder: f64,
 }
 
 impl ProofAudioRecorder {
-    pub(crate) fn new(enabled: bool, initial_session: &GameSession) -> Self {
+    pub(crate) fn new(
+        enabled: bool,
+        initial_session: &GameSession,
+        atmosphere: AtmospherePreset,
+    ) -> Self {
         let mut synth = RaceAudioSynth::new(SAMPLE_RATE);
-        synth.update_telemetry(AudioTelemetry::from_session(initial_session, false));
+        synth.update_telemetry(
+            AudioTelemetry::from_session(initial_session, false).with_atmosphere(atmosphere),
+        );
         Self {
             enabled,
+            atmosphere,
             synth,
             samples: Vec::new(),
             sample_remainder: 0.0,
@@ -33,8 +41,9 @@ impl ProofAudioRecorder {
         if !self.enabled {
             return;
         }
-        self.synth
-            .update_telemetry(AudioTelemetry::from_session(session, false));
+        self.synth.update_telemetry(
+            AudioTelemetry::from_session(session, false).with_atmosphere(self.atmosphere),
+        );
         if session.car.wall_impact > 1.0 {
             self.synth.trigger_wall_impact(session.car.wall_impact);
         }
@@ -66,7 +75,8 @@ impl ProofAudioRecorder {
         if !self.enabled {
             return;
         }
-        let mut telemetry = AudioTelemetry::from_session(session, false);
+        let mut telemetry =
+            AudioTelemetry::from_session(session, false).with_atmosphere(self.atmosphere);
         telemetry.paused = true;
         self.synth.update_telemetry(telemetry);
 
@@ -102,7 +112,7 @@ mod tests {
     #[test]
     fn disabled_recorder_accumulates_no_samples() {
         let session = GameSession::new(Track::stuttgart_cup_ring(), None);
-        let mut rec = ProofAudioRecorder::new(false, &session);
+        let mut rec = ProofAudioRecorder::new(false, &session, AtmospherePreset::NightRain);
         rec.record_step(&session, 1.0 / 60.0, Some(SessionEvent::Started));
         assert_eq!(rec.samples(), [0.0_f32; 0]);
     }
@@ -110,7 +120,7 @@ mod tests {
     #[test]
     fn enabled_recorder_accumulates_interleaved_stereo_with_fractional_dt() {
         let mut session = GameSession::new(Track::stuttgart_cup_ring(), None);
-        let mut rec = ProofAudioRecorder::new(true, &session);
+        let mut rec = ProofAudioRecorder::new(true, &session, AtmospherePreset::GoldenMorning);
 
         // 1/120s at 44_100 Hz = 367.5 stereo frames -> 367 frames (734 samples) then 368 frames (1470 total).
         let dt = 1.0 / 120.0;

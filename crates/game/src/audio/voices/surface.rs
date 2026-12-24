@@ -10,6 +10,8 @@ pub(in crate::audio) struct SurfaceOutput {
     pub grass: f32,
     pub gravel: f32,
     pub wind_stereo: [f32; 2],
+    pub rain_stereo: [f32; 2],
+    pub spray_stereo: [f32; 2],
     pub curb_duck: f32,
 }
 
@@ -30,6 +32,14 @@ pub(in crate::audio) struct SurfaceVoice {
     gravel_grain_freq: f32,
     wind_lp: Biquad,
     wind_bp: Biquad,
+    rain_bed_bp_l: Biquad,
+    rain_bed_bp_r: Biquad,
+    rain_drop_env: f32,
+    rain_drop_phase: f32,
+    rain_drop_freq: f32,
+    rain_drop_pan: f32,
+    spray_bp_l: Biquad,
+    spray_bp_r: Biquad,
 }
 
 impl SurfaceVoice {
@@ -46,6 +56,14 @@ impl SurfaceVoice {
         wind_lp.set_lowpass(sample_rate, 260.0, 0.7);
         let mut wind_bp = Biquad::default();
         wind_bp.set_bandpass(sample_rate, 580.0, 0.9);
+        let mut rain_bed_bp_l = Biquad::default();
+        rain_bed_bp_l.set_bandpass(sample_rate, 1150.0, 0.65);
+        let mut rain_bed_bp_r = Biquad::default();
+        rain_bed_bp_r.set_bandpass(sample_rate, 1320.0, 0.65);
+        let mut spray_bp_l = Biquad::default();
+        spray_bp_l.set_bandpass(sample_rate, 3200.0, 0.75);
+        let mut spray_bp_r = Biquad::default();
+        spray_bp_r.set_bandpass(sample_rate, 3480.0, 0.75);
 
         Self {
             curb_phase: 0.0,
@@ -63,6 +81,14 @@ impl SurfaceVoice {
             gravel_grain_freq: 2200.0,
             wind_lp,
             wind_bp,
+            rain_bed_bp_l,
+            rain_bed_bp_r,
+            rain_drop_env: 0.0,
+            rain_drop_phase: 0.0,
+            rain_drop_freq: 2400.0,
+            rain_drop_pan: 0.0,
+            spray_bp_l,
+            spray_bp_r,
         }
     }
 
@@ -86,6 +112,12 @@ impl SurfaceVoice {
         self.gravel_bp.reset();
         self.wind_lp.reset();
         self.wind_bp.reset();
+        self.rain_bed_bp_l.reset();
+        self.rain_bed_bp_r.reset();
+        self.rain_drop_env = 0.0;
+        self.rain_drop_phase = 0.0;
+        self.spray_bp_l.reset();
+        self.spray_bp_r.reset();
     }
 
     pub fn render(
@@ -120,19 +152,59 @@ impl SurfaceVoice {
             * surface_speed
             * 0.55;
 
-        // Aero wind (decorrelated L/R).
-        let wind_energy = (s.speed / 240.0).clamp(0.0, 1.1).powi(2);
-        let wind_base = self.wind_lp.process(noise.a) * 0.18 * wind_energy;
+        // Aero wind (decorrelated L/R, warmed/boosted in GoldenMorning).
+        let wind_scale = 1.0 + s.wind_boost * 0.8;
+        let wind_energy = (s.speed / 240.0).clamp(0.0, 1.1).powi(2) * wind_scale;
+        let wind_base = self.wind_lp.process(noise.a) * (0.18 + 0.08 * s.wind_boost) * wind_energy;
         let wind_whistle = self.wind_bp.process(noise.b) * 0.09 * wind_energy;
         let wind_stereo = [wind_base + wind_whistle, wind_base - wind_whistle * 0.7];
+
+        let (rain_stereo, spray_stereo) = self.render_rain_and_spray(dt, s, noise, rng);
 
         SurfaceOutput {
             curb_stereo,
             grass,
             gravel,
             wind_stereo,
+            rain_stereo,
+            spray_stereo,
             curb_duck,
         }
+    }
+
+    fn render_rain_and_spray(
+        &mut self,
+        dt: f32,
+        s: &SmoothedTelemetry,
+        noise: FrameNoise,
+        rng: &mut XorShift32,
+    ) -> ([f32; 2], [f32; 2]) {
+        // Subtle stereo rain ambience + delicate randomized raindrop patters.
+        self.rain_drop_env *= (-dt / 0.008).exp();
+        if s.rain_level > 0.01 && rng.next_unit() < 0.0028 * s.rain_level {
+            self.rain_drop_env = 0.35 + 0.65 * rng.next_unit();
+            self.rain_drop_freq = 1800.0 + rng.next_unit() * 2800.0;
+            self.rain_drop_pan = rng.next_bipolar() * 0.75;
+        }
+        self.rain_drop_phase = (self.rain_drop_phase + self.rain_drop_freq * dt).fract();
+        let drop_sig = (TAU * self.rain_drop_phase).sin() * self.rain_drop_env * 0.022;
+        let rain_bed_l = self.rain_bed_bp_l.process(noise.a) * 0.032 * s.rain_level;
+        let rain_bed_r = self.rain_bed_bp_r.process(noise.b) * 0.032 * s.rain_level;
+        let rain_stereo = [
+            rain_bed_l + drop_sig * (1.0 - self.rain_drop_pan * 0.5),
+            rain_bed_r + drop_sig * (1.0 + self.rain_drop_pan * 0.5),
+        ];
+
+        // Speed-dependent wet-asphalt tire spray hiss.
+        let spray_speed = ((s.speed - 25.0) / 140.0).clamp(0.0, 1.2).powf(1.3);
+        let wet_surface = (s.wetness * (s.asphalt + s.curb)).clamp(0.0, 1.0);
+        let spray_gain = wet_surface * spray_speed * 0.095;
+        let spray_stereo = [
+            self.spray_bp_l.process(noise.a) * spray_gain,
+            self.spray_bp_r.process(noise.b) * spray_gain,
+        ];
+
+        (rain_stereo, spray_stereo)
     }
 
     fn render_curb(
@@ -400,5 +472,85 @@ mod tests {
             curb_spread > asphalt_spread * 2.0,
             "Curb should create strong rhythmic modulation over full-throttle engine ({curb_spread} vs {asphalt_spread})"
         );
+    }
+
+    #[test]
+    fn atmosphere_rain_and_wet_spray_produce_measurable_difference_and_stay_bounded() {
+        let mut synth = RaceAudioSynth::new(SAMPLE_RATE);
+
+        let morning_idle = AudioTelemetry {
+            rpm: 2100.0,
+            speed_kmh: 0.0,
+            is_racing: true,
+            ..AudioTelemetry::default()
+        }
+        .with_atmosphere(sim::AtmospherePreset::GoldenMorning);
+
+        let rain_idle = AudioTelemetry {
+            rpm: 2100.0,
+            speed_kmh: 0.0,
+            is_racing: true,
+            ..AudioTelemetry::default()
+        }
+        .with_atmosphere(sim::AtmospherePreset::NightRain);
+
+        synth.update_telemetry(morning_idle);
+        let _ = render_mono(&mut synth, 8820);
+        let morning_idle_buf = render_mono(&mut synth, 8820);
+
+        synth.update_telemetry(rain_idle);
+        let _ = render_mono(&mut synth, 8820);
+        let rain_idle_buf = render_mono(&mut synth, 8820);
+
+        let morning_idle_hf = high_freq_diff_rms(&morning_idle_buf);
+        let rain_idle_hf = high_freq_diff_rms(&rain_idle_buf);
+        assert!(
+            rain_idle_hf > morning_idle_hf * 1.15,
+            "NightRain idle should have measurably higher HF rain ambience than GoldenMorning ({rain_idle_hf} vs {morning_idle_hf})"
+        );
+
+        let morning_fast = AudioTelemetry {
+            rpm: 6500.0,
+            throttle: 0.8,
+            speed_kmh: 190.0,
+            gear: 4,
+            asphalt_ratio: 1.0,
+            is_racing: true,
+            ..AudioTelemetry::default()
+        }
+        .with_atmosphere(sim::AtmospherePreset::GoldenMorning);
+
+        let rain_fast = AudioTelemetry {
+            rpm: 6500.0,
+            throttle: 0.8,
+            speed_kmh: 190.0,
+            gear: 4,
+            asphalt_ratio: 1.0,
+            is_racing: true,
+            ..AudioTelemetry::default()
+        }
+        .with_atmosphere(sim::AtmospherePreset::NightRain);
+
+        synth.update_telemetry(morning_fast);
+        let _ = render_mono(&mut synth, 8820);
+        let morning_fast_buf = render_mono(&mut synth, 8820);
+
+        synth.update_telemetry(rain_fast);
+        let _ = render_mono(&mut synth, 8820);
+        let rain_fast_buf = render_mono(&mut synth, 8820);
+
+        let morning_fast_hf = high_freq_diff_rms(&morning_fast_buf);
+        let rain_fast_hf = high_freq_diff_rms(&rain_fast_buf);
+        assert!(
+            rain_fast_hf > morning_fast_hf * 1.06,
+            "NightRain fast driving should have measurably higher HF wet spray than GoldenMorning ({rain_fast_hf} vs {morning_fast_hf})"
+        );
+
+        let peak = rain_fast_buf
+            .iter()
+            .chain(rain_idle_buf.iter())
+            .map(|s| s.abs())
+            .fold(0.0f32, f32::max);
+        assert!(peak <= 0.9501, "Atmosphere audio must stay bounded: {peak}");
     }
 }

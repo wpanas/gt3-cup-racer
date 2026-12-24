@@ -19,5 +19,5 @@ pub use materials::{
     BRAKE_GLOW_INTENSITY, apply_brake_lens, apply_brake_lens_colors, gt_metallic_paint_material,
     gt_metallic_paint_material_from_design,
 };
-pub use spawn::{spawn_player_car, spawn_player_car_with_design};
+pub use spawn::{spawn_player_car, spawn_player_car_with_atmosphere, spawn_player_car_with_design};
 pub use sync::{sync_ghost_car, sync_player_car};

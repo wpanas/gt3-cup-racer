@@ -53,6 +53,10 @@ covered by automated SSIM regression checks in `scripts/visual-check.sh`.
      ```sh
      ./scripts/visual-check.sh --only <name> --update
      ```
+   - When updating existing references after an intentional visual change, run
+     `./scripts/visual-check.sh` first to see which targets actually fall below
+     `0.985`, then run `--update --only <name>` only for those targets to avoid
+     unnecessary binary diff churn.
    - Inspect `tests/visual-refs/<name>.png` with `read_file` to confirm
      framing, HUD state, and effects match the intended moment. Tune `--skip`
      and `--duration` and re-run `--update` if the timing is off.

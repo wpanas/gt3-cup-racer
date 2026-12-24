@@ -296,11 +296,13 @@ fn advance_loading_system(
     mut images: ResMut<Assets<Image>>,
     session: Res<SimSessionResource>,
     preset: Res<camera::CameraPreset>,
+    active_atmosphere: Res<crate::atmosphere::ActiveAtmosphere>,
     offscreen: Option<Res<OffscreenRenderTarget>>,
     car_design: Res<car_mesh::CarDesignHotReload>,
     #[cfg(feature = "dev-tools")] dev_presets: Res<dev_presets::DevHandlingPresets>,
 ) {
     progress.elapsed_secs += time.delta_secs();
+    let profile = active_atmosphere.profile();
 
     if !progress.web_overlay_dismissed {
         progress.web_overlay_dismissed = true;
@@ -311,9 +313,12 @@ fn advance_loading_system(
         LoadingStage::LightingAndCamera => {
             spawn_lighting_and_camera(
                 &mut commands,
+                &mut meshes,
+                &mut materials,
                 &mut images,
                 &session.0,
                 *preset,
+                &profile,
                 offscreen.as_deref().map(|t| t.0.clone()),
             );
             progress.stage = LoadingStage::Track;
@@ -326,18 +331,20 @@ fn advance_loading_system(
                 &mut wet_materials,
                 &mut images,
                 &session.0.track,
+                &profile,
             );
             props::spawn_track_props(&mut commands, &mut meshes, &mut materials, &session.0.props);
             progress.stage = LoadingStage::Cars;
         }
         LoadingStage::Cars => {
-            car_mesh::spawn_player_car_with_design(
+            car_mesh::spawn_player_car_with_atmosphere(
                 &mut commands,
                 &mut meshes,
                 &mut materials,
                 &mut images,
                 &session.0.params,
                 &car_design.design,
+                profile.car_headlights_enabled,
             );
             car_mesh::spawn_ghost_car_with_design(
                 &mut commands,
@@ -454,6 +461,9 @@ fn handle_pending_track_switch_system(
     mut pending: ResMut<PendingTrackSwitch>,
     persistence_enabled: Res<TrackPersistenceEnabled>,
     mut session: ResMut<SimSessionResource>,
+    mut active_atmosphere: ResMut<crate::atmosphere::ActiveAtmosphere>,
+    mut clear_color: ResMut<ClearColor>,
+    mut ambient_light: ResMut<GlobalAmbientLight>,
     mut progress: ResMut<LoadingProgress>,
     mut visual_sync: ResMut<VisualSyncState>,
     mut impact_shake: ResMut<camera::ImpactShake>,
@@ -485,6 +495,11 @@ fn handle_pending_track_switch_system(
     };
 
     let new_track = sim::Track::by_id(track_id);
+    *active_atmosphere = crate::atmosphere::ActiveAtmosphere(track_id.default_atmosphere());
+    let new_profile = active_atmosphere.profile();
+    clear_color.0 = new_profile.clear_color();
+    ambient_light.color = new_profile.ambient_color;
+    ambient_light.brightness = new_profile.ambient_brightness();
     let best_ghost = if persistence_enabled.0 {
         crate::persistence::load_best_ghost(track_id.id())
     } else {
@@ -507,86 +522,4 @@ fn handle_pending_track_switch_system(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use bevy::state::app::StatesPlugin;
-    use bevy::time::TimeUpdateStrategy;
-    use sim::{GameSession, Track, TrackId};
-    use std::time::Duration;
-
-    fn build_loading_test_app() -> App {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatesPlugin))
-            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
-                50,
-            )))
-            .insert_resource(Assets::<Mesh>::default())
-            .insert_resource(Assets::<StandardMaterial>::default())
-            .insert_resource(Assets::<wet_asphalt::WetAsphaltMaterial>::default())
-            .insert_resource(Assets::<Image>::default())
-            .insert_resource(SimSessionResource(GameSession::new(
-                Track::stuttgart_cup_ring(),
-                None,
-            )))
-            .insert_resource(TrackPersistenceEnabled(false))
-            .insert_resource(PendingTrackSwitch::default())
-            .insert_resource(camera::CameraPreset::default())
-            .insert_resource(camera::ImpactShake::default())
-            .insert_resource(VisualSyncState::default())
-            .insert_resource(car_mesh::CarDesignHotReload::default_watch())
-            .init_state::<AppState>()
-            .init_state::<PauseState>()
-            .add_plugins((effects::EffectsPlugin, LoadingPlugin));
-        app
-    }
-
-    fn run_until_playing(app: &mut App) {
-        for _ in 0..32 {
-            app.update();
-            if *app.world().resource::<State<AppState>>().get() == AppState::Playing {
-                return;
-            }
-        }
-        panic!("app did not reach AppState::Playing within 32 updates");
-    }
-
-    fn switch_track_and_run_until_playing(app: &mut App, track_id: TrackId) {
-        app.world_mut().resource_mut::<PendingTrackSwitch>().0 = Some(track_id);
-        // First update runs handle_pending_track_switch_system in Update;
-        // second update applies the StateTransition into AppState::Loading.
-        app.update();
-        app.update();
-        assert_eq!(
-            *app.world().resource::<State<AppState>>().get(),
-            AppState::Loading
-        );
-        run_until_playing(app);
-    }
-    fn count_with<T: Component>(w: &mut World) -> usize {
-        w.query_filtered::<Entity, With<T>>().iter(w).count()
-    }
-
-    fn assert_active_scene(app: &mut App, expected_track_id: &str) {
-        assert_eq!(
-            app.world().resource::<SimSessionResource>().0.track.id,
-            expected_track_id
-        );
-        let w = app.world_mut();
-        assert_eq!(count_with::<Camera3d>(w), 1);
-        assert_eq!(count_with::<hud::ImpactVignette>(w), 1);
-        assert_eq!(count_with::<car_mesh::PlayerCarRoot>(w), 1);
-    }
-
-    #[test]
-    fn switching_tracks_tears_down_scene_and_rebuilds_without_duplicates() {
-        let mut app = build_loading_test_app();
-        run_until_playing(&mut app);
-        assert_active_scene(&mut app, "stuttgart_cup_ring");
-
-        switch_track_and_run_until_playing(&mut app, TrackId::Zandvoort);
-        assert_active_scene(&mut app, "zandvoort");
-
-        switch_track_and_run_until_playing(&mut app, TrackId::StuttgartCupRing);
-        assert_active_scene(&mut app, "stuttgart_cup_ring");
-    }
-}
+mod tests;

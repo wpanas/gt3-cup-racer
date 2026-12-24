@@ -89,6 +89,7 @@ Note: `bevy` in workspace `Cargo.toml` uses `default-features = false` with an e
   - `coverage_floors` enforces minimum `cargo-llvm-cov` line coverage for `sim --lib` and `game --lib`.
 - **Zero-Ratchet-Regression Rule**: Agents must **never** raise `max_file_lines`, add `#[expect(...)]` exceptions, lower `coverage_floors`, or weaken `[workspace.lints]`/`clippy.toml` to pass checks. Split modules/functions and write unit tests instead. When coverage rises, bump `coverage_floors` in `quality-ratchet.json` (leave at least a 0.1% margin below the rounded 2-decimal percentage printed by `cargo-llvm-cov` if the hundredths digit is `0`, since the ratchet checks the unrounded float).
 - **Testability**: Keep deterministic simulation and math in `crates/sim`, and extract pure helper functions in `crates/game` so unit tests can cover logic without requiring a GPU or window.
+- **Data-Driven Variants**: Drive subsystem behavior from central profile structs and domain enums (such as `AtmosphereProfile`, `AsphaltTextureKind`, and `TireVfxMode`) rather than scattering threshold checks or paired boolean flags across rendering, texture, and VFX modules.
 
 ### Pre-Merge Gate & Zero-Tolerance Policy
 - **Never ignore or dismiss a failing `./scripts/check.sh` check (including `sim-bench` or `clippy`) as "pre-existing" or "unrelated".** All checks must pass green before committing or merging; if `main` is broken, fix it or escalate as a blocker.
