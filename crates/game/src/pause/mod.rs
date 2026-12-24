@@ -8,8 +8,8 @@ use bevy::ui::RelativeCursorPosition;
 use sim::{RunState, TrackId};
 
 use crate::{
-    PendingTrackSwitch, SimSessionResource, TrackPersistenceEnabled, audio::AudioControl,
-    loading::AppState, persistence,
+    PendingRestart, PendingTrackSwitch, SimSessionResource, TrackPersistenceEnabled,
+    audio::AudioControl, loading::AppState, persistence,
 };
 
 use ui::{
@@ -45,17 +45,19 @@ pub enum PauseView {
 pub enum PauseMenuItem {
     #[default]
     Resume,
+    Restart,
     ChangeTrack,
     Quit,
 }
 
 impl PauseMenuItem {
-    pub const ALL: [Self; 3] = [Self::Resume, Self::ChangeTrack, Self::Quit];
+    pub const ALL: [Self; 4] = [Self::Resume, Self::Restart, Self::ChangeTrack, Self::Quit];
 
     #[must_use]
     pub fn next(self) -> Self {
         match self {
-            Self::Resume => Self::ChangeTrack,
+            Self::Resume => Self::Restart,
+            Self::Restart => Self::ChangeTrack,
             Self::ChangeTrack => Self::Quit,
             Self::Quit => Self::Resume,
         }
@@ -65,7 +67,8 @@ impl PauseMenuItem {
     pub fn prev(self) -> Self {
         match self {
             Self::Resume => Self::Quit,
-            Self::ChangeTrack => Self::Resume,
+            Self::Restart => Self::Resume,
+            Self::ChangeTrack => Self::Restart,
             Self::Quit => Self::ChangeTrack,
         }
     }
@@ -73,6 +76,7 @@ impl PauseMenuItem {
     pub fn label(self) -> &'static str {
         match self {
             Self::Resume => "RESUME",
+            Self::Restart => "RESTART",
             Self::ChangeTrack => "CHANGE TRACK",
             Self::Quit => "QUIT",
         }
@@ -258,6 +262,7 @@ fn handle_pause_menu_input_system(
     session: Res<SimSessionResource>,
     mut menu_state: ResMut<PauseMenuState>,
     mut next_pause: ResMut<NextState<PauseState>>,
+    mut pending_restart: ResMut<PendingRestart>,
     mut pending_switch: ResMut<PendingTrackSwitch>,
     main_buttons: Query<(Ref<RelativeCursorPosition>, &PauseMenuButton)>,
     track_buttons: Query<(Ref<RelativeCursorPosition>, &TrackSelectButton)>,
@@ -270,6 +275,7 @@ fn handle_pause_menu_input_system(
             &session,
             &mut menu_state,
             &mut next_pause,
+            &mut pending_restart,
             &main_buttons,
             &mut app_exit,
         ),
@@ -312,6 +318,7 @@ fn handle_main_menu_input(
     session: &SimSessionResource,
     menu_state: &mut PauseMenuState,
     next_pause: &mut NextState<PauseState>,
+    pending_restart: &mut PendingRestart,
     hovered_buttons: &Query<(Ref<RelativeCursorPosition>, &PauseMenuButton)>,
     app_exit: &mut MessageWriter<AppExit>,
 ) {
@@ -341,6 +348,10 @@ fn handle_main_menu_input(
     match activated {
         Some(PauseMenuItem::Resume) => {
             next_pause.set(next_state_on_resume(session.0.run_state));
+        }
+        Some(PauseMenuItem::Restart) => {
+            pending_restart.0 = true;
+            next_pause.set(PauseState::Running);
         }
         Some(PauseMenuItem::ChangeTrack) => {
             menu_state.view = PauseView::TrackSelect;

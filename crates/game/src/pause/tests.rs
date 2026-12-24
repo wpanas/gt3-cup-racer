@@ -8,6 +8,7 @@ fn setup_pause_test_world(track: Track) -> World {
     world.insert_resource(SimSessionResource(GameSession::new(track, None)));
     world.insert_resource(TrackPersistenceEnabled(false));
     world.insert_resource(PendingTrackSwitch::default());
+    world.insert_resource(PendingRestart::default());
     world.insert_resource(PauseMenuState::default());
     world.insert_resource(ResumeCountdown::default());
     world.insert_resource(ButtonInput::<KeyCode>::default());
@@ -37,13 +38,16 @@ fn count_entities<T: Component>(world: &mut World) -> usize {
 
 #[test]
 fn pause_menu_item_navigates_and_formats() {
-    assert_eq!(PauseMenuItem::Resume.next(), PauseMenuItem::ChangeTrack);
+    assert_eq!(PauseMenuItem::Resume.next(), PauseMenuItem::Restart);
+    assert_eq!(PauseMenuItem::Restart.next(), PauseMenuItem::ChangeTrack);
     assert_eq!(PauseMenuItem::ChangeTrack.next(), PauseMenuItem::Quit);
     assert_eq!(PauseMenuItem::Quit.next(), PauseMenuItem::Resume);
     assert_eq!(PauseMenuItem::Resume.prev(), PauseMenuItem::Quit);
     assert_eq!(PauseMenuItem::Quit.prev(), PauseMenuItem::ChangeTrack);
-    assert_eq!(PauseMenuItem::ChangeTrack.prev(), PauseMenuItem::Resume);
+    assert_eq!(PauseMenuItem::ChangeTrack.prev(), PauseMenuItem::Restart);
+    assert_eq!(PauseMenuItem::Restart.prev(), PauseMenuItem::Resume);
     assert_eq!(PauseMenuItem::Resume.label(), "RESUME");
+    assert_eq!(PauseMenuItem::Restart.label(), "RESTART");
     assert_eq!(PauseMenuItem::ChangeTrack.label(), "CHANGE TRACK");
     assert_eq!(PauseMenuItem::Quit.label(), "QUIT");
 }
@@ -96,6 +100,12 @@ fn pause_view_transitions_and_track_selection_work_in_ecs() {
         handle_pause_menu_input_system,
         sync_pause_menu_visuals_system,
     ));
+
+    step_key(&mut world, &mut update_sched, Some(KeyCode::KeyS));
+    assert_eq!(
+        world.resource::<PauseMenuState>().selected,
+        PauseMenuItem::Restart
+    );
 
     step_key(&mut world, &mut update_sched, Some(KeyCode::KeyS));
     assert_eq!(
@@ -162,4 +172,31 @@ fn selecting_active_track_resumes_and_schedules_run_cleanly() {
     exit_sched.add_systems((despawn_pause_menu_system, enter_countdown_system));
     exit_sched.run(&mut world);
     assert_eq!(count_entities::<PauseMenuRoot>(&mut world), 0);
+}
+
+#[test]
+fn selecting_restart_sets_pending_restart_and_resumes_running() {
+    let mut world = setup_pause_test_world(Track::stuttgart_cup_ring());
+    let mut enter_sched = Schedule::default();
+    enter_sched.add_systems(enter_paused_system);
+    enter_sched.run(&mut world);
+
+    let mut update_sched = Schedule::default();
+    update_sched.add_systems((
+        handle_pause_menu_input_system,
+        sync_pause_menu_visuals_system,
+    ));
+
+    step_key(&mut world, &mut update_sched, Some(KeyCode::KeyS));
+    assert_eq!(
+        world.resource::<PauseMenuState>().selected,
+        PauseMenuItem::Restart
+    );
+
+    step_key(&mut world, &mut update_sched, Some(KeyCode::Enter));
+    assert!(world.resource::<PendingRestart>().0);
+    assert!(matches!(
+        *world.resource::<NextState<PauseState>>(),
+        NextState::Pending(PauseState::Running)
+    ));
 }

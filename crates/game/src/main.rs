@@ -4,7 +4,7 @@ use bevy::prelude::*;
 #[cfg(feature = "dev-tools")]
 use game::dev_presets;
 use game::{
-    SimSessionResource, TrackPersistenceEnabled, VisualSyncState,
+    PendingRestart, SimSessionResource, TrackPersistenceEnabled, VisualSyncState,
     add_staged_world_and_sync_systems, audio,
     camera::{self, CameraPreset, ChaseCamera, ImpactShake},
     configure_scene_resources, effects,
@@ -108,6 +108,7 @@ fn handle_camera_toggle(keys: Res<ButtonInput<KeyCode>>, mut preset: ResMut<Came
 fn handle_restart(
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
+    mut pending_restart: ResMut<PendingRestart>,
     mut session: ResMut<SimSessionResource>,
     mut visual: ResMut<VisualSyncState>,
     preset: Res<CameraPreset>,
@@ -116,7 +117,8 @@ fn handle_restart(
     mut shake: ResMut<ImpactShake>,
     #[cfg(feature = "dev-tools")] mut dev_presets: ResMut<dev_presets::DevHandlingPresets>,
 ) {
-    if keys.just_pressed(KeyCode::KeyR) {
+    if keys.just_pressed(KeyCode::KeyR) || pending_restart.0 {
+        pending_restart.0 = false;
         session.0.restart();
         #[cfg(feature = "dev-tools")]
         dev_presets.on_lap_reset();
