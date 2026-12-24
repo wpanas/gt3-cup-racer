@@ -43,6 +43,10 @@ pub struct TrackPersistenceEnabled(pub bool);
 #[derive(Resource, Debug, Clone, Copy, Default)]
 pub struct PendingTrackSwitch(pub Option<sim::TrackId>);
 
+/// Pending session restart requested by the pause menu, consumed by the game loop.
+#[derive(Resource, Debug, Clone, Copy, Default)]
+pub struct PendingRestart(pub bool);
+
 #[derive(Resource, Clone)]
 pub struct OffscreenRenderTarget(pub Handle<Image>);
 
@@ -95,6 +99,7 @@ pub fn configure_scene_resources(
         .insert_resource(SimSessionResource(session))
         .insert_resource(TrackPersistenceEnabled::default())
         .insert_resource(PendingTrackSwitch::default())
+        .insert_resource(PendingRestart::default())
         .insert_resource(camera::CameraPreset::default())
         .insert_resource(AutoChaseCamera(true))
         .insert_resource(camera::ImpactShake::default())
