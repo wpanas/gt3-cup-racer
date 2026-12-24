@@ -64,14 +64,25 @@ jobs:
           prefix-key: visual-v2
           cache-on-failure: true
 
+      - name: Fingerprint runner CPU for Mesa cache
+        id: cpu
+        run: |
+          fp="$(
+            uname -m
+            awk -F: '/^(vendor_id|cpu family|model|stepping|flags)[ \t]*:/ { if (!seen[$1]++) print $0 }' /proc/cpuinfo
+          )"
+          hash="$(printf '%s\n' "$fp" | sha256sum | cut -c1-16)"
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+          echo "Mesa cache CPU fingerprint: $hash"
+
       - name: Cache Mesa shader cache
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/mesa-shader-cache
-          key: mesa-shader-v2-${{ hashFiles('.github/docker/ci.Dockerfile') }}-${{ hashFiles('Cargo.lock') }}-${{ hashFiles('crates/game/src/shaders/**') }}
+          key: mesa-shader-v3-${{ steps.cpu.outputs.hash }}-${{ hashFiles('.github/docker/ci.Dockerfile') }}-${{ hashFiles('Cargo.lock') }}-${{ hashFiles('crates/game/src/shaders/**') }}
           restore-keys: |
-            mesa-shader-v2-${{ hashFiles('.github/docker/ci.Dockerfile') }}-${{ hashFiles('Cargo.lock') }}-
-            mesa-shader-v2-${{ hashFiles('.github/docker/ci.Dockerfile') }}-
+            mesa-shader-v3-${{ steps.cpu.outputs.hash }}-${{ hashFiles('.github/docker/ci.Dockerfile') }}-${{ hashFiles('Cargo.lock') }}-
+            mesa-shader-v3-${{ steps.cpu.outputs.hash }}-${{ hashFiles('.github/docker/ci.Dockerfile') }}-
 
       - name: Run visual regression checks
         env:
