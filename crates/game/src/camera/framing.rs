@@ -18,6 +18,69 @@ pub struct CameraFraming {
     pub fov: f32,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct AerialFraming {
+    pub position: Vec3,
+    pub look_target: Vec3,
+    pub fov: f32,
+    pub far: f32,
+}
+
+const AERIAL_SCENERY_MARGIN: f32 = 45.0;
+const AERIAL_FOV_DEG: f32 = 38.0;
+const AERIAL_Z_TILT_RATIO: f32 = 0.14;
+const AERIAL_HEIGHT_MULTIPLIER: f32 = 1.08;
+const AERIAL_MIN_FAR: f32 = 3000.0;
+
+/// Computes a high-altitude camera framing that encompasses the entire circuit
+/// (including outer barriers and trackside scenery margin).
+pub fn compute_aerial_framing(track: &Track, aspect: f32) -> AerialFraming {
+    let mut min_x = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut min_z = f32::INFINITY;
+    let mut max_z = f32::NEG_INFINITY;
+
+    for sample in &track.samples {
+        let left = sample.pos + sample.normal * sample.left_barrier_offset;
+        let right = sample.pos - sample.normal * sample.right_barrier_offset;
+        for pt in [left, right] {
+            min_x = min_x.min(pt.x);
+            max_x = max_x.max(pt.x);
+            min_z = min_z.min(pt.y);
+            max_z = max_z.max(pt.y);
+        }
+    }
+
+    let (min_e, max_e) = track.elevation_bounds();
+    let center_y = f32::midpoint(min_e, max_e);
+    let half_x = 0.5 * (max_x - min_x) + AERIAL_SCENERY_MARGIN;
+    let half_z = 0.5 * (max_z - min_z) + AERIAL_SCENERY_MARGIN;
+
+    let fov = AERIAL_FOV_DEG.to_radians();
+    let tan_half_v = (fov * 0.5).tan();
+    let tan_half_h = tan_half_v * aspect.max(1.0);
+    let height = (half_z / tan_half_v).max(half_x / tan_half_h) * AERIAL_HEIGHT_MULTIPLIER;
+
+    let look_target = Vec3::new(
+        f32::midpoint(min_x, max_x),
+        center_y,
+        f32::midpoint(min_z, max_z),
+    );
+    let position = Vec3::new(
+        look_target.x,
+        center_y + height,
+        look_target.z + height * AERIAL_Z_TILT_RATIO,
+    );
+    let far = (height * 3.0).max(AERIAL_MIN_FAR);
+
+    AerialFraming {
+        position,
+        look_target,
+        fov,
+        far,
+    }
+}
+
 /// Computes `(x_half_span, z_near_span, z_far_span)` visible on the `y = 0` ground plane
 /// around the camera's look target.
 pub fn ground_view_spans(offset: Vec3, fov: f32, aspect: f32) -> (f32, f32, f32) {
@@ -92,6 +155,8 @@ pub fn compute_desired_framing(
 
 #[cfg(test)]
 mod tests {
+    use bevy::camera::CameraProjection;
+
     use super::*;
 
     #[test]
@@ -229,5 +294,41 @@ mod tests {
             (ready_framing.offset - launch_framing.offset).length() < 1e-4,
             "Ready offset should match launch offset"
         );
+    }
+
+    #[test]
+    fn aerial_framing_encompasses_all_barriers_for_both_tracks() {
+        let aspect = 16.0 / 9.0;
+        for track in [Track::stuttgart_cup_ring(), Track::zandvoort()] {
+            let framing = compute_aerial_framing(&track, aspect);
+            assert!(framing.position.y > framing.look_target.y);
+            assert!(framing.far >= AERIAL_MIN_FAR);
+
+            let cam_tf = Transform::from_translation(framing.position)
+                .looking_at(framing.look_target, Vec3::Y);
+            let proj = PerspectiveProjection {
+                fov: framing.fov,
+                aspect_ratio: aspect,
+                near: 1.0,
+                far: framing.far,
+                ..default()
+            }
+            .get_clip_from_view();
+            let view_proj = proj * cam_tf.to_matrix().inverse();
+
+            for sample in &track.samples {
+                let left = sample.pos + sample.normal * sample.left_barrier_offset;
+                let right = sample.pos - sample.normal * sample.right_barrier_offset;
+                for pt in [left, right] {
+                    let world = Vec3::new(pt.x, sample.elevation, pt.y);
+                    let clip = view_proj.project_point3(world);
+                    assert!(
+                        clip.x.abs() <= 1.0 && clip.y.abs() <= 1.0,
+                        "Barrier point {world:?} on {} projected outside NDC: {clip:?}",
+                        track.id
+                    );
+                }
+            }
+        }
     }
 }

@@ -47,7 +47,7 @@ impl ProofDriver {
             | Scenario::Showcase
             | Scenario::Pause
             | Scenario::PauseTracks => self.bot.compute_input(session),
-            Scenario::Loading => CarInput::default(),
+            Scenario::Loading | Scenario::Aerial => CarInput::default(),
             Scenario::Oversteer => self.oversteer_input(session),
             Scenario::WallImpact => self.wall_impact_input(session),
             Scenario::OffTrack => self.off_track_input(session),
@@ -240,7 +240,8 @@ pub(crate) fn build_initial_session_and_driver(cfg: &CliConfig) -> (GameSession,
         | Scenario::CurbCut
         | Scenario::Debris
         | Scenario::Pause
-        | Scenario::PauseTracks => {
+        | Scenario::PauseTracks
+        | Scenario::Aerial => {
             let mut session = GameSession::new(track, None);
             session.params = cfg.preset_params.clone();
             let mut driver = ProofDriver::new(cfg.scenario, BotDriver::default());
@@ -312,13 +313,19 @@ mod tests {
     }
 
     #[test]
-    fn loading_scenario_produces_zero_input() {
+    fn loading_and_aerial_scenarios_produce_zero_input_without_ghost() {
         let session = GameSession::new(Track::stuttgart_cup_ring(), None);
-        let driver = ProofDriver::new(Scenario::Loading, BotDriver::default());
-        let input = driver.next_input(&session);
-        assert_eq!(input.throttle, 0.0);
-        assert_eq!(input.brake, 0.0);
-        assert_eq!(input.steer, 0.0);
+        for scenario in [Scenario::Loading, Scenario::Aerial] {
+            let driver = ProofDriver::new(scenario, BotDriver::default());
+            let input = driver.next_input(&session);
+            assert_eq!(input.throttle, 0.0);
+            assert_eq!(input.brake, 0.0);
+            assert_eq!(input.steer, 0.0);
+        }
+
+        let (aerial_session, _) =
+            build_initial_session_and_driver(&test_config(Scenario::Aerial, 0.0));
+        assert!(aerial_session.best_ghost.is_none());
     }
 
     #[test]

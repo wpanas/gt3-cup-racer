@@ -18,6 +18,7 @@ pub(crate) enum Scenario {
     Loading,
     Pause,
     PauseTracks,
+    Aerial,
 }
 
 impl Scenario {
@@ -34,8 +35,9 @@ impl Scenario {
             "loading" => Ok(Self::Loading),
             "pause" => Ok(Self::Pause),
             "pause-tracks" => Ok(Self::PauseTracks),
+            "aerial" => Ok(Self::Aerial),
             other => Err(format!(
-                "Unknown scenario '{other}'. Expected one of: race, oversteer, ghost-finish, showcase, wall-impact, off-track, curb-cut, debris, loading, pause, pause-tracks"
+                "Unknown scenario '{other}'. Expected one of: race, oversteer, ghost-finish, showcase, wall-impact, off-track, curb-cut, debris, loading, pause, pause-tracks, aerial"
             )),
         }
     }
@@ -53,6 +55,7 @@ impl Scenario {
             Self::Loading => "loading",
             Self::Pause => "pause",
             Self::PauseTracks => "pause-tracks",
+            Self::Aerial => "aerial",
         }
     }
 }
@@ -85,7 +88,7 @@ fn print_help() {
 Headless max-720p video proof recorder for GT3 Cup Racer.
 
 Options:
-  --scenario <name>   race | oversteer | ghost-finish | showcase | wall-impact | off-track | curb-cut | debris | loading | pause | pause-tracks (default: race)
+  --scenario <name>   race | oversteer | ghost-finish | showcase | wall-impact | off-track | curb-cut | debris | loading | pause | pause-tracks | aerial (default: race)
   --track <id>        Circuit id or name (default: stuttgart_cup_ring)
   --atmosphere <id>   night_rain | golden_morning (default: track default)
   --duration <secs>   Capture duration in seconds, 0.1..=180 (default: 10.0)
@@ -343,6 +346,7 @@ mod tests {
             "loading",
             "pause",
             "pause-tracks",
+            "aerial",
         ];
         for name in names {
             let parsed = Scenario::parse(name)?;
