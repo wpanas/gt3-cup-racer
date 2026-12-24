@@ -40,6 +40,7 @@ registering it for selection in the pause menu, CLI tools, and visual checks.
      - `name(self)`: human-readable circuit name shown in HUD, loading screen, and pause menu.
      - `banner_text(self)`: uppercase fascia banner text rendered on grandstands.
      - `approx_length_m(self)`: approximate circuit length in meters for UI display.
+     - `default_atmosphere(self)`: default `AtmospherePreset` for this circuit.
      - `build(self)`: dispatch to `<name>::build()`.
 
 3. **Validate physics and bot drivability**:

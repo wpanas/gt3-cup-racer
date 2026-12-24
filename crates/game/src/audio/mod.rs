@@ -58,11 +58,14 @@ fn sync_audio_system(
     audio: Res<AudioControl>,
     grandstands: Option<Res<crate::grandstands::GrandstandPlacements>>,
     pause_state: Option<Res<State<crate::pause::PauseState>>>,
+    atmosphere: Option<Res<crate::atmosphere::ActiveAtmosphere>>,
 ) {
+    let preset = atmosphere.map_or(sim::AtmospherePreset::NightRain, |a| a.0);
     let mut telemetry = match grandstands {
         Some(gs) => AudioTelemetry::from_session_with_grandstands(&session.0, muted.0, &gs.0),
         None => AudioTelemetry::from_session(&session.0, muted.0),
-    };
+    }
+    .with_atmosphere(preset);
     telemetry.paused = matches!(
         pause_state.as_deref().map(|s| *s.get()),
         Some(crate::pause::PauseState::Paused | crate::pause::PauseState::Countdown)

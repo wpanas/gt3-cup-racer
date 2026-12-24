@@ -228,11 +228,33 @@ fn build_decal_material(
     })
 }
 
+fn build_headlight_material(
+    materials: &mut Assets<StandardMaterial>,
+    headlight_color: [f32; 3],
+    headlight_emissive: [f32; 3],
+    headlights_on: bool,
+) -> Handle<StandardMaterial> {
+    materials.add(if headlights_on {
+        StandardMaterial {
+            base_color: srgb_from_array(headlight_color),
+            emissive: linear_from_array(headlight_emissive),
+            ..default()
+        }
+    } else {
+        StandardMaterial {
+            base_color: Color::srgb(0.95, 0.97, 1.0),
+            emissive: LinearRgba::rgb(1.8, 1.85, 2.0),
+            ..default()
+        }
+    })
+}
+
 impl CarMaterialPalette {
     pub(super) fn build(
         materials: &mut Assets<StandardMaterial>,
         images: &mut Assets<Image>,
         design: &CarDesign,
+        headlights_on: bool,
     ) -> Self {
         let mat_cfg = &design.materials;
         let light_cfg = &design.lights;
@@ -309,11 +331,12 @@ impl CarMaterialPalette {
                 0.92,
                 0.20,
             ),
-            headlight: materials.add(StandardMaterial {
-                base_color: srgb_from_array(light_cfg.headlight_color),
-                emissive: linear_from_array(light_cfg.headlight_emissive),
-                ..default()
-            }),
+            headlight: build_headlight_material(
+                materials,
+                light_cfg.headlight_color,
+                light_cfg.headlight_emissive,
+                headlights_on,
+            ),
             brake_light,
             rear_panel: pbr_mat(materials, Color::srgb(0.02, 0.02, 0.025), 0.1, 0.18),
             brake_glow_decal: build_decal_material(
@@ -414,7 +437,7 @@ mod tests {
         let mut materials = Assets::<StandardMaterial>::default();
         let mut images = Assets::<Image>::default();
         let design = CarDesign::default();
-        let palette = CarMaterialPalette::build(&mut materials, &mut images, &design);
+        let palette = CarMaterialPalette::build(&mut materials, &mut images, &design, true);
 
         let body_mat = materials
             .get(&palette.body_livery_paint)

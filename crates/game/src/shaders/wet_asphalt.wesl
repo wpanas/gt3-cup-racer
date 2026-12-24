@@ -12,6 +12,10 @@ struct WetAsphaltUniform {
     car_pos_heading_brake: vec4<f32>,
     ghost_pos_heading_active: vec4<f32>,
     time_and_params: vec4<f32>,
+    sky_refl_zenith: vec4<f32>,
+    sky_refl_horizon: vec4<f32>,
+    sun_dir_and_pad: vec4<f32>,
+    sun_sheen_color: vec4<f32>,
 };
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100)
@@ -73,41 +77,76 @@ fn fragment(
         out.color = pbr_input.material.base_color;
     }
 
-    // Grazing Fresnel reflection of twilight sky & horizon across rain puddles.
+    // Grazing Fresnel reflection of sky & horizon across rain puddles (zero when dry).
     let view_dir = normalize(pbr_input.V);
     let n_dot_v = clamp(dot(pbr_input.N, view_dir), 0.04, 1.0);
-    let fresnel = mix(0.08, 0.90, pow(1.0 - n_dot_v, 2.8));
-    let refl = reflect(-view_dir, pbr_input.N);
-    let sky_band = clamp(refl.y * 1.5, 0.0, 1.0);
-    let horizon_band = exp(-abs(refl.y) * 5.0);
-    let sky_refl_color = mix(vec3<f32>(0.08, 0.16, 0.42), vec3<f32>(0.04, 0.08, 0.22), sky_band)
-        + vec3<f32>(0.24, 0.14, 0.34) * horizon_band;
-    let sky_refl_amount = (puddle * 0.65 + damp * 0.12) * fresnel;
-    out.color = vec4<f32>(out.color.rgb + sky_refl_color * sky_refl_amount, out.color.a);
+    if wetness > 0.001 {
+        let fresnel = mix(0.08, 0.90, pow(1.0 - n_dot_v, 2.8));
+        let refl = reflect(-view_dir, pbr_input.N);
+        let sky_band = clamp(refl.y * 1.5, 0.0, 1.0);
+        let horizon_band = exp(-abs(refl.y) * 5.0);
+        let sky_refl_color = mix(
+            wet_uniform.sky_refl_zenith.rgb * 2.0,
+            wet_uniform.sky_refl_zenith.rgb,
+            sky_band,
+        ) + wet_uniform.sky_refl_horizon.rgb * horizon_band;
+        let sky_refl_amount = (puddle * 0.65 + damp * 0.12) * fresnel;
+        out.color = vec4<f32>(out.color.rgb + sky_refl_color * sky_refl_amount, out.color.a);
+    }
 
-    // Live player car wet-asphalt headlight & crimson brake-light puddle reflections.
-    let car_rel = wxz - wet_uniform.car_pos_heading_brake.xy;
-    let car_h = wet_uniform.car_pos_heading_brake.z;
-    let car_braking = wet_uniform.car_pos_heading_brake.w;
-    let car_fwd = vec2<f32>(cos(car_h), -sin(car_h));
-    let car_right = vec2<f32>(sin(car_h), cos(car_h));
-    let c_fwd = dot(car_rel, car_fwd);
-    let c_right = dot(car_rel, car_right);
-
-    let head_refl = headlight_puddle_streak(c_fwd, c_right, -0.64)
-        + headlight_puddle_streak(c_fwd, c_right, 0.64);
-    let tail_refl = taillight_puddle_streak(c_fwd, c_right, -0.66)
-        + taillight_puddle_streak(c_fwd, c_right, 0.66);
+    // Grazing-angle golden-hour specular sheen on dry asphalt.
+    let sun_sheen_strength = wet_uniform.sky_refl_horizon.w;
+    if sun_sheen_strength > 0.001 {
+        let sun_dir = normalize(wet_uniform.sun_dir_and_pad.xyz);
+        let half_vec = normalize(view_dir + sun_dir);
+        let n_dot_h = clamp(dot(pbr_input.N, half_vec), 0.0, 1.0);
+        let n_dot_l = clamp(dot(pbr_input.N, sun_dir), 0.0, 1.0);
+        let micro_smooth = clamp(1.15 - rough, 0.25, 1.0);
+        let spec_power = mix(18.0, 72.0, micro_smooth);
+        let spec = pow(n_dot_h, spec_power) * micro_smooth;
+        let grazing_fresnel = mix(0.18, 1.0, pow(1.0 - n_dot_v, 3.0));
+        let sheen = spec * grazing_fresnel * (0.35 + 0.65 * n_dot_l) * sun_sheen_strength;
+        out.color = vec4<f32>(
+            out.color.rgb + wet_uniform.sun_sheen_color.rgb * sheen,
+            out.color.a,
+        );
+    }
 
     let refl_surface = mix(0.22, 1.0, puddle);
-    let head_color = vec3<f32>(1.15, 1.32, 1.65) * head_refl * refl_surface * 0.85;
-    let brake_boost = mix(0.28, 1.85, car_braking);
-    let tail_color = vec3<f32>(1.75, 0.14, 0.10) * tail_refl * refl_surface * brake_boost;
-    out.color = vec4<f32>(out.color.rgb + head_color + tail_color, out.color.a);
+    let headlight_refl_strength = wet_uniform.time_and_params.w;
+    if headlight_refl_strength > 0.001 {
+        // Live player car wet-asphalt headlight & crimson brake-light puddle reflections.
+        let car_rel = wxz - wet_uniform.car_pos_heading_brake.xy;
+        let car_h = wet_uniform.car_pos_heading_brake.z;
+        let car_braking = wet_uniform.car_pos_heading_brake.w;
+        let car_fwd = vec2<f32>(cos(car_h), -sin(car_h));
+        let car_right = vec2<f32>(sin(car_h), cos(car_h));
+        let c_fwd = dot(car_rel, car_fwd);
+        let c_right = dot(car_rel, car_right);
+
+        let head_refl = headlight_puddle_streak(c_fwd, c_right, -0.64)
+            + headlight_puddle_streak(c_fwd, c_right, 0.64);
+        let tail_refl = taillight_puddle_streak(c_fwd, c_right, -0.66)
+            + taillight_puddle_streak(c_fwd, c_right, 0.66);
+
+        let head_color = vec3<f32>(1.15, 1.32, 1.65)
+            * head_refl
+            * refl_surface
+            * 0.85
+            * headlight_refl_strength;
+        let brake_boost = mix(0.28, 1.85, car_braking);
+        let tail_color = vec3<f32>(1.75, 0.14, 0.10)
+            * tail_refl
+            * refl_surface
+            * brake_boost
+            * headlight_refl_strength;
+        out.color = vec4<f32>(out.color.rgb + head_color + tail_color, out.color.a);
+    }
 
     // Live electric-cyan holographic ghost puddle reflection when ghost is active.
     let ghost_active = wet_uniform.ghost_pos_heading_active.w;
-    if ghost_active > 0.5 {
+    let ghost_refl_strength = wet_uniform.sky_refl_zenith.w;
+    if ghost_active > 0.5 && ghost_refl_strength > 0.001 {
         let g_rel = wxz - wet_uniform.ghost_pos_heading_active.xy;
         let g_h = wet_uniform.ghost_pos_heading_active.z;
         let g_fwd_dir = vec2<f32>(cos(g_h), -sin(g_h));
@@ -115,7 +154,7 @@ fn fragment(
         let g_f = dot(g_rel, g_fwd_dir);
         let g_r = dot(g_rel, g_right_dir);
         let g_dist = length(vec2<f32>(g_f / 4.2, g_r / 1.55));
-        let g_glow = exp(-g_dist * g_dist * 1.45) * refl_surface;
+        let g_glow = exp(-g_dist * g_dist * 1.45) * refl_surface * ghost_refl_strength;
         out.color = vec4<f32>(
             out.color.rgb + vec3<f32>(0.12, 0.92, 1.35) * g_glow * 0.85,
             out.color.a,

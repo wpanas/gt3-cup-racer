@@ -10,6 +10,8 @@ use super::super::design::{CarDesign, DEFAULT_CAR_DESIGN_PATH};
 #[cfg(any(not(target_arch = "wasm32"), test))]
 use super::components::{GhostCarRoot, PlayerCarRoot};
 use super::ghost::spawn_ghost_car_with_design;
+use super::spawn::spawn_player_car_with_atmosphere;
+#[cfg(test)]
 use super::spawn::spawn_player_car_with_design;
 
 /// Tracks the active `CarDesign` and optionally watches a JSON spec file on disk for live hot-reload.
@@ -116,13 +118,46 @@ pub fn respawn_cars_with_design(
     existing_players: &[Entity],
     existing_ghosts: &[Entity],
 ) {
+    respawn_cars_with_atmosphere(
+        commands,
+        meshes,
+        materials,
+        images,
+        params,
+        design,
+        existing_players,
+        existing_ghosts,
+        true,
+    );
+}
+
+/// Despawns existing player & ghost car hierarchies and respawns them with `design` and atmosphere headlights.
+pub fn respawn_cars_with_atmosphere(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
+    params: &CarParams,
+    design: &CarDesign,
+    existing_players: &[Entity],
+    existing_ghosts: &[Entity],
+    headlights_on: bool,
+) {
     for &entity in existing_players {
         commands.entity(entity).despawn();
     }
     for &entity in existing_ghosts {
         commands.entity(entity).despawn();
     }
-    spawn_player_car_with_design(commands, meshes, materials, images, params, design);
+    spawn_player_car_with_atmosphere(
+        commands,
+        meshes,
+        materials,
+        images,
+        params,
+        design,
+        headlights_on,
+    );
     spawn_ghost_car_with_design(commands, meshes, materials, images, params, design);
 }
 
@@ -140,6 +175,7 @@ pub fn poll_car_design_hot_reload_system(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     session: Option<Res<crate::SimSessionResource>>,
+    atmosphere: Option<Res<crate::atmosphere::ActiveAtmosphere>>,
     player_query: Query<Entity, With<PlayerCarRoot>>,
     ghost_query: Query<Entity, With<GhostCarRoot>>,
 ) {
@@ -179,7 +215,8 @@ pub fn poll_car_design_hot_reload_system(
                 .map_or_else(CarParams::default, |s| s.0.params.clone());
             let existing_players: Vec<Entity> = player_query.iter().collect();
             let existing_ghosts: Vec<Entity> = ghost_query.iter().collect();
-            respawn_cars_with_design(
+            let headlights_on = atmosphere.is_none_or(|a| a.profile().car_headlights_enabled);
+            respawn_cars_with_atmosphere(
                 &mut commands,
                 &mut meshes,
                 &mut materials,
@@ -188,6 +225,7 @@ pub fn poll_car_design_hot_reload_system(
                 &hot_reload.design,
                 &existing_players,
                 &existing_ghosts,
+                headlights_on,
             );
         }
         Err(err) => {

@@ -15,7 +15,7 @@ use curbs::assign_gravel_and_curbs;
 use spatial::TrackSpatialGrid;
 use spline::{TrackControlPoint, build_base_samples};
 
-pub use circuits::{TrackCatalog, TrackId, TrackMeta};
+pub use circuits::{AtmospherePreset, TrackCatalog, TrackId, TrackMeta};
 pub use types::{SurfaceType, TrackProjection, TrackSample};
 
 /// Closed GT Cup circuit.

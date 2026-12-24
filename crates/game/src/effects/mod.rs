@@ -2,6 +2,7 @@
 
 mod ghost_trail;
 mod particles;
+mod rain;
 mod ring_mesh;
 mod skidmarks;
 mod sparks;
@@ -11,6 +12,7 @@ use bevy::prelude::*;
 
 pub use ghost_trail::{GhostTrailPool, update_ghost_trail};
 pub use particles::{ParticleKind, ParticlePool, SmokePuff, sync_particles_system};
+pub use rain::{RainPool, sync_rain_system};
 pub use skidmarks::{SkidmarkPool, sync_skidmarks_system};
 pub use sparks::{ImpactSpark, PendingSparkBurst, SparkPool, sync_sparks_system};
 pub use terrain_tracks::{TerrainTrackPool, sync_terrain_tracks_system};
@@ -27,6 +29,7 @@ impl Plugin for EffectsPlugin {
         app.add_observer(skidmarks::on_clear_skidmarks)
             .add_observer(terrain_tracks::on_clear_terrain_tracks)
             .add_observer(particles::on_clear_particles)
+            .add_observer(rain::on_clear_rain)
             .add_observer(sparks::on_clear_sparks)
             .add_observer(ghost_trail::on_clear_ghost_trail);
     }
@@ -52,6 +55,7 @@ pub fn spawn_effects_pool(
     skidmarks::spawn_skidmarks(commands, meshes, materials);
     terrain_tracks::spawn_terrain_tracks(commands, meshes, materials);
     particles::spawn_particles(commands, meshes, materials, images);
+    rain::spawn_rain(commands, meshes, materials);
     sparks::spawn_sparks(commands, meshes, materials);
     ghost_trail::spawn_ghost_trail(commands, meshes, materials);
 }

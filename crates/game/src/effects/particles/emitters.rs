@@ -1,10 +1,80 @@
 //! Wheel-surface emitters for tire smoke, wet spray, and off-track dirt puffs.
 
-use bevy::prelude::*;
+use bevy::{
+    asset::RenderAssetUsages,
+    mesh::{Indices, PrimitiveTopology},
+    prelude::*,
+};
 use sim::{CarState, SurfaceType};
 
 use super::super::ring_mesh::next_rand_unit;
 use super::{ParticleKind, ParticlePool, SMOKE_OPACITY_LEVELS, SmokePuff};
+
+pub(super) fn build_unlit_palette(
+    materials: &mut Assets<StandardMaterial>,
+    texture: &Handle<Image>,
+    rgb: [f32; 3],
+    max_alpha: f32,
+    emissive: [f32; 3],
+) -> Vec<Handle<StandardMaterial>> {
+    (0..SMOKE_OPACITY_LEVELS)
+        .map(|b| {
+            let alpha = ((b as f32 + 1.0) / SMOKE_OPACITY_LEVELS as f32) * max_alpha;
+            materials.add(StandardMaterial {
+                base_color: Color::srgba(rgb[0], rgb[1], rgb[2], alpha),
+                base_color_texture: Some(texture.clone()),
+                emissive: LinearRgba::rgb(emissive[0], emissive[1], emissive[2]),
+                alpha_mode: AlphaMode::Blend,
+                double_sided: true,
+                cull_mode: None,
+                unlit: true,
+                ..default()
+            })
+        })
+        .collect()
+}
+
+pub(super) fn build_dirt_palette(
+    materials: &mut Assets<StandardMaterial>,
+    texture: &Handle<Image>,
+) -> Vec<Handle<StandardMaterial>> {
+    (0..SMOKE_OPACITY_LEVELS)
+        .map(|b| {
+            let alpha = ((b as f32 + 1.0) / SMOKE_OPACITY_LEVELS as f32) * 0.26;
+            materials.add(StandardMaterial {
+                base_color: Color::srgba(0.56, 0.45, 0.32, alpha),
+                base_color_texture: Some(texture.clone()),
+                alpha_mode: AlphaMode::Blend,
+                double_sided: true,
+                cull_mode: None,
+                perceptual_roughness: 1.0,
+                ..default()
+            })
+        })
+        .collect()
+}
+
+pub(super) fn build_particle_mist_mesh() -> Mesh {
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(
+        Mesh::ATTRIBUTE_POSITION,
+        vec![
+            [-0.5, 0.0, -0.5],
+            [0.5, 0.0, -0.5],
+            [-0.5, 0.0, 0.5],
+            [0.5, 0.0, 0.5],
+        ],
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; 4])
+    .with_inserted_attribute(
+        Mesh::ATTRIBUTE_UV_0,
+        vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]],
+    )
+    .with_inserted_indices(Indices::U32(vec![0, 2, 1, 1, 2, 3]))
+}
 
 pub(super) struct WheelSample {
     pub(super) wheels: [Vec2; 4],
@@ -15,20 +85,20 @@ pub(super) struct WheelSample {
     pub(super) car_right: Vec2,
 }
 
-struct ParticleSpec {
-    pos: Vec3,
-    velocity: Vec3,
-    yaw: f32,
-    max_age: f32,
-    start_len: f32,
-    end_len: f32,
-    start_width: f32,
-    end_width: f32,
-    drag: f32,
-    lift: f32,
-    fade_in_frac: f32,
-    peak_opacity: f32,
-    kind: ParticleKind,
+pub(super) struct ParticleSpec {
+    pub(super) pos: Vec3,
+    pub(super) velocity: Vec3,
+    pub(super) yaw: f32,
+    pub(super) max_age: f32,
+    pub(super) start_len: f32,
+    pub(super) end_len: f32,
+    pub(super) start_width: f32,
+    pub(super) end_width: f32,
+    pub(super) drag: f32,
+    pub(super) lift: f32,
+    pub(super) fade_in_frac: f32,
+    pub(super) peak_opacity: f32,
+    pub(super) kind: ParticleKind,
 }
 
 #[inline]
@@ -49,7 +119,7 @@ pub(super) fn compute_opacity_bucket(progress: f32, fade_in_frac: f32, peak_opac
         .clamp(0.0, (SMOKE_OPACITY_LEVELS - 1) as f32) as u8
 }
 
-fn emit_particle(
+pub(super) fn emit_particle(
     pool: &mut ParticlePool,
     smoke_query: &mut Query<(
         &mut Transform,
@@ -82,6 +152,49 @@ fn emit_particle(
         puff.kind = spec.kind;
         mat_handle.0 = initial_mat;
         *vis = Visibility::Inherited;
+    }
+}
+
+pub(super) fn animate_particles(
+    dt: f32,
+    pool: &ParticlePool,
+    smoke_query: &mut Query<(
+        &mut Transform,
+        &mut Visibility,
+        &mut SmokePuff,
+        &mut MeshMaterial3d<StandardMaterial>,
+    )>,
+) {
+    for (mut tf, mut vis, mut puff, mut mat_handle) in smoke_query.iter_mut() {
+        if puff.age >= puff.max_age {
+            continue;
+        }
+        puff.age += dt;
+        let progress = (puff.age / puff.max_age).clamp(0.0, 1.0);
+        if progress >= 1.0 {
+            *vis = Visibility::Hidden;
+            continue;
+        }
+        let drag_factor = (1.0 - puff.drag * dt).max(0.0);
+        puff.velocity.x *= drag_factor;
+        puff.velocity.z *= drag_factor;
+        puff.velocity.y += (puff.lift - puff.velocity.y) * 2.5 * dt;
+        tf.translation += puff.velocity * dt;
+        if tf.translation.y < 0.10 {
+            tf.translation.y = 0.10;
+        }
+
+        let ease = 1.0 - (1.0 - progress).powi(2);
+        let len = puff.start_len + (puff.end_len - puff.start_len) * ease;
+        let width = puff.start_width + (puff.end_width - puff.start_width) * ease;
+        tf.rotation = Quat::from_rotation_y(puff.yaw);
+        tf.scale = Vec3::new(len, 1.0, width);
+
+        let bucket = compute_opacity_bucket(progress, puff.fade_in_frac, puff.peak_opacity);
+        if bucket != puff.opacity_bucket {
+            puff.opacity_bucket = bucket;
+            mat_handle.0 = pool.palette_for(puff.kind)[bucket as usize].clone();
+        }
     }
 }
 

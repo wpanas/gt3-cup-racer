@@ -1,4 +1,4 @@
-//! Procedural HDR night-stadium IBL cubemap generator and binary16 encoding helper.
+//! Procedural HDR atmosphere IBL cubemap generator and binary16 encoding helper.
 
 use bevy::{
     asset::RenderAssetUsages,
@@ -7,8 +7,10 @@ use bevy::{
         Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
     },
 };
+use sim::AtmospherePreset;
 
 use super::noise::smoothstep;
+use crate::atmosphere::AtmosphereProfile;
 
 /// Converts finite `f32` to IEEE-754 binary16 (`f16`) bit pattern.
 pub fn f32_to_f16(val: f32) -> u16 {
@@ -52,8 +54,7 @@ fn cubemap_dir(face: usize, u: f32, v: f32) -> Vec3 {
     .normalize()
 }
 
-fn build_night_cubemap_image(size: usize, specular: bool) -> Image {
-    let mut bytes = Vec::with_capacity(size * size * 6 * 8);
+fn sample_night_radiance(dir: Vec3, specular: bool) -> Vec3 {
     let lights = [
         (
             Vec3::new(0.62, 0.62, 0.48).normalize(),
@@ -77,39 +78,80 @@ fn build_night_cubemap_image(size: usize, specular: bool) -> Image {
         ),
     ];
 
+    // Twilight sky gradient: deep indigo zenith -> electric cobalt -> warm dusk horizon -> dark ground.
+    let horizon = (-dir.y.abs() * 5.2).exp();
+    let sky_t = dir.y.clamp(0.0, 1.0);
+    let zenith = Vec3::new(0.035, 0.065, 0.19);
+    let mid_sky = Vec3::new(0.09, 0.17, 0.42);
+    let horizon_glow = Vec3::new(0.42, 0.24, 0.52);
+    let ground = Vec3::new(0.025, 0.035, 0.055);
+
+    let mut rad = if dir.y >= 0.0 {
+        mid_sky.lerp(zenith, sky_t.sqrt())
+    } else {
+        mid_sky.lerp(ground, (-dir.y * 3.0).clamp(0.0, 1.0))
+    };
+    rad += horizon_glow * horizon * 0.75;
+
+    // Stadium floodlight softboxes for crisp clearcoat, glass, and wet-puddle reflections.
+    for &(ldir, lcol, thresh) in &lights {
+        let d = dir.dot(ldir).max(0.0);
+        if specular {
+            let box_glow = smoothstep(thresh, 0.992, d);
+            let halo = d.powf(24.0) * 0.35;
+            rad += lcol * (box_glow + halo);
+        } else {
+            rad += lcol * d.powf(6.0) * 0.16;
+        }
+    }
+    rad
+}
+
+fn sample_golden_morning_radiance(dir: Vec3, sun_dir: Vec3, specular: bool) -> Vec3 {
+    let horizon = (-dir.y.abs() * 4.5).exp();
+    let sky_t = dir.y.clamp(0.0, 1.0);
+    let zenith = Vec3::new(0.10, 0.24, 0.56);
+    let mid_sky = Vec3::new(0.92, 0.52, 0.24);
+    let horizon_glow = Vec3::new(1.35, 0.68, 0.24);
+    let ground = Vec3::new(0.28, 0.24, 0.14);
+
+    let mut rad = if dir.y >= 0.0 {
+        mid_sky.lerp(zenith, sky_t.sqrt())
+    } else {
+        mid_sky.lerp(ground, (-dir.y * 3.0).clamp(0.0, 1.0))
+    };
+    rad += horizon_glow * horizon * 0.65;
+
+    let d = dir.dot(sun_dir).max(0.0);
+    if specular {
+        let sun_disc = smoothstep(0.994, 0.9985, d);
+        let softbox = smoothstep(0.965, 0.995, d) * 1.4;
+        let halo = d.powf(14.0) * 0.65;
+        rad += Vec3::new(14.0, 8.2, 3.2) * sun_disc + Vec3::new(2.8, 1.5, 0.55) * (softbox + halo);
+    } else {
+        rad += Vec3::new(2.2, 1.3, 0.55) * d.powf(4.0) * 0.45;
+    }
+    rad
+}
+
+fn build_cubemap_image(size: usize, specular: bool, preset: AtmospherePreset) -> Image {
+    let mut bytes = Vec::with_capacity(size * size * 6 * 8);
+    let sun_dir = AtmosphereProfile::for_preset(AtmospherePreset::GoldenMorning)
+        .sky
+        .sun_dir;
+
     for face in 0..6 {
         for y in 0..size {
             let v = ((y as f32 + 0.5) / size as f32) * 2.0 - 1.0;
             for x in 0..size {
                 let u = ((x as f32 + 0.5) / size as f32) * 2.0 - 1.0;
                 let dir = cubemap_dir(face, u, v);
-
-                // Twilight sky gradient: deep indigo zenith -> electric cobalt -> warm dusk horizon -> dark ground.
-                let horizon = (-dir.y.abs() * 5.2).exp();
-                let sky_t = dir.y.clamp(0.0, 1.0);
-                let zenith = Vec3::new(0.035, 0.065, 0.19);
-                let mid_sky = Vec3::new(0.09, 0.17, 0.42);
-                let horizon_glow = Vec3::new(0.42, 0.24, 0.52);
-                let ground = Vec3::new(0.025, 0.035, 0.055);
-
-                let mut rad = if dir.y >= 0.0 {
-                    mid_sky.lerp(zenith, sky_t.sqrt())
-                } else {
-                    mid_sky.lerp(ground, (-dir.y * 3.0).clamp(0.0, 1.0))
-                };
-                rad += horizon_glow * horizon * 0.75;
-
-                // Stadium floodlight softboxes for crisp clearcoat, glass, and wet-puddle reflections.
-                for &(ldir, lcol, thresh) in &lights {
-                    let d = dir.dot(ldir).max(0.0);
-                    if specular {
-                        let box_glow = smoothstep(thresh, 0.992, d);
-                        let halo = d.powf(24.0) * 0.35;
-                        rad += lcol * (box_glow + halo);
-                    } else {
-                        rad += lcol * d.powf(6.0) * 0.16;
+                let rad = match preset {
+                    AtmospherePreset::NightRain => sample_night_radiance(dir, specular),
+                    AtmospherePreset::GoldenMorning => {
+                        sample_golden_morning_radiance(dir, sun_dir, specular)
                     }
-                }
+                };
 
                 for ch in [rad.x, rad.y, rad.z, 1.0] {
                     bytes.extend_from_slice(&f32_to_f16(ch).to_le_bytes());
@@ -137,11 +179,19 @@ fn build_night_cubemap_image(size: usize, specular: bool) -> Image {
     }
 }
 
+/// Generates a procedural HDR IBL cubemap pair `(diffuse_map, specular_map)` for `preset`.
+pub fn create_atmosphere_env_map(
+    images: &mut Assets<Image>,
+    preset: AtmospherePreset,
+) -> (Handle<Image>, Handle<Image>) {
+    let diffuse = images.add(build_cubemap_image(16, false, preset));
+    let specular = images.add(build_cubemap_image(32, true, preset));
+    (diffuse, specular)
+}
+
 /// Generates a procedural HDR night-stadium IBL cubemap pair `(diffuse_map, specular_map)`.
 pub fn create_night_stadium_env_map(images: &mut Assets<Image>) -> (Handle<Image>, Handle<Image>) {
-    let diffuse = images.add(build_night_cubemap_image(16, false));
-    let specular = images.add(build_night_cubemap_image(32, true));
-    (diffuse, specular)
+    create_atmosphere_env_map(images, AtmospherePreset::NightRain)
 }
 
 #[cfg(test)]
@@ -159,9 +209,26 @@ mod tests {
 
     #[test]
     fn night_cubemap_generates_six_hdr_faces() {
-        let diff = build_night_cubemap_image(8, false);
-        let spec = build_night_cubemap_image(16, true);
+        let diff = build_cubemap_image(8, false, AtmospherePreset::NightRain);
+        let spec = build_cubemap_image(16, true, AtmospherePreset::NightRain);
         assert_eq!(diff.data.as_ref().unwrap().len(), 8 * 8 * 6 * 8);
         assert_eq!(spec.data.as_ref().unwrap().len(), 16 * 16 * 6 * 8);
+    }
+
+    #[test]
+    fn golden_morning_cubemap_has_six_hdr_faces_and_warm_sun_direction() {
+        let diff = build_cubemap_image(8, false, AtmospherePreset::GoldenMorning);
+        let spec = build_cubemap_image(16, true, AtmospherePreset::GoldenMorning);
+        assert_eq!(diff.data.as_ref().unwrap().len(), 8 * 8 * 6 * 8);
+        assert_eq!(spec.data.as_ref().unwrap().len(), 16 * 16 * 6 * 8);
+        assert_eq!(spec.texture_descriptor.format, TextureFormat::Rgba16Float);
+
+        let sun_dir = AtmosphereProfile::for_preset(AtmospherePreset::GoldenMorning)
+            .sky
+            .sun_dir;
+        let sun_rad = sample_golden_morning_radiance(sun_dir, sun_dir, true);
+        let anti_sun_rad = sample_golden_morning_radiance(-sun_dir, sun_dir, true);
+        assert!(sun_rad.x > anti_sun_rad.x * 4.0);
+        assert!(sun_rad.x > sun_rad.z);
     }
 }

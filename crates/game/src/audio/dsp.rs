@@ -112,6 +112,9 @@ pub(super) struct SmoothedTelemetry {
     pub curb_right: f32,
     pub grass: f32,
     pub gravel: f32,
+    pub rain_level: f32,
+    pub wetness: f32,
+    pub wind_boost: f32,
     pub mute_gain: f32,
     pub pause_gain: f32,
     pub racing_gain: f32,
@@ -133,6 +136,9 @@ impl SmoothedTelemetry {
             curb_right: 0.0,
             grass: 0.0,
             gravel: 0.0,
+            rain_level: 0.0,
+            wetness: 0.0,
+            wind_boost: 0.0,
             mute_gain: 1.0,
             pause_gain: 1.0,
             racing_gain: 0.55,
@@ -165,6 +171,9 @@ impl SmoothedTelemetry {
         self.curb_right += (telemetry.curb_right_ratio - self.curb_right) * fast_alpha;
         self.grass += (telemetry.grass_ratio - self.grass) * med_alpha;
         self.gravel += (telemetry.gravel_ratio - self.gravel) * med_alpha;
+        self.rain_level += (telemetry.rain_level - self.rain_level) * med_alpha;
+        self.wetness += (telemetry.wetness - self.wetness) * med_alpha;
+        self.wind_boost += (telemetry.wind_boost - self.wind_boost) * med_alpha;
 
         let target_mute = if telemetry.muted { 0.0 } else { 1.0 };
         self.mute_gain += (target_mute - self.mute_gain) * mute_alpha;

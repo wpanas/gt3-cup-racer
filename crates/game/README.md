@@ -7,10 +7,11 @@ Thin Bevy `0.20.1` rendering, audio, HUD, camera, and persistence shell over `cr
 | Area | Path(s) | Responsibility |
 | --- | --- | --- |
 | App entry & loop | `crates/game/src/lib.rs`, `crates/game/src/main.rs` | Top-level Bevy plugin wiring, fixed-timestep simulation stepping, input, and visual sync. |
+| Atmosphere | `crates/game/src/atmosphere/` | Weather/time-of-day `AtmosphereProfile` definitions, `ActiveAtmosphere`, procedural sky dome, and solar disc/halo. |
 | Audio | `crates/game/src/audio/`, `crates/game/src/audio/voices/` | Procedural stereo racing synthesizer, DSP filters, Bevy audio stream bridge, and engine/tire/surface/event/crowd voices. |
 | Camera | `crates/game/src/camera/` | Chase/hood/bumper/orbit camera presets, dynamic framing, and barrier-impact trauma shake. |
 | Car mesh & livery | `crates/game/src/car_mesh/design/`, `crates/game/src/car_mesh/geo/`, `crates/game/src/car_mesh/runtime/` | JSON-driven `CarDesign` schema, procedural 3D body/cabin/aero/wheel/light/livery geometry, PBR materials, live hot-reload, and player/ghost sync. |
-| Visual effects | `crates/game/src/effects/` | Ring-buffered asphalt skidmarks, grass/gravel terrain tracks, barrier impact sparks, tire smoke/spray particles, and cyan ghost trail. |
+| Visual effects | `crates/game/src/effects/` | Ring-buffered asphalt skidmarks, grass/gravel terrain tracks, barrier impact sparks, tire smoke/spray particles (`dry_smoke.rs`), 3D rain streaks (`rain.rs`), and cyan ghost trail. |
 | Grandstands & crowd | `crates/game/src/grandstands/` | Stadium grandstand placement, stepped architecture, fascia banners, animated spectators, and camera flash/wave effects. |
 | HUD | `crates/game/src/hud/` | Telemetry gauges (RPM, gear, speed, slip, throttle/brake), lap timing/deltas, track minimap, overlays, and impact vignette. |
 | Track mesh | `crates/game/src/track_mesh/` | Track asphalt ribbon, curbs, gravel, terrain mesh, safety barriers, pit complex, gantry, floodlights, and scenic structures. |
@@ -25,6 +26,7 @@ Thin Bevy `0.20.1` rendering, audio, HUD, camera, and persistence shell over `cr
 | If you want to change... | Start in... |
 | --- | --- |
 | Engine note, tire squeal, or audio mix | `crates/game/src/audio/voices/` and `crates/game/src/audio/synth.rs` |
+| Weather, daytime lighting, sky dome, or rain | `crates/game/src/atmosphere/` and `crates/game/src/effects/rain.rs` |
 | Camera angles, FOV, or impact shake | `crates/game/src/camera/` |
 | Car proportions, aero kit, wheels, or livery | `assets/car_design.json` and `crates/game/src/car_mesh/geo/` |
 | Car paint, brake glow, or hot-reload behavior | `crates/game/src/car_mesh/runtime/` |

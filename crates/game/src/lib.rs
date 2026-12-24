@@ -1,5 +1,6 @@
 //! `Bevy` rendering, audio, HUD, camera, and persistence shell for GT3 Cup Racer.
 
+pub mod atmosphere;
 pub mod audio;
 pub mod camera;
 pub mod car_mesh;
@@ -70,25 +71,25 @@ pub fn configure_scene_resources(
         session.params = presets.active().params.clone();
         presets
     };
+    let active_atmosphere = atmosphere::ActiveAtmosphere(
+        sim::TrackId::parse(&session.track.id)
+            .unwrap_or_default()
+            .default_atmosphere(),
+    );
+    let profile = active_atmosphere.profile();
     let shadow_map_size = if cfg!(target_arch = "wasm32") {
         1024
     } else {
         2048
     };
-    // WebGL2 renders to a linear canvas surface without hardware sRGB encoding, which naturally
-    // produces the darker "Le Mans at night" look; scale native ambient/sunlight to match it.
-    let (clear_color, ambient_brightness) = if cfg!(target_arch = "wasm32") {
-        (Color::srgb(0.020, 0.032, 0.075), 340.0)
-    } else {
-        (Color::srgb(0.018, 0.028, 0.068), 65.0)
-    };
-    app.insert_resource(ClearColor(clear_color))
+    app.insert_resource(ClearColor(profile.clear_color()))
+        .insert_resource(active_atmosphere)
         .insert_resource(DirectionalLightShadowMap {
             size: shadow_map_size,
         })
         .insert_resource(GlobalAmbientLight {
-            color: Color::srgb(0.55, 0.68, 0.96),
-            brightness: ambient_brightness,
+            color: profile.ambient_color,
+            brightness: profile.ambient_brightness(),
             ..default()
         })
         .insert_resource(SimSessionResource(session))
@@ -132,11 +133,13 @@ fn add_sync_systems(app: &mut App, gate_on_playing: bool) {
         sync_wet_asphalt_system,
         tick_impact_feedback_system,
         sync_camera_system,
+        atmosphere::sky::sync_sky_dome_system,
         (
             effects::sync_skidmarks_system,
             effects::sync_terrain_tracks_system,
             effects::sync_particles_system,
             effects::sync_sparks_system,
+            effects::sync_rain_system,
         ),
         (
             hud::sync_timing_hud_system,
@@ -159,11 +162,13 @@ fn add_sync_systems(app: &mut App, gate_on_playing: bool) {
         sync_wet_asphalt_system,
         tick_impact_feedback_system,
         sync_camera_system,
+        atmosphere::sky::sync_sky_dome_system,
         (
             effects::sync_skidmarks_system,
             effects::sync_terrain_tracks_system,
             effects::sync_particles_system,
             effects::sync_sparks_system,
+            effects::sync_rain_system,
         ),
         (
             hud::sync_timing_hud_system,
@@ -205,15 +210,20 @@ pub fn setup_world(
     mut images: ResMut<Assets<Image>>,
     session: Res<SimSessionResource>,
     preset: Res<camera::CameraPreset>,
+    active_atmosphere: Res<atmosphere::ActiveAtmosphere>,
     offscreen: Option<Res<OffscreenRenderTarget>>,
     car_design: Res<car_mesh::CarDesignHotReload>,
     #[cfg(feature = "dev-tools")] dev_presets: Res<dev_presets::DevHandlingPresets>,
 ) {
+    let profile = active_atmosphere.profile();
     spawn_lighting_and_camera(
         &mut commands,
+        &mut meshes,
+        &mut materials,
         &mut images,
         &session.0,
         *preset,
+        &profile,
         offscreen.map(|t| t.0.clone()),
     );
     track_mesh::spawn_track_scene(
@@ -223,15 +233,17 @@ pub fn setup_world(
         &mut wet_materials,
         &mut images,
         &session.0.track,
+        &profile,
     );
     props::spawn_track_props(&mut commands, &mut meshes, &mut materials, &session.0.props);
-    car_mesh::spawn_player_car_with_design(
+    car_mesh::spawn_player_car_with_atmosphere(
         &mut commands,
         &mut meshes,
         &mut materials,
         &mut images,
         &session.0.params,
         &car_design.design,
+        profile.car_headlights_enabled,
     );
     car_mesh::spawn_ghost_car_with_design(
         &mut commands,
@@ -246,12 +258,15 @@ pub fn setup_world(
     dev_presets::spawn_dev_preset_hud(&mut commands, &dev_presets);
 }
 
-/// Spawns the primary and fill directional lights plus the main 3D camera.
+/// Spawns the primary and fill directional lights, sky dome, and main 3D camera.
 pub fn spawn_lighting_and_camera(
     commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
     session: &GameSession,
     preset: camera::CameraPreset,
+    profile: &atmosphere::AtmosphereProfile,
     offscreen: Option<Handle<Image>>,
 ) {
     #[cfg(target_arch = "wasm32")]
@@ -273,36 +288,30 @@ pub fn spawn_lighting_and_camera(
     }
     .build();
 
-    let (primary_illuminance, secondary_illuminance) = if cfg!(target_arch = "wasm32") {
-        (9_500.0, 2_800.0)
-    } else {
-        (1_750.0, 520.0)
-    };
-
-    // Cool moonlight key directional light casting crisp long twilight shadows across the circuit.
     commands.spawn((
         TrackSceneEntity,
         DirectionalLight {
-            illuminance: primary_illuminance,
-            color: Color::srgb(0.76, 0.86, 1.0),
+            illuminance: profile.key_illuminance(),
+            color: profile.key_light_color,
             shadow_maps_enabled: true,
             ..default()
         },
-        Transform::from_xyz(110.0, 125.0, 95.0).looking_at(Vec3::ZERO, Vec3::Y),
+        Transform::from_translation(profile.key_light_dir * 160.0).looking_at(Vec3::ZERO, Vec3::Y),
         cascade_config,
     ));
 
-    // Secondary twilight-horizon warm/violet rim fill so metallic clearcoat paint & wet puddles gleam.
     commands.spawn((
         TrackSceneEntity,
         DirectionalLight {
-            illuminance: secondary_illuminance,
-            color: Color::srgb(0.96, 0.72, 0.84),
+            illuminance: profile.fill_illuminance(),
+            color: profile.fill_light_color,
             shadow_maps_enabled: false,
             ..default()
         },
-        Transform::from_xyz(-120.0, 65.0, -135.0).looking_at(Vec3::ZERO, Vec3::Y),
+        Transform::from_translation(profile.fill_light_dir * 160.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
+
+    atmosphere::sky::spawn_sky_dome(commands, meshes, materials, images, profile);
 
     let initial_cam_car = camera::framing_car_for_session(session, &session.car);
     camera::spawn_generally_camera(
@@ -311,6 +320,7 @@ pub fn spawn_lighting_and_camera(
         &initial_cam_car,
         &session.track,
         preset,
+        profile,
         offscreen,
     );
 }

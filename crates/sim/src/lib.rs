@@ -25,5 +25,6 @@ pub use props::{
 };
 pub use session::{GameSession, RunState, SessionEvent};
 pub use track::{
-    SurfaceType, Track, TrackCatalog, TrackId, TrackMeta, TrackProjection, TrackSample,
+    AtmospherePreset, SurfaceType, Track, TrackCatalog, TrackId, TrackMeta, TrackProjection,
+    TrackSample,
 };

@@ -101,27 +101,63 @@ fn append_tower_parts<'a>(
     ));
 }
 
-/// Spawns stadium floodlight towers, point lights, and conforming ground light pools.
+/// Spawns stadium floodlight towers and, when `profile.floodlights_enabled` is true,
+fn spawn_floodlight_emitter(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    track: &Track,
+    sample: &sim::TrackSample,
+    side: f32,
+    point_intensity: f32,
+    pool_mat: &Handle<StandardMaterial>,
+) {
+    let light_lat = side * (sample.half_width * 0.45);
+    let light_pos = sample.pos + sample.normal * light_lat;
+    let light_ground_y = sample.surface_height_at_lateral(light_lat, track.curb_width);
+    commands.spawn((
+        crate::TrackSceneEntity,
+        PointLight {
+            color: Color::srgb(1.0, 0.94, 0.84),
+            intensity: point_intensity,
+            range: 56.0,
+            radius: 1.6,
+            shadow_maps_enabled: false,
+            ..default()
+        },
+        Transform::from_xyz(light_pos.x, light_ground_y + 10.5, light_pos.y),
+    ));
+    commands.spawn((
+        crate::TrackSceneEntity,
+        Mesh3d(meshes.add(build_conforming_light_pool_mesh(track, light_pos))),
+        MeshMaterial3d(pool_mat.clone()),
+        NotShadowCaster,
+    ));
+}
+
+/// point lights and conforming ground light pools.
 pub(super) fn spawn_floodlight_towers(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
     track: &Track,
+    profile: &crate::atmosphere::AtmosphereProfile,
 ) {
     let n = track.samples.len();
     if n == 0 {
         return;
     }
 
-    let pool_tex = images.add(textures::generate_light_pool_texture(64));
-    let pool_mat = materials.add(StandardMaterial {
-        base_color: Color::srgba(1.0, 0.94, 0.84, 0.14),
-        base_color_texture: Some(pool_tex),
-        unlit: true,
-        alpha_mode: AlphaMode::Add,
-        cull_mode: None,
-        ..default()
+    let pool_mat = profile.floodlights_enabled.then(|| {
+        let pool_tex = images.add(textures::generate_light_pool_texture(64));
+        materials.add(StandardMaterial {
+            base_color: Color::srgba(1.0, 0.94, 0.84, 0.14),
+            base_color_texture: Some(pool_tex),
+            unlit: true,
+            alpha_mode: AlphaMode::Add,
+            cull_mode: None,
+            ..default()
+        })
     });
     let steel_mat = materials.add(StandardMaterial {
         base_color: Color::srgb(0.18, 0.20, 0.25),
@@ -129,11 +165,20 @@ pub(super) fn spawn_floodlight_towers(
         perceptual_roughness: 0.36,
         ..default()
     });
-    let lamp_face_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(1.0, 0.98, 0.92),
-        emissive: LinearRgba::rgb(13.0, 12.2, 10.5),
-        ..default()
-    });
+    let lamp_face_mat = if profile.floodlights_enabled {
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(1.0, 0.98, 0.92),
+            emissive: LinearRgba::rgb(13.0, 12.2, 10.5),
+            ..default()
+        })
+    } else {
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(0.12, 0.14, 0.17),
+            metallic: 0.25,
+            perceptual_roughness: 0.22,
+            ..default()
+        })
+    };
 
     let protos = TowerProtos {
         mast: Mesh::from(Cuboid::new(0.38, 12.2, 0.38)),
@@ -174,27 +219,17 @@ pub(super) fn spawn_floodlight_towers(
             .with_rotation(Quat::from_rotation_y(angle));
         append_tower_parts(&protos, base_tf, -side, &mut steel_parts, &mut face_parts);
 
-        let light_lat = side * (sample.half_width * 0.45);
-        let light_pos = sample.pos + sample.normal * light_lat;
-        let light_ground_y = sample.surface_height_at_lateral(light_lat, track.curb_width);
-        commands.spawn((
-            crate::TrackSceneEntity,
-            PointLight {
-                color: Color::srgb(1.0, 0.94, 0.84),
-                intensity: point_intensity,
-                range: 56.0,
-                radius: 1.6,
-                shadow_maps_enabled: false,
-                ..default()
-            },
-            Transform::from_xyz(light_pos.x, light_ground_y + 10.5, light_pos.y),
-        ));
-        commands.spawn((
-            crate::TrackSceneEntity,
-            Mesh3d(meshes.add(build_conforming_light_pool_mesh(track, light_pos))),
-            MeshMaterial3d(pool_mat.clone()),
-            NotShadowCaster,
-        ));
+        if let Some(pool_mat) = &pool_mat {
+            spawn_floodlight_emitter(
+                commands,
+                meshes,
+                track,
+                sample,
+                side,
+                point_intensity,
+                pool_mat,
+            );
+        }
     }
 
     if let Some(mesh) = merge_transformed_meshes(&steel_parts) {
@@ -478,34 +513,38 @@ mod tests {
         assert!((mid[1] - (proj.elevation + 0.045)).abs() < 1e-3);
     }
 
+    fn make_scenery_test_world() -> World {
+        let mut world = World::new();
+        world.insert_resource(Assets::<Mesh>::default());
+        world.insert_resource(Assets::<StandardMaterial>::default());
+        world.insert_resource(Assets::<Image>::default());
+        world
+    }
+
     #[test]
     fn scenery_spawners_handle_empty_and_populated_tracks() {
-        let mut empty_world = World::new();
-        empty_world.insert_resource(Assets::<Mesh>::default());
-        empty_world.insert_resource(Assets::<StandardMaterial>::default());
-        empty_world.insert_resource(Assets::<Image>::default());
+        let mut empty_world = make_scenery_test_world();
         let mut empty_track = Track::test_pad();
         empty_track.samples.clear();
 
         empty_world
             .run_system_once(
-                move |mut commands: Commands,
-                      mut meshes: ResMut<Assets<Mesh>>,
-                      mut materials: ResMut<Assets<StandardMaterial>>,
-                      mut images: ResMut<Assets<Image>>| {
+                move |mut c: Commands,
+                      mut m: ResMut<Assets<Mesh>>,
+                      mut mat: ResMut<Assets<StandardMaterial>>,
+                      mut img: ResMut<Assets<Image>>| {
+                    let profile = crate::atmosphere::AtmosphereProfile::for_preset(
+                        sim::AtmospherePreset::NightRain,
+                    );
                     spawn_floodlight_towers(
-                        &mut commands,
-                        &mut meshes,
-                        &mut materials,
-                        &mut images,
+                        &mut c,
+                        &mut m,
+                        &mut mat,
+                        &mut img,
                         &empty_track,
+                        &profile,
                     );
-                    spawn_marshals_and_chevrons(
-                        &mut commands,
-                        &mut meshes,
-                        &mut materials,
-                        &empty_track,
-                    );
+                    spawn_marshals_and_chevrons(&mut c, &mut m, &mut mat, &empty_track);
                 },
             )
             .expect("empty track system should run");
@@ -517,30 +556,44 @@ mod tests {
             0
         );
 
-        let mut world = World::new();
-        world.insert_resource(Assets::<Mesh>::default());
-        world.insert_resource(Assets::<StandardMaterial>::default());
-        world.insert_resource(Assets::<Image>::default());
+        let mut world = make_scenery_test_world();
         let ring = Track::stuttgart_cup_ring();
         world
             .run_system_once(
-                move |mut commands: Commands,
-                      mut meshes: ResMut<Assets<Mesh>>,
-                      mut materials: ResMut<Assets<StandardMaterial>>,
-                      mut images: ResMut<Assets<Image>>| {
-                    spawn_floodlight_towers(
-                        &mut commands,
-                        &mut meshes,
-                        &mut materials,
-                        &mut images,
-                        &ring,
+                move |mut c: Commands,
+                      mut m: ResMut<Assets<Mesh>>,
+                      mut mat: ResMut<Assets<StandardMaterial>>,
+                      mut img: ResMut<Assets<Image>>| {
+                    let profile = crate::atmosphere::AtmosphereProfile::for_preset(
+                        sim::AtmospherePreset::NightRain,
                     );
-                    spawn_pine_groves(&mut commands, &mut meshes, &mut materials, &ring);
-                    spawn_marshals_and_chevrons(&mut commands, &mut meshes, &mut materials, &ring);
+                    spawn_floodlight_towers(&mut c, &mut m, &mut mat, &mut img, &ring, &profile);
+                    spawn_pine_groves(&mut c, &mut m, &mut mat, &ring);
+                    spawn_marshals_and_chevrons(&mut c, &mut m, &mut mat, &ring);
                 },
             )
             .expect("ring scenery system should run");
         assert!(world.query::<&PointLight>().iter(&world).count() >= 5);
         assert!(world.query::<&Mesh3d>().iter(&world).count() >= 10);
+    }
+
+    #[test]
+    fn golden_morning_spawns_floodlight_towers_without_lights_or_pools() {
+        let mut world = make_scenery_test_world();
+        let ring = Track::stuttgart_cup_ring();
+        let profile =
+            crate::atmosphere::AtmosphereProfile::for_preset(sim::AtmospherePreset::GoldenMorning);
+        world
+            .run_system_once(
+                move |mut c: Commands,
+                      mut m: ResMut<Assets<Mesh>>,
+                      mut mat: ResMut<Assets<StandardMaterial>>,
+                      mut img: ResMut<Assets<Image>>| {
+                    spawn_floodlight_towers(&mut c, &mut m, &mut mat, &mut img, &ring, &profile);
+                },
+            )
+            .expect("golden morning floodlight towers should run");
+        assert_eq!(world.query::<&PointLight>().iter(&world).count(), 0);
+        assert_eq!(world.query::<&Mesh3d>().iter(&world).count(), 2);
     }
 }

@@ -293,6 +293,7 @@ mod tests {
         CliConfig {
             scenario,
             track_id: TrackId::StuttgartCupRing,
+            atmosphere: sim::AtmospherePreset::NightRain,
             duration: 1.0,
             skip,
             width: 320,

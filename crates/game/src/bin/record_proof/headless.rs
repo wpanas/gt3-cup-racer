@@ -42,8 +42,16 @@ impl HeadlessApp {
     ) -> (Self, Handle<Image>) {
         let mut app = headless::create_headless_app(f64::from(cfg.fps));
 
-        let audio_rec = ProofAudioRecorder::new(cfg.audio, &session);
+        let audio_rec = ProofAudioRecorder::new(cfg.audio, &session, cfg.atmosphere);
         configure_scene_resources(&mut app, session);
+        let profile = game::atmosphere::AtmosphereProfile::for_preset(cfg.atmosphere);
+        app.insert_resource(game::atmosphere::ActiveAtmosphere(cfg.atmosphere))
+            .insert_resource(ClearColor(profile.clear_color()))
+            .insert_resource(GlobalAmbientLight {
+                color: profile.ambient_color,
+                brightness: profile.ambient_brightness(),
+                ..default()
+            });
         #[cfg(feature = "dev-tools")]
         {
             let mut presets = game::dev_presets::DevHandlingPresets::load_default();
