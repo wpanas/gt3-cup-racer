@@ -3,7 +3,13 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**/*.md'
   workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
 
 permissions:
   contents: read
@@ -26,16 +32,28 @@ jobs:
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: pages-v1
 
       - name: Install Trunk
         uses: taiki-e/install-action@v2
         with:
           tool: trunk
 
+      - name: Cache Trunk tools
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/trunk
+          key: trunk-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'index.html') }}
+          restore-keys: |
+            trunk-${{ runner.os }}-
+
       - name: Setup Pages
         uses: actions/configure-pages@v6
 
       - name: Build web bundle
+        env:
+          RUSTFLAGS: -D warnings
         run: trunk build --release --cargo-profile wasm-release --dist dist --public-url ./
 
       - name: Upload Pages artifact
