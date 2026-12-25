@@ -7,7 +7,7 @@ use crate::dev_presets;
 use crate::{
     OffscreenRenderTarget, PendingTrackSwitch, SimSessionResource, TrackPersistenceEnabled,
     TrackSceneEntity, VisualSyncState, camera, car_mesh, effects, hud, pause::PauseState, props,
-    spawn_lighting_and_camera, track_mesh, wet_asphalt,
+    spawn_lighting_and_camera, track_mesh, volumetric_beam, wet_asphalt,
 };
 
 const MIN_LOADING_SECS: f32 = 0.6;
@@ -293,6 +293,7 @@ fn advance_loading_system(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut wet_materials: ResMut<Assets<wet_asphalt::WetAsphaltMaterial>>,
+    mut volumetric_materials: ResMut<Assets<volumetric_beam::VolumetricBeamMaterial>>,
     mut images: ResMut<Assets<Image>>,
     session: Res<SimSessionResource>,
     preset: Res<camera::CameraPreset>,
@@ -329,6 +330,7 @@ fn advance_loading_system(
                 &mut meshes,
                 &mut materials,
                 &mut wet_materials,
+                &mut volumetric_materials,
                 &mut images,
                 &session.0.track,
                 &profile,
@@ -482,6 +484,7 @@ fn handle_pending_track_switch_system(
     commands.remove_resource::<crate::grandstands::GrandstandPlacements>();
     commands.remove_resource::<crate::grandstands::GrandstandAnimState>();
     commands.remove_resource::<wet_asphalt::WetAsphaltMaterialHandle>();
+    commands.remove_resource::<track_mesh::FloodlightPositions>();
     commands.remove_resource::<hud::MinimapProjection>();
     commands.remove_resource::<hud::ElevationProfileImage>();
     commands.remove_resource::<LoadingFadeOut>();

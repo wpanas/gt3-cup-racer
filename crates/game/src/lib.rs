@@ -18,6 +18,7 @@ pub mod png;
 pub mod props;
 pub mod textures;
 pub mod track_mesh;
+pub mod volumetric_beam;
 pub mod wet_asphalt;
 
 use bevy::{
@@ -113,16 +114,24 @@ pub fn configure_scene_resources(
 
 /// Registers world spawning and visual/HUD synchronization systems.
 pub fn add_world_and_sync_systems(app: &mut App) {
-    app.add_plugins((wet_asphalt::WetAsphaltPlugin, effects::EffectsPlugin))
-        .add_systems(Startup, (setup_world, effects::setup_effects_pool));
+    app.add_plugins((
+        wet_asphalt::WetAsphaltPlugin,
+        volumetric_beam::VolumetricBeamPlugin,
+        effects::EffectsPlugin,
+    ))
+    .add_systems(Startup, (setup_world, effects::setup_effects_pool));
     add_sync_systems(app, false);
 }
 
 /// Registers staged world loading and gameplay-gated visual/HUD synchronization systems.
 pub fn add_staged_world_and_sync_systems(app: &mut App) {
-    app.add_plugins((wet_asphalt::WetAsphaltPlugin, effects::EffectsPlugin))
-        .init_state::<loading::AppState>()
-        .add_plugins((loading::LoadingPlugin, pause::PausePlugin));
+    app.add_plugins((
+        wet_asphalt::WetAsphaltPlugin,
+        volumetric_beam::VolumetricBeamPlugin,
+        effects::EffectsPlugin,
+    ))
+    .init_state::<loading::AppState>()
+    .add_plugins((loading::LoadingPlugin, pause::PausePlugin));
     add_sync_systems(app, true);
 }
 
@@ -212,6 +221,7 @@ pub fn setup_world(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut wet_materials: ResMut<Assets<wet_asphalt::WetAsphaltMaterial>>,
+    mut volumetric_materials: ResMut<Assets<volumetric_beam::VolumetricBeamMaterial>>,
     mut images: ResMut<Assets<Image>>,
     session: Res<SimSessionResource>,
     preset: Res<camera::CameraPreset>,
@@ -236,6 +246,7 @@ pub fn setup_world(
         &mut meshes,
         &mut materials,
         &mut wet_materials,
+        &mut volumetric_materials,
         &mut images,
         &session.0.track,
         &profile,

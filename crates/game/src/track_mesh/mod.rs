@@ -1,6 +1,7 @@
 //! Complete circuit scene spawner combining road, barriers, structures, and terrain.
 
 mod barriers;
+mod floodlights;
 mod forest;
 mod ribbon;
 mod scenery;
@@ -12,9 +13,11 @@ use sim::{Track, TrackSample};
 
 use crate::{
     textures::{self, TrackPbrTextures},
+    volumetric_beam::VolumetricBeamMaterial,
     wet_asphalt::{WetAsphaltExtension, WetAsphaltMaterial, WetAsphaltMaterialHandle},
 };
 
+pub use floodlights::FloodlightPositions;
 pub(crate) use ribbon::merge_transformed_meshes;
 
 /// Spawns the complete circuit scene: terrain, wet asphalt, curbs, gravel, barriers,
@@ -24,6 +27,7 @@ pub fn spawn_track_scene(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     wet_materials: &mut Assets<WetAsphaltMaterial>,
+    volumetric_materials: &mut Assets<VolumetricBeamMaterial>,
     images: &mut Assets<Image>,
     track: &Track,
     profile: &crate::atmosphere::AtmosphereProfile,
@@ -48,16 +52,28 @@ pub fn spawn_track_scene(
     structures::spawn_track_markings(commands, meshes, materials, track);
     barriers::spawn_barriers_and_tire_stacks(commands, meshes, materials, track);
     barriers::spawn_barrier_reflectors(commands, meshes, materials, track);
-    if !track.is_visual_test_track() {
+    let floodlight_positions = if track.is_visual_test_track() {
+        Vec::new()
+    } else {
         structures::spawn_start_gantry(commands, meshes, materials, track);
         structures::spawn_sector_gantries(commands, meshes, materials, track);
         spawn_fia_runoff_aprons(commands, meshes, materials, track);
-        scenery::spawn_floodlight_towers(commands, meshes, materials, images, track, profile);
+        let positions = floodlights::spawn_floodlight_towers(
+            commands,
+            meshes,
+            materials,
+            volumetric_materials,
+            images,
+            track,
+            profile,
+        );
         forest::spawn_pine_groves(commands, meshes, materials, track);
         scenery::spawn_marshals_and_chevrons(commands, meshes, materials, track);
         structures::spawn_pit_complex(commands, meshes, materials, track);
         crate::grandstands::spawn_grandstands(commands, meshes, materials, images, track);
-    }
+        positions
+    };
+    commands.insert_resource(FloodlightPositions(floodlight_positions));
 }
 
 fn spawn_asphalt_and_edge_lines(
@@ -322,6 +338,7 @@ mod tests {
         world.insert_resource(Assets::<Mesh>::default());
         world.insert_resource(Assets::<StandardMaterial>::default());
         world.insert_resource(Assets::<WetAsphaltMaterial>::default());
+        world.insert_resource(Assets::<VolumetricBeamMaterial>::default());
         world.insert_resource(Assets::<Image>::default());
 
         let track = Track::stuttgart_cup_ring();
@@ -331,6 +348,7 @@ mod tests {
                       mut meshes: ResMut<Assets<Mesh>>,
                       mut materials: ResMut<Assets<StandardMaterial>>,
                       mut wet_materials: ResMut<Assets<WetAsphaltMaterial>>,
+                      mut volumetric_materials: ResMut<Assets<VolumetricBeamMaterial>>,
                       mut images: ResMut<Assets<Image>>| {
                     let profile = crate::atmosphere::AtmosphereProfile::for_preset(
                         sim::AtmospherePreset::NightRain,
@@ -340,6 +358,7 @@ mod tests {
                         &mut meshes,
                         &mut materials,
                         &mut wet_materials,
+                        &mut volumetric_materials,
                         &mut images,
                         &track,
                         &profile,
@@ -391,6 +410,7 @@ mod tests {
         world.insert_resource(Assets::<Mesh>::default());
         world.insert_resource(Assets::<StandardMaterial>::default());
         world.insert_resource(Assets::<WetAsphaltMaterial>::default());
+        world.insert_resource(Assets::<VolumetricBeamMaterial>::default());
         world.insert_resource(Assets::<Image>::default());
 
         let track = Track::proving_ground();
@@ -400,6 +420,7 @@ mod tests {
                       mut meshes: ResMut<Assets<Mesh>>,
                       mut materials: ResMut<Assets<StandardMaterial>>,
                       mut wet_materials: ResMut<Assets<WetAsphaltMaterial>>,
+                      mut volumetric_materials: ResMut<Assets<VolumetricBeamMaterial>>,
                       mut images: ResMut<Assets<Image>>| {
                     let profile = crate::atmosphere::AtmosphereProfile::for_preset(
                         sim::AtmospherePreset::TestNeutral,
@@ -409,6 +430,7 @@ mod tests {
                         &mut meshes,
                         &mut materials,
                         &mut wet_materials,
+                        &mut volumetric_materials,
                         &mut images,
                         &track,
                         &profile,
