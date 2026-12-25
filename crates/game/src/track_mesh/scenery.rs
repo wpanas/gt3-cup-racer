@@ -249,113 +249,6 @@ pub(super) fn spawn_floodlight_towers(
     }
 }
 
-/// Spawns layered pine groves outside barriers around the circuit.
-pub(super) fn spawn_pine_groves(
-    commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    track: &Track,
-) {
-    if track.samples.len() < 40 {
-        return;
-    }
-    let trunk_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.24, 0.16, 0.10),
-        perceptual_roughness: 0.9,
-        ..default()
-    });
-    let foliage_mats = [
-        materials.add(StandardMaterial {
-            base_color: Color::srgb(0.06, 0.20, 0.10),
-            perceptual_roughness: 0.88,
-            ..default()
-        }),
-        materials.add(StandardMaterial {
-            base_color: Color::srgb(0.09, 0.26, 0.13),
-            perceptual_roughness: 0.88,
-            ..default()
-        }),
-        materials.add(StandardMaterial {
-            base_color: Color::srgb(0.06, 0.22, 0.17),
-            perceptual_roughness: 0.86,
-            ..default()
-        }),
-    ];
-
-    let trunk_proto = Cylinder::new(0.28, 1.8).mesh().resolution(8).build();
-    let cone_low_proto = Cone::new(1.9, 3.8).mesh().resolution(8).build();
-    let cone_high_proto = Cone::new(1.35, 3.0).mesh().resolution(8).build();
-
-    let mut trunk_parts = Vec::new();
-    let mut foliage_parts: [Vec<(&Mesh, Transform)>; 3] = Default::default();
-    let grandstand_placements = crate::grandstands::compute_grandstand_placements(track);
-
-    for (idx, sample) in track.samples.iter().enumerate().step_by(11) {
-        if idx < 20 || idx > track.samples.len() - 20 {
-            continue;
-        }
-        let side = if (idx / 11).is_multiple_of(2) {
-            1.0
-        } else {
-            -1.0
-        };
-        let base_dist = sample.barrier_offset_for_side(side) + 6.5 + ((idx * 17) % 10) as f32;
-
-        for cluster_i in 0..2 {
-            let (s_off, d_off) = if cluster_i == 0 {
-                (0.0, 0.0)
-            } else {
-                (2.8, 3.2)
-            };
-            let tree_pos =
-                sample.pos + sample.normal * (side * (base_dist + d_off)) + sample.tangent * s_off;
-
-            let proj = track.project_point(tree_pos);
-            if proj.lateral.abs() < proj.barrier_offset + 3.5
-                || crate::grandstands::is_inside_any_grandstand_footprint_in(
-                    &grandstand_placements,
-                    tree_pos,
-                )
-            {
-                continue;
-            }
-
-            let scale = 0.82 + (((idx + cluster_i * 5) * 7) % 6) as f32 * 0.11;
-            let tree_y = track.terrain_height_at(tree_pos) - 0.25;
-            let tree_tf =
-                Transform::from_xyz(tree_pos.x, tree_y, tree_pos.y).with_scale(Vec3::splat(scale));
-
-            trunk_parts.push((&trunk_proto, tree_tf * Transform::from_xyz(0.0, 0.9, 0.0)));
-            let bucket = &mut foliage_parts[(idx / 11 + cluster_i) % 3];
-            bucket.push((
-                &cone_low_proto,
-                tree_tf * Transform::from_xyz(0.0, 3.3, 0.0),
-            ));
-            bucket.push((
-                &cone_high_proto,
-                tree_tf * Transform::from_xyz(0.0, 5.1, 0.0),
-            ));
-        }
-    }
-
-    if let Some(mesh) = merge_transformed_meshes(&trunk_parts) {
-        commands.spawn((
-            crate::TrackSceneEntity,
-            Mesh3d(meshes.add(mesh)),
-            MeshMaterial3d(trunk_mat),
-        ));
-    }
-    for (parts, mat) in foliage_parts.into_iter().zip(foliage_mats) {
-        if let Some(mesh) = merge_transformed_meshes(&parts) {
-            commands.spawn((
-                crate::TrackSceneEntity,
-                Mesh3d(meshes.add(mesh)),
-                MeshMaterial3d(mat),
-            ));
-        }
-    }
-}
-
 /// Spawns glowing marshal LED panels and corner braking-zone chevron signs.
 pub(super) fn spawn_marshals_and_chevrons(
     commands: &mut Commands,
@@ -568,7 +461,6 @@ mod tests {
                         sim::AtmospherePreset::NightRain,
                     );
                     spawn_floodlight_towers(&mut c, &mut m, &mut mat, &mut img, &ring, &profile);
-                    spawn_pine_groves(&mut c, &mut m, &mut mat, &ring);
                     spawn_marshals_and_chevrons(&mut c, &mut m, &mut mat, &ring);
                 },
             )

@@ -150,26 +150,26 @@ impl AtmosphereProfile {
         let fill_dir = Vec3::new(-120.0, 65.0, -135.0).normalize();
         Self {
             preset: AtmospherePreset::NightRain,
-            clear_color_native: Color::srgb(0.018, 0.028, 0.068),
-            clear_color_wasm: Color::srgb(0.020, 0.032, 0.075),
-            ambient_color: Color::srgb(0.55, 0.68, 0.96),
-            ambient_brightness_native: 65.0,
-            ambient_brightness_wasm: 340.0,
+            clear_color_native: Color::srgb(0.024, 0.040, 0.095),
+            clear_color_wasm: Color::srgb(0.026, 0.044, 0.105),
+            ambient_color: Color::srgb(0.48, 0.62, 0.96),
+            ambient_brightness_native: 72.0,
+            ambient_brightness_wasm: 365.0,
             key_light_dir: key_dir,
-            key_light_color: Color::srgb(0.76, 0.86, 1.0),
-            key_light_illuminance_native: 1_750.0,
-            key_light_illuminance_wasm: 9_500.0,
+            key_light_color: Color::srgb(0.74, 0.86, 1.0),
+            key_light_illuminance_native: 1_900.0,
+            key_light_illuminance_wasm: 10_200.0,
             fill_light_dir: fill_dir,
             fill_light_color: Color::srgb(0.96, 0.72, 0.84),
             fill_light_illuminance_native: 520.0,
             fill_light_illuminance_wasm: 2_800.0,
             env_intensity_native: 340.0,
             env_intensity_wasm: 900.0,
-            fog_color: Color::srgba(0.022, 0.036, 0.088, 1.0),
-            fog_directional_color: Color::srgba(0.18, 0.24, 0.42, 0.35),
-            fog_directional_exponent: 8.0,
-            fog_start: 185.0,
-            fog_end: 500.0,
+            fog_color: Color::srgba(0.042, 0.068, 0.145, 1.0),
+            fog_directional_color: Color::srgba(0.22, 0.30, 0.52, 0.42),
+            fog_directional_exponent: 7.0,
+            fog_start: 105.0,
+            fog_end: 340.0,
             bloom_intensity: 0.24,
             bloom_threshold: 1.0,
             bloom_threshold_softness: 0.35,
@@ -275,7 +275,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn night_rain_and_golden_morning_profiles_have_valid_invariants() {
+    fn all_presets_have_normalized_directions() {
         for &preset in AtmospherePreset::ALL {
             let p = AtmosphereProfile::for_preset(preset);
             assert!((p.key_light_dir.length() - 1.0).abs() < 1e-4);
@@ -283,15 +283,23 @@ mod tests {
             assert!((p.sky.sun_dir.length() - 1.0).abs() < 1e-4);
             assert!((p.asphalt.sun_dir.length() - 1.0).abs() < 1e-4);
         }
+    }
 
+    #[test]
+    fn night_rain_profile_invariants() {
         let night = AtmosphereProfile::for_preset(AtmospherePreset::NightRain);
         assert!(night.floodlights_enabled);
         assert!(night.car_headlights_enabled);
         assert!(night.rain_intensity > 0.5);
+        assert!(night.fog_start < night.fog_end);
+        assert!(night.fog_start < 150.0);
         assert_eq!(night.tire_vfx, TireVfxMode::WetSpray);
         assert_eq!(night.asphalt.texture_kind, AsphaltTextureKind::WetPuddles);
         assert!((night.asphalt.wetness - 1.0).abs() < 1e-6);
+    }
 
+    #[test]
+    fn golden_morning_profile_invariants() {
         let morning = AtmosphereProfile::for_preset(AtmospherePreset::GoldenMorning);
         assert!(!morning.floodlights_enabled);
         assert!(!morning.car_headlights_enabled);
