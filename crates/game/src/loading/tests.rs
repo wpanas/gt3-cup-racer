@@ -15,6 +15,7 @@ fn build_loading_test_app() -> App {
         .insert_resource(Assets::<Mesh>::default())
         .insert_resource(Assets::<StandardMaterial>::default())
         .insert_resource(Assets::<wet_asphalt::WetAsphaltMaterial>::default())
+        .insert_resource(Assets::<volumetric_beam::VolumetricBeamMaterial>::default())
         .insert_resource(Assets::<Image>::default())
         .insert_resource(SimSessionResource(GameSession::new(
             Track::stuttgart_cup_ring(),
