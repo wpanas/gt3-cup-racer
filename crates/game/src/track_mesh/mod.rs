@@ -3,6 +3,7 @@
 mod arena;
 mod barriers;
 mod catch_fence;
+mod coastline;
 mod dunes;
 mod floodlights;
 mod footbridges;
@@ -74,6 +75,7 @@ pub fn spawn_track_scene(
             profile,
         );
         forest::spawn_pine_groves(commands, meshes, materials, track);
+        coastline::spawn_coastline(commands, meshes, materials, images, track);
         scenery::spawn_marshals_and_chevrons(commands, meshes, materials, track);
         pit_complex::spawn_pit_complex(commands, meshes, materials, track);
         footbridges::spawn_footbridges(commands, meshes, materials, track);

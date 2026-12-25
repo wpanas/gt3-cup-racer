@@ -228,11 +228,11 @@ impl AtmosphereProfile {
             fill_light_illuminance_wasm: 6_200.0,
             env_intensity_native: 620.0,
             env_intensity_wasm: 1_350.0,
-            fog_color: Color::srgba(0.92, 0.56, 0.30, 1.0),
-            fog_directional_color: Color::srgba(1.0, 0.72, 0.34, 0.78),
-            fog_directional_exponent: 5.5,
-            fog_start: 165.0,
-            fog_end: 580.0,
+            fog_color: Color::srgba(0.94, 0.68, 0.42, 1.0),
+            fog_directional_color: Color::srgba(1.0, 0.80, 0.46, 0.82),
+            fog_directional_exponent: 5.0,
+            fog_start: 145.0,
+            fog_end: 520.0,
             bloom_intensity: 0.28,
             bloom_threshold: 1.05,
             bloom_threshold_softness: 0.42,
@@ -372,6 +372,11 @@ mod tests {
         assert_eq!(morning.asphalt.wetness, 0.0);
         assert!(morning.asphalt.sun_sheen_strength > 0.0);
         assert!(morning.sky.sun_visible);
+        assert!(morning.fog_start < morning.fog_end);
+        assert!(morning.fog_start >= 120.0);
+        assert!(morning.key_light_dir.y < 0.30);
+        let fog_srgba = morning.fog_color.to_srgba();
+        assert!(fog_srgba.red > fog_srgba.green && fog_srgba.green > fog_srgba.blue);
     }
 
     #[test]

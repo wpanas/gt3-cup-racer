@@ -19,18 +19,18 @@ pub(super) fn hash2(ix: i32, iy: i32, seed: u32) -> f32 {
 }
 
 #[inline]
-pub(super) fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
+pub(crate) fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
     let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
 
 #[inline]
-pub(super) fn lerp(a: f32, b: f32, t: f32) -> f32 {
+pub(crate) fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
 /// Seamless periodic 2D value noise over an integer period `period` in `[0, 1]`.
-pub(super) fn periodic_noise(u: f32, v: f32, period: i32, seed: u32) -> f32 {
+pub(crate) fn periodic_noise(u: f32, v: f32, period: i32, seed: u32) -> f32 {
     let x = u * period as f32;
     let y = v * period as f32;
     let x0 = x.floor() as i32;
@@ -54,7 +54,7 @@ pub(super) fn periodic_noise(u: f32, v: f32, period: i32, seed: u32) -> f32 {
 }
 
 /// Seamless multi-octave periodic FBM in `[0, 1]`.
-pub(super) fn periodic_fbm(u: f32, v: f32, base_period: i32, octaves: u32, seed: u32) -> f32 {
+pub(crate) fn periodic_fbm(u: f32, v: f32, base_period: i32, octaves: u32, seed: u32) -> f32 {
     let mut sum = 0.0;
     let mut amp = 0.5;
     let mut norm = 0.0;
@@ -68,7 +68,7 @@ pub(super) fn periodic_fbm(u: f32, v: f32, base_period: i32, octaves: u32, seed:
     sum / norm.max(1e-6)
 }
 
-pub(super) fn make_repeating_image(size: usize, format: TextureFormat, data: Vec<u8>) -> Image {
+pub(crate) fn make_repeating_image(size: usize, format: TextureFormat, data: Vec<u8>) -> Image {
     let mut img = make_image_2d(size, format, data);
     let mut desc = ImageSamplerDescriptor::linear();
     desc.address_mode_u = ImageAddressMode::Repeat;
@@ -97,7 +97,7 @@ fn make_image_2d(size: usize, format: TextureFormat, data: Vec<u8>) -> Image {
 }
 
 /// Converts a tileable scalar heightmap `[size * size]` into a tangent-space RGBA normal map.
-pub(super) fn heightfield_to_normal_map(heights: &[f32], size: usize, strength: f32) -> Image {
+pub(crate) fn heightfield_to_normal_map(heights: &[f32], size: usize, strength: f32) -> Image {
     let mut data = vec![0u8; size * size * 4];
     for y in 0..size {
         let ym = (y + size - 1) % size;

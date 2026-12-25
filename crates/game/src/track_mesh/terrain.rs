@@ -83,7 +83,8 @@ pub(super) fn sampled_terrain_height(
     }
     let proj = track.project_point(p);
     let margin = proj.lateral.abs() - proj.barrier_offset;
-    base + coastal_dune_undulation(p, margin)
+    let dune_h = base + coastal_dune_undulation(p, margin);
+    super::coastline::apply_coastal_beach_profile(p, dune_h).0
 }
 
 #[inline]
@@ -192,13 +193,16 @@ pub(super) fn build_terrain_mesh(track: &Track) -> Mesh {
             positions.push([x, h, z]);
             normals.push([n.x, n.y, n.z]);
             uvs.push([x * inv_tile, z * inv_tile]);
-            colors.push(terrain_vertex_color(
-                h_raw,
-                n,
-                min_e,
-                elev_span,
-                surface_kind,
-            ));
+            let mut col = terrain_vertex_color(h_raw, n, min_e, elev_span, surface_kind);
+            if surface_kind == TerrainSurfaceKind::CoastalSandDunes {
+                let (_, wet) = super::coastline::apply_coastal_beach_profile(p, h_raw);
+                if wet > 0.0 {
+                    col[0] *= 1.0 - 0.32 * wet;
+                    col[1] *= 1.0 - 0.35 * wet;
+                    col[2] *= 1.0 - 0.38 * wet;
+                }
+            }
+            colors.push(col);
         }
     }
 
@@ -444,7 +448,9 @@ mod tests {
             if margin < 0.0 {
                 assert!((p[1] - (h_raw - 0.85)).abs() < 1e-2);
                 found_corridor = true;
-            } else if margin > 25.0 {
+            } else if margin > 25.0
+                && crate::track_mesh::coastline::signed_distance_to_shore(wp) >= 22.0
+            {
                 let delta = (p[1] - (h_raw - 0.055)).abs();
                 assert!(delta <= 1.25, "dune undulation exceeded bound: {delta}");
                 if delta > 0.05 {
@@ -453,6 +459,18 @@ mod tests {
             }
         }
         assert!(found_corridor && found_dune_outer);
+
+        let mut found_offshore = false;
+        for p in pos {
+            if p[0] < -450.0 {
+                assert!(
+                    p[1] < crate::track_mesh::coastline::SEA_LEVEL_Y,
+                    "offshore vertex {p:?} should be submerged below sea level"
+                );
+                found_offshore = true;
+            }
+        }
+        assert!(found_offshore, "expected offshore terrain vertices");
 
         for side in [-1.0f32, 1.0f32] {
             let shoulder = build_grass_shoulder_mesh(&track, side);
