@@ -1,7 +1,9 @@
 //! Complete circuit scene spawner combining road, barriers, structures, and terrain.
 
+mod arena;
 mod barriers;
 mod floodlights;
+mod footbridges;
 mod forest;
 mod ribbon;
 mod scenery;
@@ -70,6 +72,7 @@ pub fn spawn_track_scene(
         forest::spawn_pine_groves(commands, meshes, materials, track);
         scenery::spawn_marshals_and_chevrons(commands, meshes, materials, track);
         structures::spawn_pit_complex(commands, meshes, materials, track);
+        footbridges::spawn_footbridges(commands, meshes, materials, track);
         crate::grandstands::spawn_grandstands(commands, meshes, materials, images, track);
         positions
     };

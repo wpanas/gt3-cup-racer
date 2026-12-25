@@ -54,6 +54,8 @@ pub(super) struct ArchitectureBatches<'a> {
     pub steel: Vec<(&'a Mesh, Transform)>,
     pub roof: Vec<(&'a Mesh, Transform)>,
     pub glass: Vec<(&'a Mesh, Transform)>,
+    pub roof_glass: Vec<(&'a Mesh, Transform)>,
+    pub amber_bay: Vec<(&'a Mesh, Transform)>,
     pub vip_glow: Vec<(&'a Mesh, Transform)>,
     pub red_accent: Vec<(&'a Mesh, Transform)>,
     pub canopy_light: Vec<(&'a Mesh, Transform)>,
@@ -64,7 +66,7 @@ pub(super) struct ArchitectureBatches<'a> {
     pub screen: Vec<(&'a Mesh, Transform)>,
 }
 
-fn push_box<'a>(
+pub(super) fn push_box<'a>(
     list: &mut Vec<(&'a Mesh, Transform)>,
     unit_box: &'a Mesh,
     base_tf: Transform,
@@ -86,9 +88,17 @@ pub(super) fn append_stand_architecture<'a>(
     base_tf: Transform,
     metrics: &StandMetrics,
 ) -> Option<Vec3> {
-    append_plinth_and_parapet(batches, unit_box, p, base_tf, metrics);
+    if p.is_arena_pavilion {
+        super::arena::append_arena_plinth_and_bays(batches, unit_box, p, base_tf, metrics);
+    } else {
+        append_plinth_and_parapet(batches, unit_box, p, base_tf, metrics);
+    }
     append_tiers_and_seats(batches, unit_box, p, base_tf, metrics);
-    let light_world = append_canopy_and_truss(batches, unit_box, p, base_tf, metrics);
+    let light_world = if p.is_arena_pavilion {
+        super::arena::append_arena_canopy(batches, unit_box, p, base_tf, metrics)
+    } else {
+        append_canopy_and_truss(batches, unit_box, p, base_tf, metrics)
+    };
     if p.has_vip_suites {
         append_vip_suites(batches, unit_box, p, base_tf, metrics);
     }
@@ -399,6 +409,8 @@ pub(super) fn spawn_static_batches(
         (batches.steel, mats.dark_steel.clone(), true),
         (batches.roof, mats.roof.clone(), true),
         (batches.glass, mats.glass_railing.clone(), false),
+        (batches.roof_glass, mats.roof_glass.clone(), false),
+        (batches.amber_bay, mats.amber_bay.clone(), false),
         (batches.vip_glow, mats.vip_glow.clone(), false),
         (batches.red_accent, mats.red_accent.clone(), false),
         (batches.canopy_light, mats.canopy_light.clone(), false),
@@ -441,6 +453,7 @@ mod tests {
             has_vip_suites,
             has_jumbotron,
             is_main,
+            is_arena_pavilion: false,
         }
     }
 
