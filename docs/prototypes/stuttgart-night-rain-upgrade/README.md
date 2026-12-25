@@ -1,6 +1,6 @@
 # Stuttgart Cup Ring: Night Rain Arena Upgrade
 
-**Status:** `concept`
+**Status:** `implemented`
 
 ![Stuttgart Cup Ring Night Rain Upgrade](./concept.jpg)
 
