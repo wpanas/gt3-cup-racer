@@ -7,8 +7,13 @@ use bevy::{
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
 
-/// Generates a crisp 512x64 motorsport fascia banner texture reading `text`.
-pub(super) fn generate_fascia_banner_texture(text: &str) -> Image {
+use super::materials::GrandstandPalette;
+
+/// Generates a crisp 512x64 motorsport fascia banner texture styled for `palette`.
+pub(super) fn generate_fascia_banner_texture_for_palette(
+    text: &str,
+    palette: GrandstandPalette,
+) -> Image {
     let w = 512usize;
     let h = 64usize;
     let mut data = vec![0u8; w * h * 4];
@@ -16,7 +21,7 @@ pub(super) fn generate_fascia_banner_texture(text: &str) -> Image {
     for y in 0..h {
         for x in 0..w {
             let idx = (y * w + x) * 4;
-            let (r, g, b) = fascia_base_pixel(x, y, w, h);
+            let (r, g, b) = fascia_base_pixel(x, y, w, h, palette);
             data[idx] = r;
             data[idx + 1] = g;
             data[idx + 2] = b;
@@ -46,15 +51,35 @@ pub(super) fn generate_fascia_banner_texture(text: &str) -> Image {
     img
 }
 
-fn fascia_base_pixel(x: usize, y: usize, w: usize, h: usize) -> (u8, u8, u8) {
-    // Deep carbon-navy base.
-    let mut rgb = (18u8, 22u8, 32u8);
+fn fascia_base_pixel(
+    x: usize,
+    y: usize,
+    w: usize,
+    h: usize,
+    palette: GrandstandPalette,
+) -> (u8, u8, u8) {
+    let (base, stripe, line, dark_check, light_check) = match palette {
+        GrandstandPalette::Standard => (
+            (18u8, 22u8, 32u8),
+            (220u8, 28u8, 32u8),
+            (235u8, 240u8, 248u8),
+            (24u8, 28u8, 38u8),
+            (232u8, 236u8, 242u8),
+        ),
+        GrandstandPalette::Coastal => (
+            (22u8, 34u8, 54u8),
+            (232u8, 106u8, 26u8),
+            (242u8, 244u8, 248u8),
+            (22u8, 34u8, 54u8),
+            (242u8, 244u8, 248u8),
+        ),
+    };
 
-    // Top and bottom crimson racing stripes.
+    let mut rgb = base;
     if y < 6 || y >= h - 6 {
-        rgb = (220, 28, 32);
+        rgb = stripe;
     } else if y == 7 || y == h - 8 {
-        rgb = (235, 240, 248);
+        rgb = line;
     }
 
     // Diagonal checkered accent blocks on left and right ends.
@@ -62,9 +87,9 @@ fn fascia_base_pixel(x: usize, y: usize, w: usize, h: usize) -> (u8, u8, u8) {
         let cx = x / 8;
         let cy = y / 8;
         rgb = if (cx + cy).is_multiple_of(2) {
-            (232, 236, 242)
+            light_check
         } else {
-            (24, 28, 38)
+            dark_check
         };
     }
 
@@ -252,7 +277,10 @@ mod tests {
 
     #[test]
     fn fascia_banner_texture_has_expected_dimensions_stripes_checks_and_text() {
-        let img = generate_fascia_banner_texture("STUTTGART CUP  GT3");
+        let img = generate_fascia_banner_texture_for_palette(
+            "STUTTGART CUP  GT3",
+            GrandstandPalette::Standard,
+        );
         assert_eq!(img.width(), 512);
         assert_eq!(img.height(), 64);
         let data = img.data.as_ref().expect("image data present");
@@ -285,7 +313,10 @@ mod tests {
 
     #[test]
     fn fascia_banner_renders_long_text_without_clipping_checkered_ends() {
-        let img = generate_fascia_banner_texture("CIRCUIT ZANDVOORT GT3");
+        let img = generate_fascia_banner_texture_for_palette(
+            "CIRCUIT ZANDVOORT GT3",
+            GrandstandPalette::Standard,
+        );
         let data = img.data.as_ref().expect("image data present");
         let px = |x: usize, y: usize| -> [u8; 4] {
             let idx = (y * 512 + x) * 4;
@@ -295,5 +326,22 @@ mod tests {
         assert_ne!(px(508, 12), [246, 248, 252, 255]);
         let has_text_white = (18..46).any(|y| (44..468).any(|x| px(x, y) == [246, 248, 252, 255]));
         assert!(has_text_white, "expected stamped text pixels in banner");
+    }
+
+    #[test]
+    fn coastal_banner_uses_dutch_orange_stripes_and_navy_base() {
+        let img = generate_fascia_banner_texture_for_palette(
+            "CIRCUIT ZANDVOORT",
+            GrandstandPalette::Coastal,
+        );
+        let data = img.data.as_ref().expect("image data present");
+        let px = |x: usize, y: usize| -> [u8; 4] {
+            let idx = (y * 512 + x) * 4;
+            [data[idx], data[idx + 1], data[idx + 2], data[idx + 3]]
+        };
+        assert_eq!(px(256, 2), [232, 106, 26, 255]);
+        assert_eq!(px(256, 61), [232, 106, 26, 255]);
+        assert_eq!(px(256, 7), [242, 244, 248, 255]);
+        assert_eq!(px(50, 12), [22, 34, 54, 255]);
     }
 }

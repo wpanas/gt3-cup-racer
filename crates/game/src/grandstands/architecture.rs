@@ -2,7 +2,10 @@
 
 use bevy::{light::NotShadowCaster, prelude::*};
 
-use super::{materials::GrandstandMaterials, placement::GrandstandPlacement};
+use super::{
+    materials::GrandstandMaterials,
+    placement::{GrandstandPlacement, GrandstandStyle},
+};
 use crate::track_mesh::merge_transformed_meshes;
 
 /// Derived structural dimensions and aisle layout for a single grandstand.
@@ -57,11 +60,11 @@ pub(super) struct ArchitectureBatches<'a> {
     pub roof_glass: Vec<(&'a Mesh, Transform)>,
     pub amber_bay: Vec<(&'a Mesh, Transform)>,
     pub vip_glow: Vec<(&'a Mesh, Transform)>,
-    pub red_accent: Vec<(&'a Mesh, Transform)>,
+    pub trim_accent: Vec<(&'a Mesh, Transform)>,
     pub canopy_light: Vec<(&'a Mesh, Transform)>,
-    pub seat_red: Vec<(&'a Mesh, Transform)>,
-    pub seat_white: Vec<(&'a Mesh, Transform)>,
-    pub seat_charcoal: Vec<(&'a Mesh, Transform)>,
+    pub seat_primary: Vec<(&'a Mesh, Transform)>,
+    pub seat_secondary: Vec<(&'a Mesh, Transform)>,
+    pub seat_tertiary: Vec<(&'a Mesh, Transform)>,
     pub banner: Vec<(&'a Mesh, Transform)>,
     pub screen: Vec<(&'a Mesh, Transform)>,
 }
@@ -88,16 +91,30 @@ pub(super) fn append_stand_architecture<'a>(
     base_tf: Transform,
     metrics: &StandMetrics,
 ) -> Option<Vec3> {
-    if p.is_arena_pavilion {
-        super::arena::append_arena_plinth_and_bays(batches, unit_box, p, base_tf, metrics);
-    } else {
-        append_plinth_and_parapet(batches, unit_box, p, base_tf, metrics);
+    match p.style {
+        GrandstandStyle::StuttgartArena => {
+            super::arena::append_arena_plinth_and_bays(batches, unit_box, p, base_tf, metrics);
+        }
+        GrandstandStyle::ZandvoortCoastal => {
+            super::coastal::append_coastal_plinth_and_parapet(
+                batches, unit_box, p, base_tf, metrics,
+            );
+        }
+        GrandstandStyle::Standard => {
+            append_plinth_and_parapet(batches, unit_box, p, base_tf, metrics);
+        }
     }
     append_tiers_and_seats(batches, unit_box, p, base_tf, metrics);
-    let light_world = if p.is_arena_pavilion {
-        super::arena::append_arena_canopy(batches, unit_box, p, base_tf, metrics)
-    } else {
-        append_canopy_and_truss(batches, unit_box, p, base_tf, metrics)
+    let light_world = match p.style {
+        GrandstandStyle::StuttgartArena => {
+            super::arena::append_arena_canopy(batches, unit_box, p, base_tf, metrics)
+        }
+        GrandstandStyle::ZandvoortCoastal => {
+            super::coastal::append_coastal_canopy(batches, unit_box, p, base_tf, metrics)
+        }
+        GrandstandStyle::Standard => {
+            append_canopy_and_truss(batches, unit_box, p, base_tf, metrics)
+        }
     };
     if p.has_vip_suites {
         append_vip_suites(batches, unit_box, p, base_tf, metrics);
@@ -108,14 +125,16 @@ pub(super) fn append_stand_architecture<'a>(
     light_world
 }
 
-fn append_plinth_and_parapet<'a>(
+/// Appends the shared concrete foundation, plinth, rear wall, parapet, and front balustrade.
+pub(super) fn append_plinth_shell<'a>(
     batches: &mut ArchitectureBatches<'a>,
     unit_box: &'a Mesh,
     p: &GrandstandPlacement,
     base_tf: Transform,
     m: &StandMetrics,
+    plinth_offset_z: f32,
+    plinth_depth: f32,
 ) {
-    // Foundation skirt, plinth base, rear structural wall, and front parapet wall.
     push_box(
         &mut batches.concrete,
         unit_box,
@@ -127,8 +146,8 @@ fn append_plinth_and_parapet<'a>(
         &mut batches.concrete,
         unit_box,
         base_tf,
-        Vec3::new(0.0, m.plinth_h * 0.5, 0.0),
-        Vec3::new(p.length, m.plinth_h, p.depth),
+        Vec3::new(0.0, m.plinth_h * 0.5, plinth_offset_z),
+        Vec3::new(p.length, m.plinth_h, plinth_depth),
     );
     push_box(
         &mut batches.concrete,
@@ -144,8 +163,6 @@ fn append_plinth_and_parapet<'a>(
         Vec3::new(0.0, m.plinth_h + 0.35, m.front_z - 0.18),
         Vec3::new(p.length, 0.70, 0.34),
     );
-
-    // Front metallic safety rail + tinted glass balustrade.
     push_box(
         &mut batches.steel,
         unit_box,
@@ -160,6 +177,16 @@ fn append_plinth_and_parapet<'a>(
         Vec3::new(0.0, m.plinth_h + 0.86, m.front_z - 0.18),
         Vec3::new(p.length - 0.4, 0.34, 0.05),
     );
+}
+
+fn append_plinth_and_parapet<'a>(
+    batches: &mut ArchitectureBatches<'a>,
+    unit_box: &'a Mesh,
+    p: &GrandstandPlacement,
+    base_tf: Transform,
+    m: &StandMetrics,
+) {
+    append_plinth_shell(batches, unit_box, p, base_tf, m, 0.0, p.depth);
 
     // Concourse tunnel entry portals along front plinth.
     for &ax in &m.aisle_xs {
@@ -216,9 +243,9 @@ fn append_tiers_and_seats<'a>(
             }
             let cx = f32::midpoint(x0, x1);
             let target_seats = match (t + seg_idx) % 3 {
-                0 => &mut batches.seat_red,
-                1 => &mut batches.seat_white,
-                _ => &mut batches.seat_charcoal,
+                0 => &mut batches.seat_primary,
+                1 => &mut batches.seat_secondary,
+                _ => &mut batches.seat_tertiary,
             };
             push_box(
                 target_seats,
@@ -287,7 +314,7 @@ fn append_canopy_and_truss<'a>(
         Vec3::new(p.length + 0.8, 0.62, 0.08),
     );
     push_box(
-        &mut batches.red_accent,
+        &mut batches.trim_accent,
         unit_box,
         base_tf,
         Vec3::new(0.0, roof_y + 0.22, roof_overhang_front + 0.06),
@@ -342,6 +369,14 @@ fn append_vip_suites<'a>(
     }
 }
 
+fn jumbotron_center_x(length: f32, screen_w: f32, yaw: f32) -> (f32, f32) {
+    let frame_w = screen_w + 0.55;
+    let frame_d = 0.48;
+    let half_x = (frame_w * 0.5) * yaw.cos().abs() + (frame_d * 0.5) * yaw.sin().abs();
+    let jx = length * 0.5 + half_x + 1.4;
+    (jx, half_x)
+}
+
 fn append_jumbotron<'a>(
     batches: &mut ArchitectureBatches<'a>,
     unit_box: &'a Mesh,
@@ -349,14 +384,14 @@ fn append_jumbotron<'a>(
     base_tf: Transform,
     m: &StandMetrics,
 ) {
-    let jx = p.length * 0.5 + 3.4;
     let jz = m.front_z - 0.6;
     let screen_w = if p.is_main { 7.8 } else { 5.8 };
     let screen_h = if p.is_main { 4.2 } else { 3.2 };
     let screen_y = 5.4;
+    let yaw = -0.24;
+    let (jx, _) = jumbotron_center_x(p.length, screen_w, yaw);
 
-    let j_tf =
-        base_tf * Transform::from_xyz(jx, 0.0, jz).with_rotation(Quat::from_rotation_y(-0.24));
+    let j_tf = base_tf * Transform::from_xyz(jx, 0.0, jz).with_rotation(Quat::from_rotation_y(yaw));
     batches.steel.push((
         unit_box,
         j_tf * Transform::from_xyz(0.0, screen_y * 0.5, 0.0)
@@ -406,17 +441,17 @@ pub(super) fn spawn_static_batches(
 ) {
     let static_batches = [
         (batches.concrete, mats.concrete.clone(), true),
-        (batches.steel, mats.dark_steel.clone(), true),
+        (batches.steel, mats.steel.clone(), true),
         (batches.roof, mats.roof.clone(), true),
         (batches.glass, mats.glass_railing.clone(), false),
         (batches.roof_glass, mats.roof_glass.clone(), false),
         (batches.amber_bay, mats.amber_bay.clone(), false),
         (batches.vip_glow, mats.vip_glow.clone(), false),
-        (batches.red_accent, mats.red_accent.clone(), false),
+        (batches.trim_accent, mats.trim_accent.clone(), false),
         (batches.canopy_light, mats.canopy_light.clone(), false),
-        (batches.seat_red, mats.seat_red.clone(), false),
-        (batches.seat_white, mats.seat_white.clone(), false),
-        (batches.seat_charcoal, mats.seat_charcoal.clone(), false),
+        (batches.seat_primary, mats.seat_primary.clone(), false),
+        (batches.seat_secondary, mats.seat_secondary.clone(), false),
+        (batches.seat_tertiary, mats.seat_tertiary.clone(), false),
         (batches.banner, mats.banner.clone(), false),
         (batches.screen, mats.screen.clone(), false),
     ];
@@ -453,7 +488,7 @@ mod tests {
             has_vip_suites,
             has_jumbotron,
             is_main,
-            is_arena_pavilion: false,
+            style: GrandstandStyle::Standard,
         }
     }
 
@@ -501,6 +536,19 @@ mod tests {
         assert!(corner_light.is_none());
         assert_eq!(corner_batches.vip_glow.len(), 0);
         assert_eq!(corner_batches.screen.len(), 0);
-        assert_ne!(corner_batches.seat_red.len(), 0);
+        assert_ne!(corner_batches.seat_primary.len(), 0);
+    }
+
+    #[test]
+    fn jumbotron_clears_grandstand_edge_for_main_and_corner_stands() {
+        for (length, screen_w) in [(60.0, 7.8), (32.0, 5.8)] {
+            let (jx, half_x) = jumbotron_center_x(length, screen_w, -0.24);
+            assert!(
+                jx - half_x > length * 0.5 + 1.0,
+                "jumbotron left edge {} overlaps stand half-length {}",
+                jx - half_x,
+                length * 0.5
+            );
+        }
     }
 }

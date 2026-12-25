@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 use super::{
-    architecture::{ArchitectureBatches, StandMetrics, push_box},
+    architecture::{ArchitectureBatches, StandMetrics, append_plinth_shell, push_box},
     placement::GrandstandPlacement,
 };
 
@@ -16,51 +16,7 @@ pub(super) fn append_arena_plinth_and_bays<'a>(
     base_tf: Transform,
     m: &StandMetrics,
 ) {
-    // Foundation skirt, plinth core recessed for front bays, rear wall, and parapet.
-    push_box(
-        &mut batches.concrete,
-        unit_box,
-        base_tf,
-        Vec3::new(0.0, -1.75, 0.0),
-        Vec3::new(p.length, 3.5, p.depth),
-    );
-    push_box(
-        &mut batches.concrete,
-        unit_box,
-        base_tf,
-        Vec3::new(0.0, m.plinth_h * 0.5, -0.55),
-        Vec3::new(p.length, m.plinth_h, p.depth - 1.1),
-    );
-    push_box(
-        &mut batches.concrete,
-        unit_box,
-        base_tf,
-        Vec3::new(0.0, m.top_tier_y * 0.5 + 0.4, m.back_z + 0.25),
-        Vec3::new(p.length, m.top_tier_y + 0.8, 0.5),
-    );
-    push_box(
-        &mut batches.concrete,
-        unit_box,
-        base_tf,
-        Vec3::new(0.0, m.plinth_h + 0.35, m.front_z - 0.18),
-        Vec3::new(p.length, 0.70, 0.34),
-    );
-
-    // Front metallic safety rail + tinted glass balustrade.
-    push_box(
-        &mut batches.steel,
-        unit_box,
-        base_tf,
-        Vec3::new(0.0, m.plinth_h + 1.05, m.front_z - 0.18),
-        Vec3::new(p.length, 0.08, 0.10),
-    );
-    push_box(
-        &mut batches.glass,
-        unit_box,
-        base_tf,
-        Vec3::new(0.0, m.plinth_h + 0.86, m.front_z - 0.18),
-        Vec3::new(p.length - 0.4, 0.34, 0.05),
-    );
+    append_plinth_shell(batches, unit_box, p, base_tf, m, -0.55, p.depth - 1.1);
 
     // Six recessed warm-amber-lit concourse / pit-gallery bays with dark-steel piers and glass fronts.
     let bay_count = 6usize;
@@ -103,7 +59,7 @@ pub(super) fn append_arena_plinth_and_bays<'a>(
 
     // Continuous crimson & cool-white LED fascia strips along the concourse parapet.
     push_box(
-        &mut batches.red_accent,
+        &mut batches.trim_accent,
         unit_box,
         base_tf,
         Vec3::new(0.0, m.plinth_h + 0.10, m.front_z + 0.04),
@@ -206,7 +162,7 @@ pub(super) fn append_arena_canopy<'a>(
         Vec3::new(p.length + 0.8, 0.52, 0.08),
     );
     push_box(
-        &mut batches.red_accent,
+        &mut batches.trim_accent,
         unit_box,
         base_tf,
         Vec3::new(0.0, roof_y + 0.14, roof_overhang_front + 0.10),
@@ -267,6 +223,7 @@ pub(super) fn spawn_arena_concourse_lights(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::grandstands::placement::GrandstandStyle;
 
     #[test]
     fn arena_pavilion_builders_populate_glass_amber_and_led_batches() {
@@ -280,7 +237,7 @@ mod tests {
             has_vip_suites: true,
             has_jumbotron: true,
             is_main: true,
-            is_arena_pavilion: true,
+            style: GrandstandStyle::StuttgartArena,
         };
         let metrics = StandMetrics::from_placement(&stand);
         let mut batches = ArchitectureBatches::default();
@@ -302,7 +259,7 @@ mod tests {
         assert!(light.is_some());
         assert_eq!(batches.amber_bay.len(), 12);
         assert_eq!(batches.roof_glass.len(), 8);
-        assert_eq!(batches.red_accent.len(), 2);
+        assert_eq!(batches.trim_accent.len(), 2);
         assert_eq!(batches.canopy_light.len(), 3);
     }
 }

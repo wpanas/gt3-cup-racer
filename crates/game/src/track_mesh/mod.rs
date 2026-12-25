@@ -7,6 +7,7 @@ mod dunes;
 mod floodlights;
 mod footbridges;
 mod forest;
+mod pit_complex;
 mod ribbon;
 mod scenery;
 mod structures;
@@ -74,7 +75,7 @@ pub fn spawn_track_scene(
         );
         forest::spawn_pine_groves(commands, meshes, materials, track);
         scenery::spawn_marshals_and_chevrons(commands, meshes, materials, track);
-        structures::spawn_pit_complex(commands, meshes, materials, track);
+        pit_complex::spawn_pit_complex(commands, meshes, materials, track);
         footbridges::spawn_footbridges(commands, meshes, materials, track);
         catch_fence::spawn_catch_fences(commands, meshes, materials, images, track);
         crate::grandstands::spawn_grandstands(commands, meshes, materials, images, track);

@@ -4,6 +4,7 @@ mod animation;
 mod architecture;
 mod arena;
 mod banner;
+mod coastal;
 mod crowd;
 mod materials;
 mod placement;
@@ -16,15 +17,15 @@ use architecture::{
     spawn_static_batches,
 };
 use crowd::{CrowdPrototypes, spawn_stand_crowd, spawn_stand_flags, spawn_stand_flashes};
-use materials::GrandstandMaterials;
+use materials::{GrandstandMaterials, GrandstandPalette};
 
 pub use animation::{
     CameraFlash, CrowdWaveGroup, GrandstandAnimState, GrandstandFlag, sync_grandstands_system,
 };
 pub use placement::{
-    GrandstandPlacement, GrandstandPlacements, compute_grandstand_placements, crowd_proximity_at,
-    crowd_proximity_in, finish_approach_hype, is_inside_any_grandstand_footprint,
-    is_inside_any_grandstand_footprint_in,
+    GrandstandPlacement, GrandstandPlacements, GrandstandStyle, compute_grandstand_placements,
+    crowd_proximity_at, crowd_proximity_in, finish_approach_hype,
+    is_inside_any_grandstand_footprint, is_inside_any_grandstand_footprint_in,
 };
 
 /// Spawns all modern European GT grandstands, animated crowds, flags, flashes, and jumbotrons.
@@ -41,7 +42,12 @@ pub fn spawn_grandstands(
         return;
     }
 
-    let mats = GrandstandMaterials::create(materials, images, track.banner_text());
+    let mats = GrandstandMaterials::create(
+        materials,
+        images,
+        track.banner_text(),
+        GrandstandPalette::from_style(placements[0].style),
+    );
     commands.insert_resource(GrandstandAnimState {
         screen_mat: mats.screen.clone(),
     });
@@ -60,7 +66,7 @@ pub fn spawn_grandstands(
             append_stand_architecture(&mut batches, &unit_box, p, base_tf, &metrics)
         {
             spawn_main_stand_light(commands, light_world);
-            if p.is_arena_pavilion {
+            if p.style == GrandstandStyle::StuttgartArena {
                 arena::spawn_arena_concourse_lights(commands, base_tf, p, &metrics);
             }
         }

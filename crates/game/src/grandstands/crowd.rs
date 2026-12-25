@@ -9,7 +9,7 @@ use super::{
     architecture::{ArchitectureBatches, StandMetrics},
     hash_u32,
     materials::GrandstandMaterials,
-    placement::GrandstandPlacement,
+    placement::{GrandstandPlacement, GrandstandStyle},
 };
 use crate::track_mesh::merge_transformed_meshes;
 
@@ -50,6 +50,24 @@ pub(super) struct FlashSpawnSpec {
 pub(super) type PhaseBodyBatches<'a> = [Vec<Vec<(&'a Mesh, Transform)>>; 4];
 pub(super) type PhaseHeadBatches<'a> = [Vec<(&'a Mesh, Transform)>; 4];
 
+pub(super) fn select_fan_color_index(style: GrandstandStyle, hash: u32, fan_count: usize) -> usize {
+    match style {
+        GrandstandStyle::Standard | GrandstandStyle::StuttgartArena => {
+            ((hash >> 22) & 0x3) as usize % fan_count
+        }
+        GrandstandStyle::ZandvoortCoastal => {
+            let bucket = (hash >> 22) & 0xF;
+            let idx = match bucket {
+                0..=7 => 0,
+                8..=10 => 1,
+                11..=13 => 2,
+                _ => 3,
+            };
+            idx % fan_count
+        }
+    }
+}
+
 pub(super) fn collect_stand_crowd<'a>(
     stand_idx: usize,
     p: &GrandstandPlacement,
@@ -89,7 +107,7 @@ pub(super) fn collect_stand_crowd<'a>(
                 let jitter_z = (((hash >> 12) & 0xF) as f32 / 15.0 - 0.5) * 0.16;
                 let scale_y = 0.88 + (((hash >> 16) & 0xF) as f32 / 15.0) * 0.22;
                 let phase_idx = ((hash >> 20) & 0x3) as usize;
-                let color_idx = ((hash >> 22) & 0x3) as usize % fan_count;
+                let color_idx = select_fan_color_index(p.style, hash, fan_count);
 
                 if phase_bodies[phase_idx].is_empty() {
                     phase_bodies[phase_idx] = vec![Vec::new(); fan_count];
@@ -165,18 +183,35 @@ pub(super) fn compute_flag_specs(
     m: &StandMetrics,
     fan_count: usize,
 ) -> Vec<FlagSpawnSpec> {
-    let num_flags = if p.is_main { 4 } else { 2 };
+    let num_flags: usize = match (p.style, p.is_main) {
+        (GrandstandStyle::ZandvoortCoastal, true) => 6,
+        (GrandstandStyle::ZandvoortCoastal, false) | (_, true) => 4,
+        (_, false) => 2,
+    };
     (0..num_flags)
         .map(|f_idx| {
-            let fx = -p.length * 0.36
-                + (f_idx as f32 / (num_flags - 1).max(1) as f32) * (p.length * 0.72);
-            let fz = m.front_z - 0.55;
-            let fy = m.plinth_h + 0.95;
+            let fx = -p.length * 0.38
+                + (f_idx as f32 / (num_flags - 1).max(1) as f32) * (p.length * 0.76);
+            let (fy, fz) =
+                if p.style == GrandstandStyle::ZandvoortCoastal && !f_idx.is_multiple_of(2) {
+                    let tier = p.tiers / 2;
+                    let ty = m.plinth_h + (tier as f32 + 0.5) * m.tier_rise + 0.35;
+                    let tz = m.front_z - 1.1 - (tier as f32 + 0.5) * m.tier_run;
+                    (ty, tz)
+                } else {
+                    (m.plinth_h + 0.95, m.front_z - 0.55)
+                };
+
+            let color_idx = if p.style == GrandstandStyle::ZandvoortCoastal && f_idx % 3 != 2 {
+                0
+            } else {
+                (stand_idx + f_idx) % fan_count
+            };
 
             FlagSpawnSpec {
                 pole_tf: base_tf * Transform::from_xyz(fx, fy + 0.95, fz),
                 pennant_tf: base_tf * Transform::from_xyz(fx + 0.48, fy + 1.68, fz),
-                color_idx: (stand_idx + f_idx) % fan_count,
+                color_idx,
                 phase: stand_idx as f32 * 1.3 + f_idx as f32 * 1.7,
             }
         })
@@ -281,7 +316,7 @@ mod tests {
             has_vip_suites: is_main,
             has_jumbotron: is_main,
             is_main,
-            is_arena_pavilion: false,
+            style: GrandstandStyle::Standard,
         }
     }
 
@@ -327,6 +362,53 @@ mod tests {
         assert_eq!(
             compute_flash_specs(1, &corner, Transform::IDENTITY, &m_corner).len(),
             3
+        );
+    }
+
+    #[test]
+    fn coastal_crowd_favors_orange_and_spawns_extra_flags() {
+        let mut orange_count = 0usize;
+        let samples = 64u32;
+        for i in 0..samples {
+            let h = hash_u32(i.wrapping_mul(2_654_435_761));
+            if select_fan_color_index(GrandstandStyle::ZandvoortCoastal, h, 4) == 0 {
+                orange_count += 1;
+            }
+            assert_eq!(
+                select_fan_color_index(GrandstandStyle::Standard, h, 4),
+                ((h >> 22) & 0x3) as usize
+            );
+        }
+        assert!(
+            orange_count > (samples as usize) / 3,
+            "expected plurality of orange fans, got {orange_count}/{samples}"
+        );
+
+        let mut coastal_main = test_stand(true);
+        coastal_main.style = GrandstandStyle::ZandvoortCoastal;
+        let mut coastal_corner = test_stand(false);
+        coastal_corner.style = GrandstandStyle::ZandvoortCoastal;
+        assert_eq!(
+            compute_flag_specs(
+                0,
+                &coastal_main,
+                Transform::IDENTITY,
+                &StandMetrics::from_placement(&coastal_main),
+                4
+            )
+            .len(),
+            6
+        );
+        assert_eq!(
+            compute_flag_specs(
+                1,
+                &coastal_corner,
+                Transform::IDENTITY,
+                &StandMetrics::from_placement(&coastal_corner),
+                4
+            )
+            .len(),
+            4
         );
     }
 }
