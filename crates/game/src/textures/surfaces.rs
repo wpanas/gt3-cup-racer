@@ -302,6 +302,42 @@ pub fn generate_weathered_curb_map(size: usize) -> Image {
     make_repeating_image(size, TextureFormat::Rgba8UnormSrgb, albedo)
 }
 
+/// Generates a tileable galvanized-steel wire-mesh texture for trackside catch-fencing.
+pub fn generate_catch_fence_mesh_texture(size: usize) -> Image {
+    let mut data = vec![0u8; size * size * 4];
+    let primary_step = (size / 8).max(4);
+    let secondary_step = (primary_step / 2).max(2);
+
+    for y in 0..size {
+        let ym = y % primary_step;
+        let ys = y % secondary_step;
+        let primary_y = ym < 2;
+        let secondary_y = ys == 0;
+        for x in 0..size {
+            let xm = x % primary_step;
+            let xs = x % secondary_step;
+            let primary_x = xm < 2;
+            let secondary_x = xs == 0;
+
+            let (r, g, b, a) = if primary_x || primary_y {
+                (196u8, 203u8, 212u8, 215u8)
+            } else if secondary_x || secondary_y {
+                (178u8, 185u8, 194u8, 115u8)
+            } else {
+                (142u8, 150u8, 160u8, 16u8)
+            };
+
+            let idx = (y * size + x) * 4;
+            data[idx] = r;
+            data[idx + 1] = g;
+            data[idx + 2] = b;
+            data[idx + 3] = a;
+        }
+    }
+
+    make_repeating_image(size, TextureFormat::Rgba8UnormSrgb, data)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -440,5 +476,32 @@ mod tests {
             max_nx - min_nx > 12,
             "Wind-rippled sand normal map should have noticeable X slope variation (min={min_nx}, max={max_nx})"
         );
+    }
+
+    #[test]
+    fn catch_fence_mesh_texture_has_repeating_wire_grid_and_translucent_cells() {
+        let img = generate_catch_fence_mesh_texture(128);
+        assert_eq!(img.texture_descriptor.size.width, 128);
+        assert_eq!(img.texture_descriptor.size.height, 128);
+        let bytes = img.data.as_ref().unwrap();
+        assert_eq!(bytes.len(), 128 * 128 * 4);
+        assert!(matches!(
+            img.sampler,
+            bevy::image::ImageSampler::Descriptor(ref desc)
+                if desc.address_mode_u == bevy::image::ImageAddressMode::Repeat
+                    && desc.address_mode_v == bevy::image::ImageAddressMode::Repeat
+        ));
+
+        let mut wire_pixels = 0usize;
+        let mut open_pixels = 0usize;
+        for px in bytes.as_chunks::<4>().0 {
+            if px[3] >= 200 {
+                wire_pixels += 1;
+            } else if px[3] <= 24 {
+                open_pixels += 1;
+            }
+        }
+        assert!(wire_pixels > 0, "expected primary wire pixels");
+        assert!(open_pixels > wire_pixels, "expected mostly open cells");
     }
 }
