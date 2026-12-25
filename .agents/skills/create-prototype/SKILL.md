@@ -35,7 +35,8 @@ Use this procedure when exploring ambitious visual or content ideas before writi
    - Register or update the prototype row in `docs/prototypes/README.md`.
 
 4. **Handoff to implementation when ready**:
-   - When the user decides to build a prototype, hand off to the appropriate implementation skills:
+   - When the user decides to build a prototype, hand off to the appropriate planning and implementation skills:
+     - `.agents/skills/plan-prototype/SKILL.md` for breaking an archived concept into a codebase-verified phased implementation plan.
      - `.agents/skills/add-track/SKILL.md` for circuit geometry and `BotDriver` validation.
      - `.agents/skills/add-atmosphere/SKILL.md` for `AtmospherePreset`, `AtmosphereProfile`, HDR IBL, sky, and shaders.
      - `.agents/skills/add-hud-element/SKILL.md` for HUD additions.
