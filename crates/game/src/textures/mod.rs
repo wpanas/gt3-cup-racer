@@ -12,9 +12,9 @@ pub use sprites::{
     generate_light_pool_texture, generate_soft_puff_texture, generate_wet_mist_texture,
 };
 pub use surfaces::{
-    generate_coastal_dune_sand_maps, generate_dry_asphalt_maps, generate_forest_floor_grass_maps,
-    generate_mowed_grass_maps, generate_raked_gravel_maps, generate_weathered_curb_map,
-    generate_wet_asphalt_maps,
+    generate_catch_fence_mesh_texture, generate_coastal_dune_sand_maps, generate_dry_asphalt_maps,
+    generate_forest_floor_grass_maps, generate_mowed_grass_maps, generate_raked_gravel_maps,
+    generate_weathered_curb_map, generate_wet_asphalt_maps,
 };
 
 /// Procedural PBR terrain surface variant used for terrain and track shoulders.
