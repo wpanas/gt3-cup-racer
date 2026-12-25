@@ -2,6 +2,7 @@
 
 mod arena;
 mod barriers;
+mod dunes;
 mod floodlights;
 mod footbridges;
 mod forest;
