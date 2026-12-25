@@ -2,7 +2,7 @@
 
 This directory stores visual concept prototypes generated and refined before full simulation, shader, and rendering implementation. Each folder holds a concept render (`concept.jpg`, plus optional `v2.jpg` / `v3.jpg` iterations) alongside a concise spec covering layout, graphical effects, and engine considerations.
 
-Use the [create-prototype skill](../../.agents/skills/create-prototype/SKILL.md) to generate new prototypes or iterate on existing ones.
+Use the [create-prototype skill](../../.agents/skills/create-prototype/SKILL.md) to generate new prototypes or iterate on existing ones, and the [plan-prototype skill](../../.agents/skills/plan-prototype/SKILL.md) to break an approved concept into a phased implementation plan.
 
 | Prototype | Status | Target Circuit & Atmosphere | Key Visual Features | Preview |
 | --- | --- | --- | --- | --- |
