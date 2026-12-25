@@ -274,185 +274,6 @@ pub(super) fn spawn_sector_gantries(
     }
 }
 
-fn spawn_pit_apron_and_bays(
-    parent: &mut ChildSpawnerCommands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-) {
-    let pit_apron_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.11, 0.12, 0.15),
-        perceptual_roughness: 0.34,
-        reflectance: 0.55,
-        ..default()
-    });
-    let pit_line_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.95, 0.78, 0.18),
-        emissive: LinearRgba::rgb(0.8, 0.55, 0.08),
-        ..default()
-    });
-    let concrete_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.45, 0.47, 0.52),
-        perceptual_roughness: 0.82,
-        ..default()
-    });
-    let warm_pit_glow = materials.add(StandardMaterial {
-        base_color: Color::srgb(1.0, 0.86, 0.62),
-        emissive: LinearRgba::rgb(5.5, 3.6, 1.8),
-        ..default()
-    });
-
-    parent.spawn((
-        Mesh3d(meshes.add(Cuboid::new(66.0, 0.04, 10.0))),
-        MeshMaterial3d(pit_apron_mat),
-        Transform::from_xyz(0.0, -0.02, -8.5),
-        NotShadowCaster,
-    ));
-    parent.spawn((
-        Mesh3d(meshes.add(Cuboid::new(64.0, 0.02, 0.18))),
-        MeshMaterial3d(pit_line_mat.clone()),
-        Transform::from_xyz(0.0, 0.01, -12.6),
-        NotShadowCaster,
-    ));
-    let divider_mesh = meshes.add(Cuboid::new(6.8, 0.02, 0.14));
-    let bay_glow = meshes.add(Cuboid::new(6.4, 2.7, 0.25));
-    for bay in 0..6 {
-        let x = -22.5 + bay as f32 * 9.0;
-        parent.spawn((
-            Mesh3d(divider_mesh.clone()),
-            MeshMaterial3d(pit_line_mat.clone()),
-            Transform::from_xyz(x, 0.01, -6.2),
-            NotShadowCaster,
-        ));
-        parent.spawn((
-            Mesh3d(bay_glow.clone()),
-            MeshMaterial3d(warm_pit_glow.clone()),
-            Transform::from_xyz(x, 1.5, -4.08),
-        ));
-    }
-    parent.spawn((
-        Mesh3d(meshes.add(Cuboid::new(56.0, 4.4, 8.2))),
-        MeshMaterial3d(concrete_mat),
-        Transform::from_xyz(0.0, 2.2, 0.0),
-    ));
-}
-
-fn spawn_pit_roof_haulers_and_tower(
-    parent: &mut ChildSpawnerCommands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-) {
-    let roof_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.11, 0.13, 0.18),
-        metallic: 0.48,
-        perceptual_roughness: 0.38,
-        ..default()
-    });
-    let tower_cyan_led = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.25, 0.90, 1.0),
-        emissive: LinearRgba::rgb(0.8, 4.8, 6.8),
-        ..default()
-    });
-    let tower_red_led = materials.add(StandardMaterial {
-        base_color: Color::srgb(1.0, 0.22, 0.18),
-        emissive: LinearRgba::rgb(6.5, 0.8, 0.6),
-        ..default()
-    });
-    let truck_white_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.86, 0.88, 0.92),
-        metallic: 0.3,
-        perceptual_roughness: 0.38,
-        ..default()
-    });
-    let truck_red_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.82, 0.14, 0.16),
-        metallic: 0.4,
-        perceptual_roughness: 0.35,
-        ..default()
-    });
-
-    parent.spawn((
-        Mesh3d(meshes.add(Cuboid::new(58.0, 0.4, 11.2))),
-        MeshMaterial3d(roof_mat.clone()),
-        Transform::from_xyz(0.0, 4.6, -1.0),
-    ));
-    parent.spawn((
-        Mesh3d(meshes.add(Cuboid::new(57.8, 0.22, 0.24))),
-        MeshMaterial3d(tower_red_led.clone()),
-        Transform::from_xyz(0.0, 4.7, -6.55),
-    ));
-
-    let truck_mesh = meshes.add(Cuboid::new(11.5, 3.2, 2.6));
-    for (ti, tx) in [-18.0f32, -2.0, 14.0].iter().enumerate() {
-        let mat = if ti == 1 {
-            truck_red_mat.clone()
-        } else {
-            truck_white_mat.clone()
-        };
-        parent.spawn((
-            Mesh3d(truck_mesh.clone()),
-            MeshMaterial3d(mat),
-            Transform::from_xyz(*tx, 1.6, 8.5),
-        ));
-    }
-
-    parent.spawn((
-        Mesh3d(meshes.add(Cuboid::new(5.6, 13.8, 5.6))),
-        MeshMaterial3d(roof_mat),
-        Transform::from_xyz(33.5, 6.9, 0.2),
-    ));
-    let band_mesh = meshes.add(Cuboid::new(5.85, 0.36, 5.85));
-    for band in 0..4 {
-        parent.spawn((
-            Mesh3d(band_mesh.clone()),
-            MeshMaterial3d(tower_cyan_led.clone()),
-            Transform::from_xyz(33.5, 6.4 + band as f32 * 1.9, 0.2),
-        ));
-    }
-    parent.spawn((
-        Mesh3d(meshes.add(Cuboid::new(5.9, 0.45, 5.9))),
-        MeshMaterial3d(tower_red_led),
-        Transform::from_xyz(33.5, 13.7, 0.2),
-    ));
-}
-
-/// Spawns the illuminated GT3 pit garages, pit-lane apron, team haulers, and timing tower.
-pub(super) fn spawn_pit_complex(
-    commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    track: &Track,
-) {
-    if track.samples.is_empty() {
-        return;
-    }
-    let s0 = &track.samples[0];
-    let pit_check_pos = s0.pos + s0.tangent * 10.0 - s0.normal * 23.0;
-    let pit_check = track.project_point(pit_check_pos);
-    if pit_check.lateral.abs() < pit_check.barrier_offset + 3.0 {
-        return;
-    }
-
-    let pit_pos = s0.pos + s0.tangent * 8.0 - s0.normal * 23.5;
-    let pit_y = track.terrain_height_at(pit_pos);
-    let pit_rot = Quat::from_rotation_y(track.start_heading());
-    if track.id == sim::TrackId::StuttgartCupRing.id() {
-        super::arena::spawn_stuttgart_pit_complex(
-            commands, meshes, materials, pit_pos, pit_y, pit_rot,
-        );
-        return;
-    }
-    commands
-        .spawn((
-            crate::TrackSceneEntity,
-            Transform::from_xyz(pit_pos.x, pit_y, pit_pos.y).with_rotation(pit_rot),
-            Visibility::default(),
-        ))
-        .with_children(|parent| {
-            spawn_pit_apron_and_bays(parent, meshes, materials);
-            spawn_pit_roof_haulers_and_tower(parent, meshes, materials);
-        });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -486,15 +307,14 @@ mod tests {
                     spawn_track_markings(&mut commands, &mut meshes, &mut materials, &track);
                     spawn_start_gantry(&mut commands, &mut meshes, &mut materials, &track);
                     spawn_sector_gantries(&mut commands, &mut meshes, &mut materials, &track);
-                    spawn_pit_complex(&mut commands, &mut meshes, &mut materials, &track);
                 },
             )
             .expect("system should run");
 
         let mesh_entities = world.query::<&Mesh3d>().iter(&world).count();
         assert!(
-            mesh_entities > 30,
-            "expected >30 structure mesh entities, got {mesh_entities}"
+            mesh_entities > 10,
+            "expected >10 structure mesh entities, got {mesh_entities}"
         );
     }
 }

@@ -5,6 +5,27 @@ use std::f32::consts::PI;
 use bevy::prelude::*;
 use sim::Track;
 
+/// Visual architectural style for a circuit grandstand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GrandstandStyle {
+    Standard,
+    StuttgartArena,
+    ZandvoortCoastal,
+}
+
+impl GrandstandStyle {
+    /// Selects the grandstand style for a circuit and stand role.
+    pub fn for_track(track_id: &str, is_main: bool) -> Self {
+        if track_id == sim::TrackId::Zandvoort.id() {
+            Self::ZandvoortCoastal
+        } else if is_main && track_id == sim::TrackId::StuttgartCupRing.id() {
+            Self::StuttgartArena
+        } else {
+            Self::Standard
+        }
+    }
+}
+
 /// Placement specification for a circuit grandstand.
 #[derive(Debug, Clone, Copy)]
 pub struct GrandstandPlacement {
@@ -16,7 +37,7 @@ pub struct GrandstandPlacement {
     pub has_vip_suites: bool,
     pub has_jumbotron: bool,
     pub is_main: bool,
-    pub is_arena_pavilion: bool,
+    pub style: GrandstandStyle,
 }
 
 /// Cached grandstand placements for the active track.
@@ -45,7 +66,7 @@ pub fn compute_grandstand_placements(track: &Track) -> Vec<GrandstandPlacement> 
             has_vip_suites: true,
             has_jumbotron: true,
             is_main: true,
-            is_arena_pavilion: track.id == sim::TrackId::StuttgartCupRing.id(),
+            style: GrandstandStyle::for_track(&track.id, true),
         });
     }
 
@@ -87,7 +108,7 @@ pub fn compute_grandstand_placements(track: &Track) -> Vec<GrandstandPlacement> 
                 has_vip_suites: false,
                 has_jumbotron,
                 is_main: false,
-                is_arena_pavilion: false,
+                style: GrandstandStyle::for_track(&track.id, false),
             });
         }
     }
@@ -309,19 +330,32 @@ mod tests {
                 "Zandvoort grandstand {i} at {:?} lacks clearance",
                 p.pos
             );
-            assert!(
-                !p.is_arena_pavilion,
-                "Zandvoort grandstand {i} should not be an arena pavilion"
+            assert_eq!(
+                p.style,
+                GrandstandStyle::ZandvoortCoastal,
+                "Zandvoort grandstand {i} should use ZandvoortCoastal style"
             );
         }
     }
 
     #[test]
-    fn arena_pavilion_flag_is_set_only_for_stuttgart_main_stand() {
+    fn arena_pavilion_style_is_set_only_for_stuttgart_main_stand() {
         let stuttgart = Track::stuttgart_cup_ring();
         let stands = compute_grandstand_placements(&stuttgart);
-        let main_count = stands.iter().filter(|p| p.is_arena_pavilion).count();
-        assert_eq!(main_count, 1);
-        assert!(stands.iter().find(|p| p.is_main).unwrap().is_arena_pavilion);
+        let arena_count = stands
+            .iter()
+            .filter(|p| p.style == GrandstandStyle::StuttgartArena)
+            .count();
+        assert_eq!(arena_count, 1);
+        assert_eq!(
+            stands.iter().find(|p| p.is_main).unwrap().style,
+            GrandstandStyle::StuttgartArena
+        );
+        assert!(
+            stands
+                .iter()
+                .filter(|p| !p.is_main)
+                .all(|p| p.style == GrandstandStyle::Standard)
+        );
     }
 }
