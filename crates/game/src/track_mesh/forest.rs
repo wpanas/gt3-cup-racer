@@ -21,6 +21,8 @@ pub(super) fn spawn_pine_groves(
     }
     if track.id == sim::TrackId::StuttgartCupRing.id() {
         spawn_black_forest_canopy(commands, meshes, materials, track);
+    } else if track.id == sim::TrackId::Zandvoort.id() {
+        super::dunes::spawn_coastal_dune_dressing(commands, meshes, materials, track);
     } else {
         spawn_standard_pine_groves(commands, meshes, materials, track);
     }
@@ -129,8 +131,8 @@ struct TreeInstance {
     shade_idx: usize,
 }
 
-struct ExclusionContext {
-    grandstands: Vec<GrandstandPlacement>,
+pub(super) struct ExclusionContext {
+    pub(super) grandstands: Vec<GrandstandPlacement>,
     footbridges: Vec<super::footbridges::FootbridgePlacement>,
     pit_origin: Vec2,
     pit_cos: f32,
@@ -139,7 +141,7 @@ struct ExclusionContext {
 }
 
 impl ExclusionContext {
-    fn from_track(track: &Track) -> Self {
+    pub(super) fn from_track(track: &Track) -> Self {
         let s0 = &track.samples[0];
         let pit_origin = s0.pos + s0.tangent * 8.0 - s0.normal * 23.5;
         let pit_yaw = track.start_heading();
@@ -171,7 +173,7 @@ impl ExclusionContext {
         }
     }
 
-    fn is_clear(&self, track: &Track, pos: Vec2) -> bool {
+    pub(super) fn is_clear(&self, track: &Track, pos: Vec2) -> bool {
         let proj = track.project_point(pos);
         if proj.lateral.abs() < proj.barrier_offset + 4.2 {
             return false;
@@ -190,7 +192,7 @@ impl ExclusionContext {
             .all(|&tower| tower.distance_squared(pos) >= 4.5 * 4.5)
     }
 
-    fn is_near_grandstand(&self, pos: Vec2, margin: f32) -> bool {
+    pub(super) fn is_near_grandstand(&self, pos: Vec2, margin: f32) -> bool {
         self.grandstands.iter().any(|gs| {
             let d = pos - gs.pos;
             let (s, c) = gs.yaw.sin_cos();
@@ -200,7 +202,7 @@ impl ExclusionContext {
         })
     }
 
-    fn is_inside_pit_complex(&self, pos: Vec2) -> bool {
+    pub(super) fn is_inside_pit_complex(&self, pos: Vec2) -> bool {
         let d = pos - self.pit_origin;
         let local_x = d.x * self.pit_cos - d.y * self.pit_sin;
         let local_z = d.x * self.pit_sin + d.y * self.pit_cos;
@@ -209,7 +211,7 @@ impl ExclusionContext {
 }
 
 #[inline]
-fn hash_unit(a: i32, b: i32, seed: u32) -> f32 {
+pub(super) fn hash_unit(a: i32, b: i32, seed: u32) -> f32 {
     let mut x = (a as u32)
         .wrapping_mul(0x9E37_79B9)
         .wrapping_add((b as u32).wrapping_mul(0x85EB_CA6B))
@@ -222,13 +224,13 @@ fn hash_unit(a: i32, b: i32, seed: u32) -> f32 {
     (x & 0x00FF_FFFF) as f32 / 16_777_215.0
 }
 
-struct SpatialTreeGrid {
+pub(super) struct SpatialTreeGrid {
     cell_size: f32,
     cells: HashMap<(i32, i32), Vec<Vec2>>,
 }
 
 impl SpatialTreeGrid {
-    fn new(cell_size: f32) -> Self {
+    pub(super) fn new(cell_size: f32) -> Self {
         Self {
             cell_size,
             cells: HashMap::new(),
@@ -242,7 +244,7 @@ impl SpatialTreeGrid {
         )
     }
 
-    fn try_insert(&mut self, pos: Vec2, min_dist: f32) -> bool {
+    pub(super) fn try_insert(&mut self, pos: Vec2, min_dist: f32) -> bool {
         let (cx, cz) = self.cell_key(pos);
         let min_sq = min_dist * min_dist;
         for dz in -1..=1 {
@@ -397,7 +399,7 @@ fn spawn_black_forest_canopy(
     );
 }
 
-fn fix_cone_normals(mut mesh: Mesh) -> Mesh {
+pub(super) fn fix_cone_normals(mut mesh: Mesh) -> Mesh {
     if let Some(bevy::mesh::VertexAttributeValues::Float32x3(normals)) =
         mesh.attribute_mut(Mesh::ATTRIBUTE_NORMAL)
     {
@@ -498,6 +500,43 @@ mod tests {
             })
             .sum();
 
+        let mut generic_world = make_forest_test_world();
+        let mut generic_track = Track::zandvoort();
+        generic_track.id = "generic_circuit".to_string();
+        generic_world
+            .run_system_once(
+                move |mut c: Commands,
+                      mut m: ResMut<Assets<Mesh>>,
+                      mut mat: ResMut<Assets<StandardMaterial>>| {
+                    spawn_pine_groves(&mut c, &mut m, &mut mat, &generic_track);
+                },
+            )
+            .expect("generic forest should spawn");
+        assert_eq!(
+            generic_world
+                .query::<&Mesh3d>()
+                .iter(&generic_world)
+                .count(),
+            4
+        );
+
+        let generic_verts: usize = generic_world
+            .resource::<Assets<Mesh>>()
+            .iter()
+            .map(|(_, mesh)| {
+                assert_valid_triangle_mesh(mesh);
+                mesh.count_vertices()
+            })
+            .sum();
+
+        assert!(
+            stuttgart_verts > generic_verts * 4,
+            "Expected Stuttgart Black Forest ({stuttgart_verts} verts) to be much denser than standard groves ({generic_verts} verts)"
+        );
+    }
+
+    #[test]
+    fn zandvoort_dispatches_to_coastal_dune_dressing() {
         let mut zandvoort_world = make_forest_test_world();
         let zandvoort = Track::zandvoort();
         zandvoort_world
@@ -508,28 +547,18 @@ mod tests {
                     spawn_pine_groves(&mut c, &mut m, &mut mat, &zandvoort);
                 },
             )
-            .expect("zandvoort forest should spawn");
-        assert_eq!(
-            zandvoort_world
-                .query::<&Mesh3d>()
-                .iter(&zandvoort_world)
-                .count(),
-            4
-        );
-
-        let zandvoort_verts: usize = zandvoort_world
-            .resource::<Assets<Mesh>>()
-            .iter()
-            .map(|(_, mesh)| {
-                assert_valid_triangle_mesh(mesh);
-                mesh.count_vertices()
-            })
-            .sum();
-
+            .expect("zandvoort coastal dune dressing should spawn");
+        let count = zandvoort_world
+            .query::<&Mesh3d>()
+            .iter(&zandvoort_world)
+            .count();
         assert!(
-            stuttgart_verts > zandvoort_verts * 4,
-            "Expected Stuttgart Black Forest ({stuttgart_verts} verts) to be much denser than Zandvoort ({zandvoort_verts} verts)"
+            (6..=10).contains(&count),
+            "expected 6..=10 batched dune meshes, got {count}"
         );
+        for (_, mesh) in zandvoort_world.resource::<Assets<Mesh>>().iter() {
+            assert_valid_triangle_mesh(mesh);
+        }
     }
 
     #[test]
