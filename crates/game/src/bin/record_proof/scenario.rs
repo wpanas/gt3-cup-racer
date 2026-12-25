@@ -139,7 +139,12 @@ impl ProofDriver {
     }
 
     fn debris_input(&self, session: &GameSession) -> CarInput {
-        if self.sim_time >= 5.5 {
+        let cutoff = if session.track.is_visual_test_track() {
+            7.0
+        } else {
+            5.5
+        };
+        if self.sim_time >= cutoff {
             return self.bot.compute_input(session);
         }
 

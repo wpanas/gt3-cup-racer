@@ -20,8 +20,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn build_studio_session() -> sim::GameSession {
-    let track = sim::Track::stuttgart_cup_ring();
+pub(crate) fn build_studio_session(track_id: sim::TrackId) -> sim::GameSession {
+    let track = sim::Track::by_id(track_id);
     let mut session = sim::GameSession::new(track, None);
     let fwd = session.car.forward();
     session.car.pos += fwd * 3.8;

@@ -236,7 +236,7 @@ pub(crate) fn run_snapshot(
 
     let design_name = hot_reload.design.name.clone();
     let spec_label = hot_reload.spec_label();
-    let session = build_studio_session();
+    let session = build_studio_session(cfg.track_id);
     let (mut headless, target_handle) = HeadlessStudioApp::new(tile_w, tile_h, session, hot_reload);
 
     // Step warmup frames without GPU rasterization so world setup and materials initialize cleanly.
@@ -283,6 +283,7 @@ mod tests {
     fn base_cfg() -> CliConfig {
         CliConfig {
             snapshot: true,
+            track_id: sim::TrackId::StuttgartCupRing,
             spec: None,
             angle: None,
             brakes: BrakeOverride::Auto,

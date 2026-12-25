@@ -90,7 +90,7 @@ Headless max-720p video proof recorder for GT3 Cup Racer.
 Options:
   --scenario <name>   race | oversteer | ghost-finish | showcase | wall-impact | off-track | curb-cut | debris | loading | pause | pause-tracks | aerial (default: race)
   --track <id>        Circuit id or name (default: stuttgart_cup_ring)
-  --atmosphere <id>   night_rain | golden_morning (default: track default)
+  --atmosphere <id>   night_rain | golden_morning | test_neutral (default: track default)
   --duration <secs>   Capture duration in seconds, 0.1..=180 (default: 10.0)
   --skip <secs>       Fast-forward simulation seconds before recording (default: 0.0)
   --width <px>        Video width, clamped 320..=1280 and even (default: 1280)
@@ -180,8 +180,9 @@ impl RawArgs {
             }
             "--track" => {
                 let val = next_arg_value(iter, flag)?;
-                self.track_id = TrackId::parse(&val).ok_or_else(|| {
-                    let available: Vec<&str> = TrackId::ALL.iter().map(|t| t.id()).collect();
+                self.track_id = TrackId::parse_including_test(&val).ok_or_else(|| {
+                    let available: Vec<&str> =
+                        TrackId::ALL_INCLUDING_TEST.iter().map(|t| t.id()).collect();
                     format!(
                         "Unknown --track '{val}'. Available: {}",
                         available.join(", ")
@@ -190,9 +191,11 @@ impl RawArgs {
             }
             "--atmosphere" => {
                 let val = next_arg_value(iter, flag)?;
-                let parsed = AtmospherePreset::parse(&val).ok_or_else(|| {
-                    let available: Vec<&str> =
-                        AtmospherePreset::ALL.iter().map(|p| p.id()).collect();
+                let parsed = AtmospherePreset::parse_including_test(&val).ok_or_else(|| {
+                    let available: Vec<&str> = AtmospherePreset::ALL_INCLUDING_TEST
+                        .iter()
+                        .map(|p| p.id())
+                        .collect();
                     format!(
                         "Unknown --atmosphere '{val}'. Available: {}",
                         available.join(", ")
@@ -424,6 +427,11 @@ mod tests {
                 .ok_or_else(|| "expected Some(CliConfig)".to_string())?;
         assert_eq!(override_rain.track_id, TrackId::Zandvoort);
         assert_eq!(override_rain.atmosphere, AtmospherePreset::NightRain);
+
+        let proving = parse_args_from(["--track", "proving_ground"])?
+            .ok_or_else(|| "expected Some(CliConfig)".to_string())?;
+        assert_eq!(proving.track_id, TrackId::ProvingGround);
+        assert_eq!(proving.atmosphere, AtmospherePreset::TestNeutral);
         Ok(())
     }
 

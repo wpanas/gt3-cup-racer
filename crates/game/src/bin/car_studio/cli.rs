@@ -4,6 +4,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use std::path::PathBuf;
 
 use bevy::prelude::Vec3;
+use sim::TrackId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StudioAngle {
@@ -122,6 +123,7 @@ impl BrakeOverride {
 #[derive(Debug, Clone)]
 pub(crate) struct CliConfig {
     pub(crate) snapshot: bool,
+    pub(crate) track_id: TrackId,
     pub(crate) spec: Option<PathBuf>,
     pub(crate) angle: Option<StudioAngle>,
     pub(crate) brakes: BrakeOverride,
@@ -139,6 +141,7 @@ Interactive live-reloading car design studio & headless PNG contact-sheet render
 
 Options:
   --snapshot          Run headless PNG capture and exit (implied by --angle)
+  --track <id>        Circuit id or name (default: stuttgart_cup_ring)
   --spec <path>       Load custom CarDesign JSON instead of assets/car_design.json
   --angle <name>      Single angle PNG: front34 | rear34 | side | front | rear | top
   --brakes <mode>     auto | on | off (default: auto; turns on for 'rear' angle)
@@ -159,6 +162,7 @@ pub(crate) fn parse_args_from(
 ) -> Result<Option<CliConfig>, String> {
     let mut cfg = CliConfig {
         snapshot: false,
+        track_id: TrackId::StuttgartCupRing,
         spec: None,
         angle: None,
         brakes: BrakeOverride::Auto,
@@ -176,6 +180,14 @@ pub(crate) fn parse_args_from(
                 return Ok(None);
             }
             "--snapshot" => cfg.snapshot = true,
+            "--track" => {
+                let v = iter.next().ok_or("Missing value for --track")?;
+                cfg.track_id = TrackId::parse_including_test(&v).ok_or_else(|| {
+                    let available: Vec<&str> =
+                        TrackId::ALL_INCLUDING_TEST.iter().map(|t| t.id()).collect();
+                    format!("Unknown --track '{v}'. Available: {}", available.join(", "))
+                })?;
+            }
             "--spec" => {
                 let v = iter.next().ok_or("Missing value for --spec")?;
                 cfg.spec = Some(PathBuf::from(v));
@@ -259,11 +271,21 @@ mod tests {
         .expect("args should parse")
         .expect("not help");
         assert!(cfg.snapshot);
+        assert_eq!(cfg.track_id, TrackId::StuttgartCupRing);
         assert_eq!(cfg.angle, Some(StudioAngle::Rear34));
         assert_eq!(cfg.brakes, BrakeOverride::On);
         assert_eq!(cfg.steer_deg, Some(35.0));
         assert_eq!(cfg.width, Some(800));
         assert_eq!(cfg.height, Some(600));
+    }
+
+    #[test]
+    fn track_flag_accepts_proving_ground_and_rejects_unknown() {
+        let cfg = parse_args_from(args(&["--track", "proving_ground"]))
+            .expect("args should parse")
+            .expect("not help");
+        assert_eq!(cfg.track_id, TrackId::ProvingGround);
+        assert!(parse_args_from(args(&["--track", "unknown"])).is_err());
     }
 
     #[test]

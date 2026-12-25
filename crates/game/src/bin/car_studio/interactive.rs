@@ -29,7 +29,7 @@ const ANGLE_KEYS: [(KeyCode, KeyCode, StudioAngle); 6] = [
 ];
 
 pub(crate) fn run_interactive(cfg: CliConfig, hot_reload: CarDesignHotReload) {
-    let session = build_studio_session();
+    let session = build_studio_session(cfg.track_id);
 
     let mut app = App::new();
     configure_scene_resources(&mut app, session);
