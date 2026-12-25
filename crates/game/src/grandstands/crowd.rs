@@ -281,6 +281,7 @@ mod tests {
             has_vip_suites: is_main,
             has_jumbotron: is_main,
             is_main,
+            is_arena_pavilion: false,
         }
     }
 

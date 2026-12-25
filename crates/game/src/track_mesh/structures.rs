@@ -435,6 +435,12 @@ pub(super) fn spawn_pit_complex(
     let pit_pos = s0.pos + s0.tangent * 8.0 - s0.normal * 23.5;
     let pit_y = track.terrain_height_at(pit_pos);
     let pit_rot = Quat::from_rotation_y(track.start_heading());
+    if track.id == sim::TrackId::StuttgartCupRing.id() {
+        super::arena::spawn_stuttgart_pit_complex(
+            commands, meshes, materials, pit_pos, pit_y, pit_rot,
+        );
+        return;
+    }
     commands
         .spawn((
             crate::TrackSceneEntity,

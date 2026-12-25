@@ -10,6 +10,8 @@ pub(super) struct GrandstandMaterials {
     pub dark_steel: Handle<StandardMaterial>,
     pub roof: Handle<StandardMaterial>,
     pub glass_railing: Handle<StandardMaterial>,
+    pub roof_glass: Handle<StandardMaterial>,
+    pub amber_bay: Handle<StandardMaterial>,
     pub vip_glow: Handle<StandardMaterial>,
     pub red_accent: Handle<StandardMaterial>,
     pub canopy_light: Handle<StandardMaterial>,
@@ -57,6 +59,20 @@ impl GrandstandMaterials {
                 metallic: 0.15,
                 perceptual_roughness: 0.12,
                 reflectance: 0.8,
+                ..default()
+            }),
+            roof_glass: materials.add(StandardMaterial {
+                base_color: Color::srgba(0.24, 0.34, 0.46, 0.48),
+                alpha_mode: AlphaMode::Blend,
+                metallic: 0.25,
+                perceptual_roughness: 0.14,
+                reflectance: 0.85,
+                ..default()
+            }),
+            amber_bay: materials.add(StandardMaterial {
+                base_color: Color::srgb(1.0, 0.80, 0.48),
+                emissive: LinearRgba::rgb(4.4, 2.5, 0.85),
+                perceptual_roughness: 0.22,
                 ..default()
             }),
             vip_glow: materials.add(StandardMaterial {

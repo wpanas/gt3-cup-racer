@@ -2,6 +2,7 @@
 
 mod animation;
 mod architecture;
+mod arena;
 mod banner;
 mod crowd;
 mod materials;
@@ -59,6 +60,9 @@ pub fn spawn_grandstands(
             append_stand_architecture(&mut batches, &unit_box, p, base_tf, &metrics)
         {
             spawn_main_stand_light(commands, light_world);
+            if p.is_arena_pavilion {
+                arena::spawn_arena_concourse_lights(commands, base_tf, p, &metrics);
+            }
         }
 
         spawn_stand_crowd(

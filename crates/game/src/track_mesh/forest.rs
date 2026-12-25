@@ -131,6 +131,7 @@ struct TreeInstance {
 
 struct ExclusionContext {
     grandstands: Vec<GrandstandPlacement>,
+    footbridges: Vec<super::footbridges::FootbridgePlacement>,
     pit_origin: Vec2,
     pit_cos: f32,
     pit_sin: f32,
@@ -162,6 +163,7 @@ impl ExclusionContext {
 
         Self {
             grandstands: crate::grandstands::compute_grandstand_placements(track),
+            footbridges: super::footbridges::compute_footbridge_placements(track),
             pit_origin,
             pit_cos,
             pit_sin,
@@ -176,6 +178,7 @@ impl ExclusionContext {
         }
         if crate::grandstands::is_inside_any_grandstand_footprint_in(&self.grandstands, pos)
             || self.is_near_grandstand(pos, 3.5)
+            || super::footbridges::is_inside_any_footbridge_footprint(&self.footbridges, pos)
         {
             return false;
         }
