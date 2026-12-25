@@ -1,7 +1,7 @@
 //! Procedural PBR track surface textures, particle sprites, and HDR night-stadium IBL cubemaps.
 
 mod env_map;
-mod noise;
+pub(crate) mod noise;
 mod sprites;
 mod surfaces;
 

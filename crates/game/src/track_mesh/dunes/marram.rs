@@ -101,7 +101,10 @@ fn push_tuft_cluster(
         let ang = hash_unit(k as i32, spec.count as i32, spec.seed + 1) * std::f32::consts::TAU;
         let rad = 0.6 + hash_unit(k as i32, spec.count as i32, spec.seed + 2) * spec.max_radius;
         let pos = spec.center + Vec2::new(ang.cos(), ang.sin()) * rad;
-        if !exclusions.is_clear(track, pos) || !grid.try_insert(pos, 1.05) {
+        if !exclusions.is_clear(track, pos)
+            || crate::track_mesh::coastline::signed_distance_to_shore(pos) < 10.0
+            || !grid.try_insert(pos, 1.05)
+        {
             continue;
         }
         let xz_scale = 1.10 + hash_unit(k as i32, 19, spec.seed + 3) * 0.95;
@@ -208,7 +211,10 @@ pub(super) fn collect_marram_tufts(
                 .wrapping_add((pt_idx as u32) * 19);
             let ang = hash_unit(run_idx as i32, pt_idx as i32, seed) * std::f32::consts::TAU;
             let pos = pt + Vec2::new(ang.cos(), ang.sin()) * 0.65;
-            if exclusions.is_clear(track, pos) && grid.try_insert(pos, 1.05) {
+            if exclusions.is_clear(track, pos)
+                && crate::track_mesh::coastline::signed_distance_to_shore(pos) >= 10.0
+                && grid.try_insert(pos, 1.05)
+            {
                 tufts.push(TuftInstance {
                     pos,
                     xz_scale: 0.78 + hash_unit(pt_idx as i32, 3, seed + 1) * 0.42,

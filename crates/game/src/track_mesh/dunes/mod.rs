@@ -65,6 +65,7 @@ fn collect_coastal_scrub(track: &Track, exclusions: &ExclusionContext) -> Vec<Sc
             sample.pos + sample.normal * (side * (sample.barrier_offset_for_side(side) + offset));
         if !exclusions.is_clear(track, pos)
             || exclusions.is_near_grandstand(pos, 5.0)
+            || crate::track_mesh::coastline::signed_distance_to_shore(pos) < 10.0
             || !grid.try_insert(pos, 14.0)
         {
             continue;
@@ -219,6 +220,10 @@ mod tests {
             assert!(
                 !exclusions.is_inside_pit_complex(p),
                 "dune prop inside pit complex at {p:?}"
+            );
+            assert!(
+                crate::track_mesh::coastline::signed_distance_to_shore(p) >= 10.0,
+                "dune prop too close to shoreline at {p:?}"
             );
         }
     }

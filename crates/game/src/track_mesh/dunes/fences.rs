@@ -37,7 +37,8 @@ pub(super) fn collect_sand_fence_runs(
             let proj = track.project_point(pos);
             let clear = exclusions.is_clear(track, pos)
                 && proj.lateral.abs() >= proj.barrier_offset + 6.0
-                && !exclusions.is_near_grandstand(pos, 5.0);
+                && !exclusions.is_near_grandstand(pos, 5.0)
+                && crate::track_mesh::coastline::signed_distance_to_shore(pos) >= 10.0;
 
             if clear {
                 current.push(pos);
