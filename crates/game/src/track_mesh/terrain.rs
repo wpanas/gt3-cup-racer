@@ -9,19 +9,119 @@ use bevy::{
 use sim::Track;
 
 use super::ribbon::RibbonBuffers;
-use crate::textures::{GrassTextureKind, TrackPbrTextures};
+use crate::textures::{TerrainSurfaceKind, TrackPbrTextures};
 
-/// Selects the procedural grass texture variant for the given circuit.
-pub(super) fn grass_texture_kind_for_track(track: &Track) -> GrassTextureKind {
+/// Selects the procedural terrain surface variant for the given circuit.
+pub(super) fn terrain_surface_kind_for_track(track: &Track) -> TerrainSurfaceKind {
     if track.id == sim::TrackId::StuttgartCupRing.id() {
-        GrassTextureKind::ForestFloor
+        TerrainSurfaceKind::ForestFloor
+    } else if track.id == sim::TrackId::Zandvoort.id() {
+        TerrainSurfaceKind::CoastalSandDunes
     } else {
-        GrassTextureKind::MowedStadium
+        TerrainSurfaceKind::MowedStadium
     }
 }
 
 #[inline]
-pub(super) fn terrain_vertex_color(h: f32, normal: Vec3, min_e: f32, elev_span: f32) -> [f32; 4] {
+fn hash2_world(ix: i32, iy: i32, seed: u32) -> f32 {
+    let mut h = (ix as u32)
+        .wrapping_mul(374_761_393)
+        .wrapping_add((iy as u32).wrapping_mul(668_265_263))
+        .wrapping_add(seed.wrapping_mul(1_442_695_041));
+    h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
+    h ^= h >> 16;
+    (h & 0x00FF_FFFF) as f32 / 16_777_215.0
+}
+
+#[inline]
+fn smooth_noise_2d(p: Vec2, seed: u32) -> f32 {
+    let x0 = p.x.floor() as i32;
+    let y0 = p.y.floor() as i32;
+    let fx = p.x - x0 as f32;
+    let fy = p.y - y0 as f32;
+    let sx = fx * fx * (3.0 - 2.0 * fx);
+    let sy = fy * fy * (3.0 - 2.0 * fy);
+
+    let n00 = hash2_world(x0, y0, seed);
+    let n10 = hash2_world(x0 + 1, y0, seed);
+    let n01 = hash2_world(x0, y0 + 1, seed);
+    let n11 = hash2_world(x0 + 1, y0 + 1, seed);
+
+    let nx0 = n00 + (n10 - n00) * sx;
+    let nx1 = n01 + (n11 - n01) * sx;
+    nx0 + (nx1 - nx0) * sy
+}
+
+/// Gentle wind-sculpted organic dune mounds outside the barrier corridor on Zandvoort.
+#[inline]
+pub(super) fn coastal_dune_undulation(p: Vec2, margin: f32) -> f32 {
+    let t = ((margin - 4.5) / 17.5).clamp(0.0, 1.0);
+    let mask = t * t * (3.0 - 2.0 * t);
+    if mask <= 0.0 {
+        return 0.0;
+    }
+    let warp_x = (smooth_noise_2d(p * 0.009, 811) - 0.5) * 42.0;
+    let warp_y = (smooth_noise_2d(p * 0.009 + Vec2::new(13.7, 7.3), 823) - 0.5) * 42.0;
+    let q = p + Vec2::new(warp_x, warp_y);
+
+    let d0 = smooth_noise_2d(q * 0.011, 839) - 0.5;
+    let d1 = smooth_noise_2d(q * 0.021 + Vec2::new(5.2, -3.8), 857) - 0.5;
+    let d2 = smooth_noise_2d(q * 0.038 + Vec2::new(-9.1, 4.4), 877) - 0.5;
+    let mound = d0 * 1.50 + d1 * 0.65 + d2 * 0.25;
+    mound * mask
+}
+
+#[inline]
+pub(super) fn sampled_terrain_height(
+    track: &Track,
+    p: Vec2,
+    surface_kind: TerrainSurfaceKind,
+) -> f32 {
+    let base = track.terrain_height_at(p);
+    if surface_kind != TerrainSurfaceKind::CoastalSandDunes {
+        return base;
+    }
+    let proj = track.project_point(p);
+    let margin = proj.lateral.abs() - proj.barrier_offset;
+    base + coastal_dune_undulation(p, margin)
+}
+
+#[inline]
+fn coastal_dune_vertex_color(h: f32, normal: Vec3, min_e: f32, elev_span: f32) -> [f32; 4] {
+    if elev_span < 0.5 {
+        return [0.96, 0.94, 0.88, 1.0];
+    }
+    let h_norm = ((h - min_e) / elev_span).clamp(0.0, 1.0);
+    let base_r = 0.76 + (1.18 - 0.76) * h_norm;
+    let base_g = 0.67 + (1.12 - 0.67) * h_norm;
+    let base_b = 0.54 + (0.98 - 0.54) * h_norm;
+
+    // Soft wind-sculpted contour bands + hillshading aligned with GoldenMorning sun (0.82, 0.53).
+    let contour = 1.0 + 0.020 * (h * std::f32::consts::TAU / 4.5).cos();
+    let sun_xz = Vec2::new(0.82, 0.53).normalize();
+    let slope_lit = normal.x * sun_xz.x + normal.z * sun_xz.y;
+    let hillshade = (1.0 + slope_lit * 2.5).clamp(0.72, 1.28);
+    let factor = contour * hillshade;
+
+    [
+        (base_r * factor).clamp(0.45, 1.38),
+        (base_g * factor).clamp(0.40, 1.32),
+        (base_b * factor).clamp(0.32, 1.20),
+        1.0,
+    ]
+}
+
+#[inline]
+pub(super) fn terrain_vertex_color(
+    h: f32,
+    normal: Vec3,
+    min_e: f32,
+    elev_span: f32,
+    surface_kind: TerrainSurfaceKind,
+) -> [f32; 4] {
+    if surface_kind == TerrainSurfaceKind::CoastalSandDunes {
+        return coastal_dune_vertex_color(h, normal, min_e, elev_span);
+    }
     if elev_span < 0.5 {
         return [0.92, 0.96, 0.94, 1.0];
     }
@@ -56,6 +156,7 @@ pub(super) fn build_terrain_mesh(track: &Track) -> Mesh {
     let mut colors = Vec::with_capacity(verts_per_row * verts_per_row);
     let mut indices = Vec::with_capacity(grid_n * grid_n * 6);
 
+    let surface_kind = terrain_surface_kind_for_track(track);
     let (min_e, max_e) = track.elevation_bounds();
     let elev_span = (max_e - min_e).max(1.0);
     let inv_tile = 1.0 / 26.0;
@@ -72,11 +173,11 @@ pub(super) fn build_terrain_mesh(track: &Track) -> Mesh {
         for gx in 0..=grid_n {
             let x = axis_coord(gx);
             let p = Vec2::new(x, z);
-            let h_raw = track.terrain_height_at(p);
-            let hx0 = track.terrain_height_at(Vec2::new(x - eps, z));
-            let hx1 = track.terrain_height_at(Vec2::new(x + eps, z));
-            let hz0 = track.terrain_height_at(Vec2::new(x, z - eps));
-            let hz1 = track.terrain_height_at(Vec2::new(x, z + eps));
+            let h_raw = sampled_terrain_height(track, p, surface_kind);
+            let hx0 = sampled_terrain_height(track, Vec2::new(x - eps, z), surface_kind);
+            let hx1 = sampled_terrain_height(track, Vec2::new(x + eps, z), surface_kind);
+            let hz0 = sampled_terrain_height(track, Vec2::new(x, z - eps), surface_kind);
+            let hz1 = sampled_terrain_height(track, Vec2::new(x, z + eps), surface_kind);
             let n = Vec3::new(hx0 - hx1, 2.0 * eps, hz0 - hz1).normalize_or_zero();
 
             // Deeply recess vertices inside the track + barrier corridor so coarse terrain
@@ -91,7 +192,13 @@ pub(super) fn build_terrain_mesh(track: &Track) -> Mesh {
             positions.push([x, h, z]);
             normals.push([n.x, n.y, n.z]);
             uvs.push([x * inv_tile, z * inv_tile]);
-            colors.push(terrain_vertex_color(h_raw, n, min_e, elev_span));
+            colors.push(terrain_vertex_color(
+                h_raw,
+                n,
+                min_e,
+                elev_span,
+                surface_kind,
+            ));
         }
     }
 
@@ -125,6 +232,7 @@ pub(super) fn build_grass_shoulder_mesh(track: &Track, side: f32) -> Mesh {
     let samples = &track.samples;
     let n = samples.len();
     let curb_w = track.curb_width;
+    let surface_kind = terrain_surface_kind_for_track(track);
     let (min_e, max_e) = track.elevation_bounds();
     let elev_span = (max_e - min_e).max(1.0);
     let inv_tile = 1.0 / 26.0;
@@ -158,7 +266,7 @@ pub(super) fn build_grass_shoulder_mesh(track: &Track, side: f32) -> Mesh {
             let hn = buf.push_segment(a, b, lat_a, lat_b, curb_w, y_offset, inv_tile);
             for (h, n) in hn {
                 buf.colors
-                    .push(terrain_vertex_color(h, n, min_e, elev_span));
+                    .push(terrain_vertex_color(h, n, min_e, elev_span, surface_kind));
             }
         }
     }
@@ -174,11 +282,12 @@ pub(super) fn spawn_terrain(
     pbr: &TrackPbrTextures,
     track: &Track,
 ) {
-    let (base_color, perceptual_roughness, reflectance) = match grass_texture_kind_for_track(track)
-    {
-        GrassTextureKind::ForestFloor => (Color::srgb(0.62, 0.72, 0.68), 0.92, 0.08),
-        GrassTextureKind::MowedStadium => (Color::srgb(0.68, 0.78, 0.70), 0.90, 0.10),
-    };
+    let (base_color, perceptual_roughness, reflectance) =
+        match terrain_surface_kind_for_track(track) {
+            TerrainSurfaceKind::ForestFloor => (Color::srgb(0.62, 0.72, 0.68), 0.92, 0.08),
+            TerrainSurfaceKind::MowedStadium => (Color::srgb(0.68, 0.78, 0.70), 0.90, 0.10),
+            TerrainSurfaceKind::CoastalSandDunes => (Color::srgb(0.96, 0.92, 0.84), 0.88, 0.08),
+        };
     let grass_mat = materials.add(StandardMaterial {
         base_color,
         base_color_texture: Some(pbr.grass_albedo.clone()),
@@ -212,20 +321,61 @@ mod tests {
     #[test]
     fn terrain_vertex_color_clamps_and_preserves_opaque_alpha() {
         let up = Vec3::Y;
-        let low = terrain_vertex_color(-100.0, up, 0.0, 10.0);
-        let high = terrain_vertex_color(100.0, up, 0.0, 10.0);
+        let low = terrain_vertex_color(-100.0, up, 0.0, 10.0, TerrainSurfaceKind::MowedStadium);
+        let high = terrain_vertex_color(100.0, up, 0.0, 10.0, TerrainSurfaceKind::MowedStadium);
         assert_eq!(low[3], 1.0);
         assert_eq!(high[3], 1.0);
         assert!(high[0] > low[0] + 0.4 && high[1] > low[1] + 0.4);
 
-        let lit_slope =
-            terrain_vertex_color(5.0, Vec3::new(0.15, 0.98, 0.12).normalize(), 0.0, 10.0);
-        let dark_slope =
-            terrain_vertex_color(5.0, Vec3::new(-0.15, 0.98, -0.12).normalize(), 0.0, 10.0);
+        let lit_slope = terrain_vertex_color(
+            5.0,
+            Vec3::new(0.15, 0.98, 0.12).normalize(),
+            0.0,
+            10.0,
+            TerrainSurfaceKind::MowedStadium,
+        );
+        let dark_slope = terrain_vertex_color(
+            5.0,
+            Vec3::new(-0.15, 0.98, -0.12).normalize(),
+            0.0,
+            10.0,
+            TerrainSurfaceKind::MowedStadium,
+        );
         assert!(lit_slope[0] > dark_slope[0] && lit_slope[1] > dark_slope[1]);
 
-        let flat = terrain_vertex_color(0.0, up, 0.0, 0.0);
+        let flat = terrain_vertex_color(0.0, up, 0.0, 0.0, TerrainSurfaceKind::MowedStadium);
         assert_eq!(flat, [0.92, 0.96, 0.94, 1.0]);
+    }
+
+    #[test]
+    fn coastal_dune_vertex_color_uses_warm_sand_palette_and_sunrise_hillshade() {
+        let up = Vec3::Y;
+        let low = terrain_vertex_color(-100.0, up, 0.0, 10.0, TerrainSurfaceKind::CoastalSandDunes);
+        let high = terrain_vertex_color(100.0, up, 0.0, 10.0, TerrainSurfaceKind::CoastalSandDunes);
+        assert_eq!(low[3], 1.0);
+        assert_eq!(high[3], 1.0);
+        assert!(low[0] > low[1] && low[1] > low[2]);
+        assert!(high[0] > high[1] && high[1] > high[2]);
+        assert!(high[0] > low[0] + 0.3);
+
+        let sun_slope = terrain_vertex_color(
+            5.0,
+            Vec3::new(0.20, 0.96, 0.14).normalize(),
+            0.0,
+            10.0,
+            TerrainSurfaceKind::CoastalSandDunes,
+        );
+        let shadow_slope = terrain_vertex_color(
+            5.0,
+            Vec3::new(-0.20, 0.96, -0.14).normalize(),
+            0.0,
+            10.0,
+            TerrainSurfaceKind::CoastalSandDunes,
+        );
+        assert!(sun_slope[0] > shadow_slope[0] && sun_slope[1] > shadow_slope[1]);
+
+        let flat = terrain_vertex_color(0.0, up, 0.0, 0.0, TerrainSurfaceKind::CoastalSandDunes);
+        assert_eq!(flat, [0.96, 0.94, 0.88, 1.0]);
     }
 
     #[test]
@@ -259,15 +409,56 @@ mod tests {
     }
 
     #[test]
-    fn grass_texture_kind_uses_forest_floor_for_stuttgart_and_mowed_for_zandvoort() {
+    fn terrain_surface_kind_selects_per_circuit_palette() {
         assert_eq!(
-            grass_texture_kind_for_track(&Track::stuttgart_cup_ring()),
-            GrassTextureKind::ForestFloor
+            terrain_surface_kind_for_track(&Track::stuttgart_cup_ring()),
+            TerrainSurfaceKind::ForestFloor
         );
         assert_eq!(
-            grass_texture_kind_for_track(&Track::zandvoort()),
-            GrassTextureKind::MowedStadium
+            terrain_surface_kind_for_track(&Track::zandvoort()),
+            TerrainSurfaceKind::CoastalSandDunes
         );
+        assert_eq!(
+            terrain_surface_kind_for_track(&Track::proving_ground()),
+            TerrainSurfaceKind::MowedStadium
+        );
+    }
+
+    #[test]
+    fn zandvoort_dune_undulation_respects_corridor_and_builds_shoulders() {
+        let track = Track::zandvoort();
+        let mesh = build_terrain_mesh(&track);
+        assert_valid_triangle_mesh(&mesh);
+
+        let Some(VertexAttributeValues::Float32x3(pos)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("missing positions");
+        };
+        let mut found_corridor = false;
+        let mut found_dune_outer = false;
+        for p in pos {
+            let wp = Vec2::new(p[0], p[2]);
+            let proj = track.project_point(wp);
+            let margin = proj.lateral.abs() - proj.barrier_offset;
+            let h_raw = track.terrain_height_at(wp);
+            if margin < 0.0 {
+                assert!((p[1] - (h_raw - 0.85)).abs() < 1e-2);
+                found_corridor = true;
+            } else if margin > 25.0 {
+                let delta = (p[1] - (h_raw - 0.055)).abs();
+                assert!(delta <= 1.25, "dune undulation exceeded bound: {delta}");
+                if delta > 0.05 {
+                    found_dune_outer = true;
+                }
+            }
+        }
+        assert!(found_corridor && found_dune_outer);
+
+        for side in [-1.0f32, 1.0f32] {
+            let shoulder = build_grass_shoulder_mesh(&track, side);
+            assert_valid_triangle_mesh(&shoulder);
+            assert_eq!(shoulder.count_vertices(), track.samples.len() * 8);
+        }
     }
 
     #[test]

@@ -193,6 +193,55 @@ pub fn generate_forest_floor_grass_maps(size: usize) -> (Image, Image) {
     )
 }
 
+/// Generates wind-rippled golden-tan North Sea coastal dune sand albedo and normal maps.
+pub fn generate_coastal_dune_sand_maps(size: usize) -> (Image, Image) {
+    let mut albedo = vec![0u8; size * size * 4];
+    let mut heights = vec![0.0f32; size * size];
+
+    for y in 0..size {
+        let v = y as f32 / size as f32;
+        for x in 0..size {
+            let u = x as f32 / size as f32;
+
+            let macro_drift = periodic_fbm(u, v, 2, 4, 719);
+            let mid_patch = periodic_fbm(u, v, 6, 3, 733);
+            let ripple_mask = smoothstep(0.30, 0.72, periodic_fbm(u, v, 2, 3, 709));
+            let warp_a = (periodic_fbm(u, v, 2, 3, 701) - 0.5) * 0.55;
+            let warp_b = (periodic_noise(u, v, 4, 743) - 0.5) * 0.20;
+
+            // Subtle, organically curved wind-blown sand ripples in wind-exposed patches.
+            let phase = ((u + v * 2.0) * 5.0 + (warp_a + warp_b) * 5.0) * std::f32::consts::TAU;
+            let ripple_raw = ((phase.sin() + 0.25 * (2.0 * phase - 0.35).sin()) / 1.25) * 0.5 + 0.5;
+            let ripple = lerp(0.5, ripple_raw, ripple_mask);
+
+            let grain =
+                periodic_noise(u, v, 64, 751) * 0.55 + hash2(x as i32, y as i32, 769) * 0.45;
+
+            let tone = lerp(0.965, 1.035, ripple)
+                * lerp(0.91, 1.09, macro_drift)
+                * lerp(0.95, 1.05, mid_patch)
+                + (grain - 0.5) * 0.07;
+            let r = (0.81 * tone).clamp(0.45, 0.96);
+            let g = (0.71 * tone).clamp(0.38, 0.90);
+            let b = (0.52 * tone).clamp(0.25, 0.74);
+
+            heights[y * size + x] =
+                ripple * 0.42 + mid_patch * 0.28 + macro_drift * 0.16 + grain * 0.14;
+
+            let idx = (y * size + x) * 4;
+            albedo[idx] = (r * 255.0).round() as u8;
+            albedo[idx + 1] = (g * 255.0).round() as u8;
+            albedo[idx + 2] = (b * 255.0).round() as u8;
+            albedo[idx + 3] = 255;
+        }
+    }
+
+    (
+        make_repeating_image(size, TextureFormat::Rgba8UnormSrgb, albedo),
+        heightfield_to_normal_map(&heights, size, 1.25),
+    )
+}
+
 /// Generates raked gravel trap texture with parallel rake lines and stone pebble grain.
 pub fn generate_raked_gravel_maps(size: usize) -> (Image, Image) {
     let mut albedo = vec![0u8; size * size * 4];
@@ -336,6 +385,60 @@ mod tests {
         assert!(
             avg_luma(&forest) < avg_luma(&grass),
             "Forest floor grass should be darker than mowed stadium grass"
+        );
+    }
+
+    #[test]
+    fn coastal_dune_sand_maps_have_warm_palette_and_valid_normals() {
+        let (sand, sand_n) = generate_coastal_dune_sand_maps(64);
+        let (gravel, _) = generate_raked_gravel_maps(64);
+
+        assert_eq!(sand.data.as_ref().unwrap().len(), 64 * 64 * 4);
+        assert_eq!(sand_n.data.as_ref().unwrap().len(), 64 * 64 * 4);
+
+        let sand_bytes = sand.data.as_ref().unwrap();
+        let mut r_sum = 0u64;
+        let mut g_sum = 0u64;
+        let mut b_sum = 0u64;
+        for px in sand_bytes.as_chunks::<4>().0 {
+            assert!(
+                px[0] > px[1] && px[1] > px[2],
+                "Expected warm golden-tan RGB ordering (r > g > b), got {px:?}"
+            );
+            assert_eq!(px[3], 255);
+            r_sum += u64::from(px[0]);
+            g_sum += u64::from(px[1]);
+            b_sum += u64::from(px[2]);
+        }
+        assert!(r_sum > g_sum && g_sum > b_sum);
+
+        let avg_luma = |img: &Image| -> f32 {
+            let bytes = img.data.as_ref().unwrap();
+            let sum: u32 = bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|px| u32::from(px[0]) + u32::from(px[1]) + u32::from(px[2]))
+                .sum();
+            sum as f32 / (bytes.len() / 4) as f32
+        };
+        assert!(
+            avg_luma(&sand) > avg_luma(&gravel),
+            "Coastal dune sand should be brighter/creamier than raked gravel"
+        );
+
+        let n_bytes = sand_n.data.as_ref().unwrap();
+        let mut min_nx = 255u8;
+        let mut max_nx = 0u8;
+        for px in n_bytes.as_chunks::<4>().0 {
+            assert!(px[2] >= 128, "Normal Z should face +Z in tangent space");
+            assert_eq!(px[3], 255);
+            min_nx = min_nx.min(px[0]);
+            max_nx = max_nx.max(px[0]);
+        }
+        assert!(
+            max_nx - min_nx > 12,
+            "Wind-rippled sand normal map should have noticeable X slope variation (min={min_nx}, max={max_nx})"
         );
     }
 }

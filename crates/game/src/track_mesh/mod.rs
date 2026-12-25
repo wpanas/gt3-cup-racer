@@ -38,7 +38,7 @@ pub fn spawn_track_scene(
     let pbr = textures::create_track_pbr_textures_for_scene(
         images,
         profile.asphalt.texture_kind,
-        terrain::grass_texture_kind_for_track(track),
+        terrain::terrain_surface_kind_for_track(track),
     );
 
     terrain::spawn_terrain(commands, meshes, materials, &pbr, track);
