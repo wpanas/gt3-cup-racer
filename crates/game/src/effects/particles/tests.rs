@@ -291,3 +291,32 @@ fn golden_morning_ignores_brief_steering_taps_and_short_spikes() {
         .count();
     assert_eq!(visible_count, 0);
 }
+
+#[test]
+fn wet_rooster_tail_emits_twin_wheels_and_center_wake_above_55_kmh() {
+    let (mut world, track) = setup_particle_world();
+    let params = CarParams::default();
+    let mut car = CarState::at_start(&track);
+    car.speed_kmh = 45.0;
+    car.vel = car.forward() * 12.5;
+    step_particles(&mut world, 1.0 / 60.0, &track, &car, &params);
+    let below_threshold = world
+        .query::<(&Visibility, &SmokePuff)>()
+        .iter(&world)
+        .filter(|(v, _)| **v != Visibility::Hidden)
+        .count();
+    assert_eq!(below_threshold, 0);
+
+    car.speed_kmh = 115.0;
+    car.vel = car.forward() * 31.9;
+    step_particles(&mut world, 1.0 / 60.0, &track, &car, &params);
+    let spray_count = world
+        .query::<(&Visibility, &SmokePuff)>()
+        .iter(&world)
+        .filter(|(v, p)| **v != Visibility::Hidden && p.kind == ParticleKind::Spray)
+        .count();
+    assert_eq!(
+        spray_count, 3,
+        "expected twin rear wheel spray plus center diffuser wake"
+    );
+}
