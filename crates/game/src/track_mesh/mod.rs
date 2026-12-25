@@ -1,6 +1,7 @@
 //! Complete circuit scene spawner combining road, barriers, structures, and terrain.
 
 mod barriers;
+mod forest;
 mod ribbon;
 mod scenery;
 mod structures;
@@ -27,8 +28,11 @@ pub fn spawn_track_scene(
     track: &Track,
     profile: &crate::atmosphere::AtmosphereProfile,
 ) {
-    let pbr =
-        textures::create_track_pbr_textures_for_atmosphere(images, profile.asphalt.texture_kind);
+    let pbr = textures::create_track_pbr_textures_for_scene(
+        images,
+        profile.asphalt.texture_kind,
+        terrain::grass_texture_kind_for_track(track),
+    );
 
     terrain::spawn_terrain(commands, meshes, materials, &pbr, track);
     spawn_asphalt_and_edge_lines(
@@ -48,7 +52,7 @@ pub fn spawn_track_scene(
     structures::spawn_sector_gantries(commands, meshes, materials, track);
     spawn_fia_runoff_aprons(commands, meshes, materials, track);
     scenery::spawn_floodlight_towers(commands, meshes, materials, images, track, profile);
-    scenery::spawn_pine_groves(commands, meshes, materials, track);
+    forest::spawn_pine_groves(commands, meshes, materials, track);
     scenery::spawn_marshals_and_chevrons(commands, meshes, materials, track);
     structures::spawn_pit_complex(commands, meshes, materials, track);
     crate::grandstands::spawn_grandstands(commands, meshes, materials, images, track);

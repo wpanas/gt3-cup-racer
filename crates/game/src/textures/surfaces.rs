@@ -155,6 +155,44 @@ pub fn generate_mowed_grass_maps(size: usize) -> (Image, Image) {
     )
 }
 
+/// Generates dark mossy Black Forest floor turf without stadium mowing stripes.
+pub fn generate_forest_floor_grass_maps(size: usize) -> (Image, Image) {
+    let mut albedo = vec![0u8; size * size * 4];
+    let mut heights = vec![0.0f32; size * size];
+
+    for y in 0..size {
+        let v = y as f32 / size as f32;
+        for x in 0..size {
+            let u = x as f32 / size as f32;
+
+            let macro_moss = periodic_fbm(u, v, 3, 4, 601);
+            let mid_clump = periodic_fbm(u, v, 9, 3, 617);
+            let fine_detail =
+                periodic_noise(u, v, 52, 641) * 0.60 + hash2(x as i32, y as i32, 653) * 0.40;
+
+            let r = lerp(0.032, 0.068, macro_moss) * lerp(0.82, 1.15, mid_clump)
+                + (fine_detail - 0.5) * 0.016;
+            let g = lerp(0.088, 0.148, macro_moss) * lerp(0.84, 1.14, mid_clump)
+                + (fine_detail - 0.5) * 0.026;
+            let b = lerp(0.044, 0.078, macro_moss) * lerp(0.85, 1.15, mid_clump)
+                + (fine_detail - 0.5) * 0.016;
+
+            heights[y * size + x] = fine_detail * 0.55 + mid_clump * 0.30 + macro_moss * 0.15;
+
+            let idx = (y * size + x) * 4;
+            albedo[idx] = (r.clamp(0.01, 0.35) * 255.0).round() as u8;
+            albedo[idx + 1] = (g.clamp(0.02, 0.42) * 255.0).round() as u8;
+            albedo[idx + 2] = (b.clamp(0.01, 0.35) * 255.0).round() as u8;
+            albedo[idx + 3] = 255;
+        }
+    }
+
+    (
+        make_repeating_image(size, TextureFormat::Rgba8UnormSrgb, albedo),
+        heightfield_to_normal_map(&heights, size, 1.9),
+    )
+}
+
 /// Generates raked gravel trap texture with parallel rake lines and stone pebble grain.
 pub fn generate_raked_gravel_maps(size: usize) -> (Image, Image) {
     let mut albedo = vec![0u8; size * size * 4];
@@ -268,13 +306,36 @@ mod tests {
     #[test]
     fn grass_gravel_and_curb_maps_generate_expected_sizes() {
         let (grass, grass_n) = generate_mowed_grass_maps(64);
+        let (forest, forest_n) = generate_forest_floor_grass_maps(64);
         let (gravel, gravel_n) = generate_raked_gravel_maps(64);
         let curb = generate_weathered_curb_map(32);
 
         assert_eq!(grass.data.as_ref().unwrap().len(), 64 * 64 * 4);
         assert_eq!(grass_n.data.as_ref().unwrap().len(), 64 * 64 * 4);
+        assert_eq!(forest.data.as_ref().unwrap().len(), 64 * 64 * 4);
+        assert_eq!(forest_n.data.as_ref().unwrap().len(), 64 * 64 * 4);
         assert_eq!(gravel.data.as_ref().unwrap().len(), 64 * 64 * 4);
         assert_eq!(gravel_n.data.as_ref().unwrap().len(), 64 * 64 * 4);
         assert_eq!(curb.data.as_ref().unwrap().len(), 32 * 32 * 4);
+
+        for px in forest_n.data.as_ref().unwrap().as_chunks::<4>().0 {
+            assert!(px[2] >= 128, "Normal Z should face +Z in tangent space");
+            assert_eq!(px[3], 255);
+        }
+
+        let avg_luma = |img: &Image| -> f32 {
+            let bytes = img.data.as_ref().unwrap();
+            let sum: u32 = bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|px| u32::from(px[0]) + u32::from(px[1]) + u32::from(px[2]))
+                .sum();
+            sum as f32 / (bytes.len() / 4) as f32
+        };
+        assert!(
+            avg_luma(&forest) < avg_luma(&grass),
+            "Forest floor grass should be darker than mowed stadium grass"
+        );
     }
 }

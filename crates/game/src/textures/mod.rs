@@ -12,9 +12,16 @@ pub use sprites::{
     generate_light_pool_texture, generate_soft_puff_texture, generate_wet_mist_texture,
 };
 pub use surfaces::{
-    generate_dry_asphalt_maps, generate_mowed_grass_maps, generate_raked_gravel_maps,
-    generate_weathered_curb_map, generate_wet_asphalt_maps,
+    generate_dry_asphalt_maps, generate_forest_floor_grass_maps, generate_mowed_grass_maps,
+    generate_raked_gravel_maps, generate_weathered_curb_map, generate_wet_asphalt_maps,
 };
+
+/// Procedural PBR grass texture variant used for terrain and track shoulders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GrassTextureKind {
+    MowedStadium,
+    ForestFloor,
+}
 
 /// Bundle of procedural PBR surface textures generated once at scene startup.
 pub struct TrackPbrTextures {
@@ -41,11 +48,23 @@ pub fn create_track_pbr_textures_for_atmosphere(
     images: &mut Assets<Image>,
     asphalt_kind: crate::atmosphere::AsphaltTextureKind,
 ) -> TrackPbrTextures {
+    create_track_pbr_textures_for_scene(images, asphalt_kind, GrassTextureKind::MowedStadium)
+}
+
+/// Generates procedural tileable track surface textures for the requested asphalt and grass kinds.
+pub fn create_track_pbr_textures_for_scene(
+    images: &mut Assets<Image>,
+    asphalt_kind: crate::atmosphere::AsphaltTextureKind,
+    grass_kind: GrassTextureKind,
+) -> TrackPbrTextures {
     let (asphalt_albedo, asphalt_mr, asphalt_norm) = match asphalt_kind {
         crate::atmosphere::AsphaltTextureKind::WetPuddles => generate_wet_asphalt_maps(256),
         crate::atmosphere::AsphaltTextureKind::DryTarmac => generate_dry_asphalt_maps(256),
     };
-    let (grass_albedo, grass_norm) = generate_mowed_grass_maps(256);
+    let (grass_albedo, grass_norm) = match grass_kind {
+        GrassTextureKind::MowedStadium => generate_mowed_grass_maps(256),
+        GrassTextureKind::ForestFloor => generate_forest_floor_grass_maps(256),
+    };
     let (gravel_albedo, gravel_norm) = generate_raked_gravel_maps(256);
     let curb_albedo = generate_weathered_curb_map(128);
 

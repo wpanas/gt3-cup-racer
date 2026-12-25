@@ -9,7 +9,16 @@ use bevy::{
 use sim::Track;
 
 use super::ribbon::RibbonBuffers;
-use crate::textures::TrackPbrTextures;
+use crate::textures::{GrassTextureKind, TrackPbrTextures};
+
+/// Selects the procedural grass texture variant for the given circuit.
+pub(super) fn grass_texture_kind_for_track(track: &Track) -> GrassTextureKind {
+    if track.id == sim::TrackId::StuttgartCupRing.id() {
+        GrassTextureKind::ForestFloor
+    } else {
+        GrassTextureKind::MowedStadium
+    }
+}
 
 #[inline]
 pub(super) fn terrain_vertex_color(h: f32, normal: Vec3, min_e: f32, elev_span: f32) -> [f32; 4] {
@@ -165,12 +174,17 @@ pub(super) fn spawn_terrain(
     pbr: &TrackPbrTextures,
     track: &Track,
 ) {
+    let (base_color, perceptual_roughness, reflectance) = match grass_texture_kind_for_track(track)
+    {
+        GrassTextureKind::ForestFloor => (Color::srgb(0.62, 0.72, 0.68), 0.92, 0.08),
+        GrassTextureKind::MowedStadium => (Color::srgb(0.68, 0.78, 0.70), 0.90, 0.10),
+    };
     let grass_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.68, 0.78, 0.70),
+        base_color,
         base_color_texture: Some(pbr.grass_albedo.clone()),
         normal_map_texture: Some(pbr.grass_normal.clone()),
-        perceptual_roughness: 0.90,
-        reflectance: 0.10,
+        perceptual_roughness,
+        reflectance,
         ..default()
     });
     commands.spawn((
@@ -242,6 +256,18 @@ mod tests {
             }
         }
         assert!(found_recessed && found_outer);
+    }
+
+    #[test]
+    fn grass_texture_kind_uses_forest_floor_for_stuttgart_and_mowed_for_zandvoort() {
+        assert_eq!(
+            grass_texture_kind_for_track(&Track::stuttgart_cup_ring()),
+            GrassTextureKind::ForestFloor
+        );
+        assert_eq!(
+            grass_texture_kind_for_track(&Track::zandvoort()),
+            GrassTextureKind::MowedStadium
+        );
     }
 
     #[test]
