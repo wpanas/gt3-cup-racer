@@ -76,7 +76,7 @@ pub fn configure_scene_resources(
         presets
     };
     let active_atmosphere = atmosphere::ActiveAtmosphere(
-        sim::TrackId::parse(&session.track.id)
+        sim::TrackId::parse_including_test(&session.track.id)
             .unwrap_or_default()
             .default_atmosphere(),
     );

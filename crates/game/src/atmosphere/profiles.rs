@@ -142,6 +142,7 @@ impl AtmosphereProfile {
         match preset {
             AtmospherePreset::NightRain => Self::night_rain(),
             AtmospherePreset::GoldenMorning => Self::golden_morning(),
+            AtmospherePreset::TestNeutral => Self::test_neutral(),
         }
     }
 
@@ -268,6 +269,68 @@ impl AtmosphereProfile {
             audio_wind_boost: 0.25,
         }
     }
+
+    fn test_neutral() -> Self {
+        let key_dir = Vec3::new(0.45, 0.82, 0.36).normalize();
+        let fill_dir = Vec3::new(-0.62, 0.52, -0.58).normalize();
+        Self {
+            preset: AtmospherePreset::TestNeutral,
+            clear_color_native: Color::srgb(0.62, 0.72, 0.84),
+            clear_color_wasm: Color::srgb(0.64, 0.74, 0.86),
+            ambient_color: Color::srgb(0.88, 0.91, 0.96),
+            ambient_brightness_native: 340.0,
+            ambient_brightness_wasm: 920.0,
+            key_light_dir: key_dir,
+            key_light_color: Color::srgb(0.98, 0.99, 1.0),
+            key_light_illuminance_native: 15_000.0,
+            key_light_illuminance_wasm: 36_000.0,
+            fill_light_dir: fill_dir,
+            fill_light_color: Color::srgb(0.84, 0.89, 0.96),
+            fill_light_illuminance_native: 2_400.0,
+            fill_light_illuminance_wasm: 6_000.0,
+            env_intensity_native: 520.0,
+            env_intensity_wasm: 1_200.0,
+            fog_color: Color::srgba(0.76, 0.80, 0.85, 1.0),
+            fog_directional_color: Color::srgba(0.84, 0.87, 0.92, 0.25),
+            fog_directional_exponent: 4.0,
+            fog_start: 280.0,
+            fog_end: 900.0,
+            bloom_intensity: 0.20,
+            bloom_threshold: 1.05,
+            bloom_threshold_softness: 0.38,
+            sky: SkyProfile {
+                zenith: Vec3::new(0.28, 0.44, 0.68),
+                mid_sky: Vec3::new(0.56, 0.66, 0.78),
+                horizon: Vec3::new(0.76, 0.80, 0.84),
+                ground: Vec3::new(0.24, 0.28, 0.22),
+                sun_dir: key_dir,
+                sun_disc_color: LinearRgba::rgb(1.0, 1.0, 1.0),
+                sun_halo_color: LinearRgba::rgb(0.5, 0.55, 0.65),
+                sun_disc_size: 16.0,
+                sun_visible: false,
+            },
+            asphalt: AsphaltSurfaceProfile {
+                texture_kind: AsphaltTextureKind::DryTarmac,
+                base_color: Color::srgb(0.62, 0.64, 0.68),
+                reflectance: 0.32,
+                wetness: 0.0,
+                sky_refl_zenith: Vec3::new(0.28, 0.44, 0.68),
+                sky_refl_horizon: Vec3::new(0.76, 0.80, 0.84),
+                sun_dir: key_dir,
+                sun_sheen_color: Vec3::new(0.95, 0.97, 1.0),
+                sun_sheen_strength: 0.12,
+                headlight_refl_strength: 0.0,
+                ghost_refl_strength: 0.0,
+            },
+            floodlights_enabled: false,
+            car_headlights_enabled: false,
+            rain_intensity: 0.0,
+            tire_vfx: TireVfxMode::DrySmoke,
+            audio_rain_level: 0.0,
+            audio_wetness: 0.0,
+            audio_wind_boost: 0.0,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -276,7 +339,7 @@ mod tests {
 
     #[test]
     fn all_presets_have_normalized_directions() {
-        for &preset in AtmospherePreset::ALL {
+        for &preset in AtmospherePreset::ALL_INCLUDING_TEST {
             let p = AtmosphereProfile::for_preset(preset);
             assert!((p.key_light_dir.length() - 1.0).abs() < 1e-4);
             assert!((p.fill_light_dir.length() - 1.0).abs() < 1e-4);
@@ -309,5 +372,17 @@ mod tests {
         assert_eq!(morning.asphalt.wetness, 0.0);
         assert!(morning.asphalt.sun_sheen_strength > 0.0);
         assert!(morning.sky.sun_visible);
+    }
+
+    #[test]
+    fn test_neutral_profile_invariants() {
+        let neutral = AtmosphereProfile::for_preset(AtmospherePreset::TestNeutral);
+        assert!(!neutral.floodlights_enabled);
+        assert!(!neutral.car_headlights_enabled);
+        assert_eq!(neutral.rain_intensity, 0.0);
+        assert_eq!(neutral.tire_vfx, TireVfxMode::DrySmoke);
+        assert_eq!(neutral.asphalt.texture_kind, AsphaltTextureKind::DryTarmac);
+        assert_eq!(neutral.asphalt.wetness, 0.0);
+        assert!(!neutral.sky.sun_visible);
     }
 }

@@ -134,11 +134,38 @@ fn sample_golden_morning_radiance(dir: Vec3, sun_dir: Vec3, specular: bool) -> V
     rad
 }
 
+fn sample_test_neutral_radiance(dir: Vec3, key_dir: Vec3, specular: bool) -> Vec3 {
+    let horizon = (-dir.y.abs() * 4.0).exp();
+    let sky_t = dir.y.clamp(0.0, 1.0);
+    let zenith = Vec3::new(0.28, 0.44, 0.68);
+    let mid_sky = Vec3::new(0.56, 0.66, 0.78);
+    let horizon_glow = Vec3::new(0.76, 0.80, 0.84);
+    let ground = Vec3::new(0.22, 0.25, 0.21);
+
+    let mut rad = if dir.y >= 0.0 {
+        mid_sky.lerp(zenith, sky_t.sqrt())
+    } else {
+        mid_sky.lerp(ground, (-dir.y * 3.0).clamp(0.0, 1.0))
+    };
+    rad = rad.lerp(horizon_glow, horizon * 0.45);
+
+    let d = dir.dot(key_dir).max(0.0);
+    if specular {
+        let softbox = smoothstep(0.92, 0.985, d) * 1.6;
+        let halo = d.powf(10.0) * 0.35;
+        rad += Vec3::new(1.0, 1.0, 1.0) * (softbox + halo);
+    } else {
+        rad += Vec3::new(0.85, 0.88, 0.92) * d.powf(3.0) * 0.22;
+    }
+    rad
+}
+
 fn build_cubemap_image(size: usize, specular: bool, preset: AtmospherePreset) -> Image {
     let mut bytes = Vec::with_capacity(size * size * 6 * 8);
     let sun_dir = AtmosphereProfile::for_preset(AtmospherePreset::GoldenMorning)
         .sky
         .sun_dir;
+    let neutral_dir = AtmosphereProfile::for_preset(AtmospherePreset::TestNeutral).key_light_dir;
 
     for face in 0..6 {
         for y in 0..size {
@@ -150,6 +177,9 @@ fn build_cubemap_image(size: usize, specular: bool, preset: AtmospherePreset) ->
                     AtmospherePreset::NightRain => sample_night_radiance(dir, specular),
                     AtmospherePreset::GoldenMorning => {
                         sample_golden_morning_radiance(dir, sun_dir, specular)
+                    }
+                    AtmospherePreset::TestNeutral => {
+                        sample_test_neutral_radiance(dir, neutral_dir, specular)
                     }
                 };
 
@@ -230,5 +260,14 @@ mod tests {
         let anti_sun_rad = sample_golden_morning_radiance(-sun_dir, sun_dir, true);
         assert!(sun_rad.x > anti_sun_rad.x * 4.0);
         assert!(sun_rad.x > sun_rad.z);
+    }
+
+    #[test]
+    fn test_neutral_cubemap_has_six_hdr_faces() {
+        let diff = build_cubemap_image(8, false, AtmospherePreset::TestNeutral);
+        let spec = build_cubemap_image(16, true, AtmospherePreset::TestNeutral);
+        assert_eq!(diff.data.as_ref().unwrap().len(), 8 * 8 * 6 * 8);
+        assert_eq!(spec.data.as_ref().unwrap().len(), 16 * 16 * 6 * 8);
+        assert_eq!(spec.texture_descriptor.format, TextureFormat::Rgba16Float);
     }
 }

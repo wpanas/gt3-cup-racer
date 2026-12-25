@@ -1,5 +1,6 @@
 //! Central registry of playable circuits and their metadata.
 
+mod proving_ground;
 mod stuttgart;
 mod zandvoort;
 
@@ -13,17 +14,23 @@ pub enum AtmospherePreset {
     #[default]
     NightRain,
     GoldenMorning,
+    TestNeutral,
 }
 
 impl AtmospherePreset {
-    /// Ordered list of all available atmosphere presets.
+    /// Ordered list of all playable atmosphere presets.
     pub const ALL: &'static [Self] = &[Self::NightRain, Self::GoldenMorning];
+
+    /// Ordered list of all atmosphere presets including hidden test-only presets.
+    pub const ALL_INCLUDING_TEST: &'static [Self] =
+        &[Self::NightRain, Self::GoldenMorning, Self::TestNeutral];
 
     /// Stable machine-readable identifier used in CLI flags and configs.
     pub const fn id(self) -> &'static str {
         match self {
             Self::NightRain => "night_rain",
             Self::GoldenMorning => "golden_morning",
+            Self::TestNeutral => "test_neutral",
         }
     }
 
@@ -32,10 +39,11 @@ impl AtmospherePreset {
         match self {
             Self::NightRain => "Night Rain",
             Self::GoldenMorning => "Golden Morning",
+            Self::TestNeutral => "Test Neutral",
         }
     }
 
-    /// Parses an atmosphere preset identifier, display name, or shorthand (case-insensitive).
+    /// Parses a playable atmosphere preset identifier, display name, or shorthand (case-insensitive).
     pub fn parse(query: &str) -> Option<Self> {
         let q = query.trim().to_ascii_lowercase();
         match q.as_str() {
@@ -46,14 +54,24 @@ impl AtmospherePreset {
             _ => None,
         }
     }
+
+    /// Parses any atmosphere preset including hidden test-only presets (case-insensitive).
+    pub fn parse_including_test(query: &str) -> Option<Self> {
+        let q = query.trim().to_ascii_lowercase();
+        match q.as_str() {
+            "test_neutral" | "test-neutral" | "test neutral" | "neutral" => Some(Self::TestNeutral),
+            _ => Self::parse(&q),
+        }
+    }
 }
 
-/// Identifier for every playable circuit in the catalog.
+/// Identifier for every circuit in the catalog (including hidden test circuits).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum TrackId {
     #[default]
     StuttgartCupRing,
     Zandvoort,
+    ProvingGround,
 }
 
 /// Static catalog metadata for a playable circuit.
@@ -81,11 +99,19 @@ impl TrackId {
     /// Ordered list of all playable circuits.
     pub const ALL: &'static [TrackId] = &[TrackId::StuttgartCupRing, TrackId::Zandvoort];
 
+    /// Ordered list of all circuits including hidden test-only circuits.
+    pub const ALL_INCLUDING_TEST: &'static [TrackId] = &[
+        TrackId::StuttgartCupRing,
+        TrackId::Zandvoort,
+        TrackId::ProvingGround,
+    ];
+
     /// Stable machine-readable identifier used in persistence, CLI flags, and ghost recordings.
     pub const fn id(self) -> &'static str {
         match self {
             Self::StuttgartCupRing => "stuttgart_cup_ring",
             Self::Zandvoort => "zandvoort",
+            Self::ProvingGround => "proving_ground",
         }
     }
 
@@ -94,6 +120,7 @@ impl TrackId {
         match self {
             Self::StuttgartCupRing => "Stuttgart Cup Ring",
             Self::Zandvoort => "Circuit Zandvoort",
+            Self::ProvingGround => "Proving Ground",
         }
     }
 
@@ -102,6 +129,7 @@ impl TrackId {
         match self {
             Self::StuttgartCupRing => "STUTTGART CUP  GT3",
             Self::Zandvoort => "ZANDVOORT  GT3",
+            Self::ProvingGround => "PROVING GROUND  TEST",
         }
     }
 
@@ -110,6 +138,7 @@ impl TrackId {
         match self {
             Self::StuttgartCupRing => 1316.0,
             Self::Zandvoort => 1968.0,
+            Self::ProvingGround => 909.0,
         }
     }
 
@@ -118,6 +147,7 @@ impl TrackId {
         match self {
             Self::StuttgartCupRing => AtmospherePreset::NightRain,
             Self::Zandvoort => AtmospherePreset::GoldenMorning,
+            Self::ProvingGround => AtmospherePreset::TestNeutral,
         }
     }
 
@@ -133,7 +163,7 @@ impl TrackId {
         }
     }
 
-    /// Parses a circuit identifier or display name (case-insensitive).
+    /// Parses a playable circuit identifier or display name (case-insensitive).
     pub fn parse(query: &str) -> Option<Self> {
         let q = query.trim().to_ascii_lowercase();
         Self::ALL.iter().copied().find(|t| {
@@ -143,11 +173,24 @@ impl TrackId {
         })
     }
 
+    /// Parses any circuit identifier or display name including hidden test circuits (case-insensitive).
+    pub fn parse_including_test(query: &str) -> Option<Self> {
+        let q = query.trim().to_ascii_lowercase();
+        if matches!(
+            q.as_str(),
+            "proving_ground" | "proving-ground" | "proving ground" | "test_circuit"
+        ) {
+            return Some(Self::ProvingGround);
+        }
+        Self::parse(&q)
+    }
+
     /// Builds the full simulation [`Track`] geometry for this circuit.
     pub fn build(self) -> Track {
         match self {
             Self::StuttgartCupRing => stuttgart::build(),
             Self::Zandvoort => zandvoort::build(),
+            Self::ProvingGround => proving_ground::build(),
         }
     }
 }
@@ -179,6 +222,17 @@ mod tests {
             Some(AtmospherePreset::GoldenMorning)
         );
         assert_eq!(AtmospherePreset::parse("unknown"), None);
+        assert_eq!(AtmospherePreset::parse("test_neutral"), None);
+        assert_eq!(
+            AtmospherePreset::parse_including_test("test_neutral"),
+            Some(AtmospherePreset::TestNeutral)
+        );
+        assert_eq!(
+            AtmospherePreset::parse_including_test("neutral"),
+            Some(AtmospherePreset::TestNeutral)
+        );
+        assert!(!AtmospherePreset::ALL.contains(&AtmospherePreset::TestNeutral));
+        assert!(AtmospherePreset::ALL_INCLUDING_TEST.contains(&AtmospherePreset::TestNeutral));
     }
 
     #[test]
@@ -194,6 +248,21 @@ mod tests {
         assert_eq!(
             TrackId::Zandvoort.meta().default_atmosphere,
             AtmospherePreset::GoldenMorning
+        );
+        assert_eq!(
+            TrackId::ProvingGround.default_atmosphere(),
+            AtmospherePreset::TestNeutral
+        );
+        assert!(!TrackId::ALL.contains(&TrackId::ProvingGround));
+        assert!(TrackId::ALL_INCLUDING_TEST.contains(&TrackId::ProvingGround));
+        assert_eq!(TrackId::parse("proving_ground"), None);
+        assert_eq!(
+            TrackId::parse_including_test("proving_ground"),
+            Some(TrackId::ProvingGround)
+        );
+        assert_eq!(
+            TrackId::parse_including_test("test_circuit"),
+            Some(TrackId::ProvingGround)
         );
     }
 }

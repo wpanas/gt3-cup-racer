@@ -23,7 +23,7 @@ Automated perceptual visual regression check for car snapshots and proof posters
 Options:
   --update               Regenerate compressed reference PNGs in tests/visual-refs/
   --threshold <float>    Minimum SSIM score to pass (default: 0.985)
-  --only <name>          Run a single target: car_sheet | race | oversteer | off_track | curb_cut | ghost_finish | wall_impact | debris | loading | overview | pause_menu | pause_countdown | pause_tracks | zandvoort_race | zandvoort_overview | stuttgart_aerial | zandvoort_aerial
+  --only <name>          Run a single target: car_sheet | race | oversteer | off_track | curb_cut | ghost_finish | wall_impact | debris | loading | overview | pause_menu | pause_countdown | pause_tracks | stuttgart_race | stuttgart_overview | stuttgart_aerial | zandvoort_race | zandvoort_overview | zandvoort_aerial
   --jobs <n>             Max concurrent render/check workers (default: auto, up to 4)
   -h, --help             Show this help message
 EOF
@@ -82,7 +82,7 @@ if ! command -v python3 >/dev/null 2>&1; then
 fi
 
 # Ordered roughly heaviest-first so parallel waves stay balanced without stragglers.
-TARGETS=(car_sheet pause_countdown pause_menu pause_tracks curb_cut wall_impact off_track ghost_finish debris oversteer race zandvoort_race overview zandvoort_overview loading stuttgart_aerial zandvoort_aerial)
+TARGETS=(car_sheet pause_countdown pause_menu pause_tracks curb_cut wall_impact off_track ghost_finish debris oversteer race stuttgart_race zandvoort_race overview stuttgart_overview zandvoort_overview loading stuttgart_aerial zandvoort_aerial)
 if [[ -n "$ONLY" ]]; then
     local_match=0
     for t in "${TARGETS[@]}"; do
@@ -213,23 +213,25 @@ record_proof = os.path.join(bin_dir, "record-proof")
 
 def build_render_cmd(name: str, out_png: str) -> list[str]:
     if name == "car_sheet":
-        return [car_studio, "--snapshot", "--out", out_png]
+        return [car_studio, "--track", "proving_ground", "--snapshot", "--out", out_png]
     specs = {
-        "race": ["--scenario", "race", "--skip", "1.5", "--duration", "1.5"],
-        "oversteer": ["--scenario", "oversteer", "--skip", "1.5", "--duration", "1.5"],
-        "off_track": ["--scenario", "off-track", "--skip", "3.2", "--duration", "2.3"],
-        "curb_cut": ["--scenario", "curb-cut", "--skip", "5.0", "--duration", "2.5"],
-        "ghost_finish": ["--scenario", "ghost-finish", "--skip", "2.5", "--duration", "2.2"],
-        "wall_impact": ["--scenario", "wall-impact", "--camera", "close", "--skip", "3.7", "--duration", "2.5"],
-        "debris": ["--scenario", "debris", "--camera", "close", "--skip", "3.8", "--duration", "2.0"],
-        "loading": ["--scenario", "loading", "--duration", "0.35"],
-        "overview": ["--scenario", "race", "--camera", "overview", "--skip", "10.0", "--duration", "1.5"],
-        "pause_menu": ["--scenario", "pause", "--duration", "2.8"],
-        "pause_countdown": ["--scenario", "pause", "--duration", "5.0"],
-        "pause_tracks": ["--scenario", "pause-tracks", "--duration", "2.8"],
+        "race": ["--track", "proving_ground", "--scenario", "race", "--skip", "1.5", "--duration", "1.5"],
+        "oversteer": ["--track", "proving_ground", "--scenario", "oversteer", "--skip", "1.5", "--duration", "1.5"],
+        "off_track": ["--track", "proving_ground", "--scenario", "off-track", "--skip", "3.2", "--duration", "2.3"],
+        "curb_cut": ["--track", "proving_ground", "--scenario", "curb-cut", "--skip", "5.0", "--duration", "2.5"],
+        "ghost_finish": ["--track", "proving_ground", "--scenario", "ghost-finish", "--skip", "2.5", "--duration", "2.2"],
+        "wall_impact": ["--track", "proving_ground", "--scenario", "wall-impact", "--camera", "close", "--skip", "3.60", "--duration", "2.1"],
+        "debris": ["--track", "proving_ground", "--scenario", "debris", "--camera", "close", "--skip", "4.8", "--duration", "2.8"],
+        "loading": ["--track", "proving_ground", "--scenario", "loading", "--duration", "0.35"],
+        "overview": ["--track", "proving_ground", "--scenario", "race", "--camera", "overview", "--skip", "10.0", "--duration", "1.5"],
+        "pause_menu": ["--track", "proving_ground", "--scenario", "pause", "--duration", "2.8"],
+        "pause_countdown": ["--track", "proving_ground", "--scenario", "pause", "--duration", "5.0"],
+        "pause_tracks": ["--track", "proving_ground", "--scenario", "pause-tracks", "--duration", "2.8"],
+        "stuttgart_race": ["--track", "stuttgart_cup_ring", "--scenario", "race", "--skip", "1.5", "--duration", "1.5"],
+        "stuttgart_overview": ["--track", "stuttgart_cup_ring", "--camera", "overview", "--scenario", "race", "--skip", "10.0", "--duration", "1.5"],
+        "stuttgart_aerial": ["--track", "stuttgart_cup_ring", "--scenario", "aerial", "--duration", "0.2"],
         "zandvoort_race": ["--track", "zandvoort", "--scenario", "race", "--skip", "1.5", "--duration", "1.5"],
         "zandvoort_overview": ["--track", "zandvoort", "--camera", "overview", "--scenario", "race", "--skip", "10.0", "--duration", "1.5"],
-        "stuttgart_aerial": ["--track", "stuttgart_cup_ring", "--scenario", "aerial", "--duration", "0.2"],
         "zandvoort_aerial": ["--track", "zandvoort", "--scenario", "aerial", "--duration", "0.2"],
     }
     return [record_proof, *specs[name], "--fps", "15", "--poster", out_png, "--poster-only"]

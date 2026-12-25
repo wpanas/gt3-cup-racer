@@ -42,7 +42,9 @@ covered by automated SSIM regression checks in `scripts/visual-check.sh`.
    - `build_render_cmd` automatically passes `--poster-only --fps 15 --poster`
      so `record-proof` skips MP4 encoding, audio synthesis, and intermediate
      GPU frame rasterization (keeping CI fast under software Vulkan
-     `lavapipe`).
+     `lavapipe`). Feature, UI, and car targets pass `--track proving_ground`
+     (which uses the frozen `test_neutral` atmosphere and minimal scenery) so
+     playable-circuit tweaks do not invalidate unrelated baselines.
    - Prefer `--camera close` when testing small-area effects, props, or car
      details so visual regressions register clearly against the `0.985` SSIM
      threshold.

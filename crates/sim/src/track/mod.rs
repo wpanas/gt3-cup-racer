@@ -55,6 +55,16 @@ impl Track {
         TrackId::Zandvoort.build()
     }
 
+    /// Builds the hidden generic Proving Ground circuit for visual regression tests.
+    pub fn proving_ground() -> Self {
+        TrackId::ProvingGround.build()
+    }
+
+    /// Returns `true` if this track is the hidden visual-regression proving ground.
+    pub fn is_visual_test_track(&self) -> bool {
+        self.id == TrackId::ProvingGround.id()
+    }
+
     /// Huge, wide, nearly straight asphalt test pad (400 m radius ring, 240 m wide) used by
     /// handling benchmarks so slide-recovery scenarios aren't affected by grass or barriers.
     pub fn test_pad() -> Self {
@@ -191,7 +201,7 @@ mod tests {
 
     #[test]
     fn all_catalog_tracks_are_non_self_intersecting_and_valid() {
-        for &track_id in TrackId::ALL {
+        for &track_id in TrackId::ALL_INCLUDING_TEST {
             let track = track_id.build();
             let slug = track_id.id();
             assert!(
@@ -245,5 +255,39 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn proving_ground_supports_props_and_clean_bot_lap() {
+        let track = Track::proving_ground();
+        assert!(track.is_visual_test_track());
+        assert!(!Track::stuttgart_cup_ring().is_visual_test_track());
+
+        let mut session = crate::GameSession::new(track, None);
+        assert!(
+            session
+                .props
+                .props
+                .iter()
+                .any(|p| p.kind == crate::PropKind::BrakeBoard),
+            "ProvingGround should spawn braking boards"
+        );
+        assert!(
+            session
+                .props
+                .props
+                .iter()
+                .any(|p| p.kind == crate::PropKind::ApexBollard),
+            "ProvingGround should spawn apex bollards"
+        );
+
+        let bot = crate::BotDriver::default();
+        let report = bot.run_laps(&mut session, 1, 60.0);
+        assert_eq!(report.lap_times.len(), 1, "Bot should complete 1 lap");
+        assert!(
+            report.off_track_fraction < 0.005,
+            "ProvingGround off-track fraction too high: {:.4}",
+            report.off_track_fraction
+        );
     }
 }

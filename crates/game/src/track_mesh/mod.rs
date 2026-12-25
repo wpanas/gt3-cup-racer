@@ -48,14 +48,16 @@ pub fn spawn_track_scene(
     structures::spawn_track_markings(commands, meshes, materials, track);
     barriers::spawn_barriers_and_tire_stacks(commands, meshes, materials, track);
     barriers::spawn_barrier_reflectors(commands, meshes, materials, track);
-    structures::spawn_start_gantry(commands, meshes, materials, track);
-    structures::spawn_sector_gantries(commands, meshes, materials, track);
-    spawn_fia_runoff_aprons(commands, meshes, materials, track);
-    scenery::spawn_floodlight_towers(commands, meshes, materials, images, track, profile);
-    forest::spawn_pine_groves(commands, meshes, materials, track);
-    scenery::spawn_marshals_and_chevrons(commands, meshes, materials, track);
-    structures::spawn_pit_complex(commands, meshes, materials, track);
-    crate::grandstands::spawn_grandstands(commands, meshes, materials, images, track);
+    if !track.is_visual_test_track() {
+        structures::spawn_start_gantry(commands, meshes, materials, track);
+        structures::spawn_sector_gantries(commands, meshes, materials, track);
+        spawn_fia_runoff_aprons(commands, meshes, materials, track);
+        scenery::spawn_floodlight_towers(commands, meshes, materials, images, track, profile);
+        forest::spawn_pine_groves(commands, meshes, materials, track);
+        scenery::spawn_marshals_and_chevrons(commands, meshes, materials, track);
+        structures::spawn_pit_complex(commands, meshes, materials, track);
+        crate::grandstands::spawn_grandstands(commands, meshes, materials, images, track);
+    }
 }
 
 fn spawn_asphalt_and_edge_lines(
@@ -381,5 +383,46 @@ mod tests {
                 assert!(idxs.iter().all(|&i| i < n_verts));
             }
         }
+    }
+
+    #[test]
+    fn spawn_track_scene_on_proving_ground_skips_decorative_scenery() {
+        let mut world = World::new();
+        world.insert_resource(Assets::<Mesh>::default());
+        world.insert_resource(Assets::<StandardMaterial>::default());
+        world.insert_resource(Assets::<WetAsphaltMaterial>::default());
+        world.insert_resource(Assets::<Image>::default());
+
+        let track = Track::proving_ground();
+        world
+            .run_system_once(
+                move |mut commands: Commands,
+                      mut meshes: ResMut<Assets<Mesh>>,
+                      mut materials: ResMut<Assets<StandardMaterial>>,
+                      mut wet_materials: ResMut<Assets<WetAsphaltMaterial>>,
+                      mut images: ResMut<Assets<Image>>| {
+                    let profile = crate::atmosphere::AtmosphereProfile::for_preset(
+                        sim::AtmospherePreset::TestNeutral,
+                    );
+                    spawn_track_scene(
+                        &mut commands,
+                        &mut meshes,
+                        &mut materials,
+                        &mut wet_materials,
+                        &mut images,
+                        &track,
+                        &profile,
+                    );
+                },
+            )
+            .expect("spawn_track_scene should run on proving_ground");
+
+        let mesh_entities = world.query::<&Mesh3d>().iter(&world).count();
+        let point_lights = world.query::<&PointLight>().iter(&world).count();
+        assert_eq!(point_lights, 0, "proving_ground should have no floodlights");
+        assert!(
+            mesh_entities > 5 && mesh_entities < 40,
+            "expected minimal proving_ground mesh count in (5, 40), got {mesh_entities}"
+        );
     }
 }
