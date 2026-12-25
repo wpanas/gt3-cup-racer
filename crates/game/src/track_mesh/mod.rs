@@ -20,6 +20,7 @@ use crate::{
 };
 
 pub use floodlights::FloodlightPositions;
+pub(crate) use footbridges::compute_footbridge_placements;
 pub(crate) use ribbon::merge_transformed_meshes;
 
 /// Spawns the complete circuit scene: terrain, wet asphalt, curbs, gravel, barriers,
@@ -99,7 +100,7 @@ fn spawn_asphalt_and_edge_lines(
             reflectance: profile.asphalt.reflectance,
             ..default()
         },
-        extension: WetAsphaltExtension::for_profile(profile),
+        extension: WetAsphaltExtension::for_track_and_profile(track, profile),
     });
     commands.insert_resource(WetAsphaltMaterialHandle(asphalt_mat.clone()));
     let asphalt_mesh =

@@ -22,7 +22,7 @@ use emitters::{
     emit_high_speed_spray,
 };
 
-const MAX_SMOKE_PUFFS: usize = 360;
+const MAX_SMOKE_PUFFS: usize = 480;
 const SMOKE_OPACITY_LEVELS: usize = 16;
 
 /// Visual category of a ground-skimming mist, spray, dry tire smoke, or dirt particle.
@@ -149,30 +149,30 @@ pub(crate) fn spawn_particles(
     let spray_palette = build_unlit_palette(
         materials,
         &wet_mist_tex,
-        [0.75, 0.87, 1.0],
-        0.12,
-        [0.04, 0.08, 0.16],
+        [0.80, 0.90, 1.0],
+        0.24,
+        [0.10, 0.16, 0.26],
     );
     let drift_mist_palette = build_unlit_palette(
         materials,
         &wet_mist_tex,
-        [0.78, 0.89, 1.0],
-        0.17,
-        [0.06, 0.11, 0.21],
+        [0.82, 0.91, 1.0],
+        0.26,
+        [0.10, 0.17, 0.28],
     );
     let drift_mist_brake_palette = build_unlit_palette(
         materials,
         &wet_mist_tex,
-        [0.88, 0.68, 0.74],
-        0.17,
-        [0.18, 0.05, 0.07],
+        [0.92, 0.68, 0.74],
+        0.28,
+        [0.28, 0.08, 0.10],
     );
     let front_spray_palette = build_unlit_palette(
         materials,
         &wet_mist_tex,
-        [0.80, 0.90, 1.0],
-        0.12,
-        [0.06, 0.10, 0.18],
+        [0.82, 0.91, 1.0],
+        0.20,
+        [0.08, 0.13, 0.22],
     );
     let dry_smoke_core_palette = build_unlit_palette(
         materials,

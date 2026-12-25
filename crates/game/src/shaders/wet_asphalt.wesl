@@ -8,6 +8,11 @@ import bevy_pbr::{
     decal::clustered::apply_decals,
 };
 
+struct WetLightStrip {
+    endpoints_xz: vec4<f32>,
+    color_and_spread: vec4<f32>,
+};
+
 struct WetAsphaltUniform {
     car_pos_heading_brake: vec4<f32>,
     ghost_pos_heading_active: vec4<f32>,
@@ -16,15 +21,16 @@ struct WetAsphaltUniform {
     sky_refl_horizon: vec4<f32>,
     sun_dir_and_pad: vec4<f32>,
     sun_sheen_color: vec4<f32>,
+    light_strips: array<WetLightStrip, 12>,
 };
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100)
 var<uniform> wet_uniform: WetAsphaltUniform;
 
 fn headlight_puddle_streak(local_fwd: f32, local_right: f32, lane_offset: f32) -> f32 {
-    let fwd_t = clamp((local_fwd - 1.2) / 24.0, 0.0, 1.0);
-    let fwd_mask = smoothstep(0.5, 2.6, local_fwd) * pow(1.0 - fwd_t, 1.45);
-    let beam_half = 0.24 + fwd_t * 1.35;
+    let fwd_t = clamp((local_fwd - 1.2) / 30.0, 0.0, 1.0);
+    let fwd_mask = smoothstep(0.5, 2.6, local_fwd) * pow(1.0 - fwd_t, 1.35);
+    let beam_half = 0.24 + fwd_t * 1.45;
     let lat_d = abs(local_right - lane_offset) / beam_half;
     let lat_mask = exp(-lat_d * lat_d * 2.4);
     return fwd_mask * lat_mask;
@@ -32,12 +38,28 @@ fn headlight_puddle_streak(local_fwd: f32, local_right: f32, lane_offset: f32) -
 
 fn taillight_puddle_streak(local_fwd: f32, local_right: f32, lane_offset: f32) -> f32 {
     let back_d = -local_fwd;
-    let back_t = clamp((back_d - 1.2) / 11.5, 0.0, 1.0);
-    let back_mask = smoothstep(0.6, 2.0, back_d) * pow(1.0 - back_t, 1.65);
-    let beam_half = 0.30 + back_t * 1.15;
+    let back_t = clamp((back_d - 1.2) / 18.5, 0.0, 1.0);
+    let back_mask = smoothstep(0.6, 2.0, back_d) * pow(1.0 - back_t, 1.45);
+    let beam_half = 0.30 + back_t * 1.25;
     let lat_d = abs(local_right - lane_offset) / beam_half;
     let lat_mask = exp(-lat_d * lat_d * 2.2);
     return back_mask * lat_mask;
+}
+
+fn light_strip_reflection(wxz: vec2<f32>, view_xz: vec2<f32>, strip: WetLightStrip) -> vec3<f32> {
+    let a = strip.endpoints_xz.xy;
+    let b = strip.endpoints_xz.zw;
+    let ab = b - a;
+    let ab_len2 = max(dot(ab, ab), 0.001);
+    let t = clamp(dot(wxz - a, ab) / ab_len2, 0.0, 1.0);
+    let closest = a + ab * t;
+    let delta = wxz - closest;
+    let spread = max(strip.color_and_spread.w, 0.5);
+    let side_xz = vec2<f32>(-view_xz.y, view_xz.x);
+    let along = dot(delta, view_xz) / (spread * 1.65);
+    let perp = dot(delta, side_xz) / (spread * 0.85);
+    let falloff = exp(-(along * along + perp * perp) * 1.35);
+    return strip.color_and_spread.rgb * falloff;
 }
 
 @fragment
@@ -56,11 +78,11 @@ fn fragment(
 
     apply_decals(&pbr_input);
 
-    // Puddle mask derived from procedural asphalt roughness texture (puddles have low roughness ~0.14-0.18).
+    // Puddle mask derived from procedural asphalt roughness texture (puddles have low roughness ~0.08-0.115).
     let rough = pbr_input.material.perceptual_roughness;
     let wetness = wet_uniform.time_and_params.z;
-    let puddle = clamp((0.46 - rough) * 2.4, 0.0, 1.0) * wetness;
-    let damp = clamp((0.68 - rough) * 1.4, 0.0, 1.0) * wetness;
+    let puddle = clamp((0.42 - rough) * 3.1, 0.0, 1.0) * wetness;
+    let damp = clamp((0.72 - rough) * 1.45, 0.0, 1.0) * wetness;
 
     // Subtle rain-puddle surface ripple in normal for live specular glint.
     let wxz = in.world_position.xz;
@@ -90,8 +112,23 @@ fn fragment(
             wet_uniform.sky_refl_zenith.rgb,
             sky_band,
         ) + wet_uniform.sky_refl_horizon.rgb * horizon_band;
-        let sky_refl_amount = (puddle * 0.65 + damp * 0.12) * fresnel;
+        let sky_refl_amount = (puddle * 0.88 + damp * 0.14) * fresnel;
         out.color = vec4<f32>(out.color.rgb + sky_refl_color * sky_refl_amount, out.color.a);
+
+        // World-space trackside architectural & gantry LED reflections across wet puddles.
+        let v_xz_len = length(pbr_input.V.xz);
+        let view_xz = select(
+            vec2<f32>(0.0, 1.0),
+            pbr_input.V.xz / max(v_xz_len, 0.0001),
+            v_xz_len > 0.05,
+        );
+        let strip_count = min(u32(round(max(wet_uniform.sun_dir_and_pad.w, 0.0))), 12u);
+        var strip_accum = vec3<f32>(0.0, 0.0, 0.0);
+        for (var i: u32 = 0u; i < strip_count; i = i + 1u) {
+            strip_accum = strip_accum + light_strip_reflection(wxz, view_xz, wet_uniform.light_strips[i]);
+        }
+        let strip_mask = (puddle * 0.92 + damp * 0.24) * mix(0.45, 1.0, fresnel) * (1.0 + ripple * 4.5);
+        out.color = vec4<f32>(out.color.rgb + strip_accum * strip_mask, out.color.a);
     }
 
     // Grazing-angle golden-hour specular sheen on dry asphalt.
@@ -129,12 +166,12 @@ fn fragment(
         let tail_refl = taillight_puddle_streak(c_fwd, c_right, -0.66)
             + taillight_puddle_streak(c_fwd, c_right, 0.66);
 
-        let head_color = vec3<f32>(1.15, 1.32, 1.65)
+        let head_color = vec3<f32>(1.20, 1.38, 1.75)
             * head_refl
             * refl_surface
-            * 0.85
+            * 1.15
             * headlight_refl_strength;
-        let brake_boost = mix(0.28, 1.85, car_braking);
+        let brake_boost = mix(0.65, 2.35, car_braking);
         let tail_color = vec3<f32>(1.75, 0.14, 0.10)
             * tail_refl
             * refl_surface

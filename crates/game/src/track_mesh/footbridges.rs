@@ -7,7 +7,7 @@ use super::ribbon::merge_transformed_meshes;
 
 /// Placement specification for a pedestrian footbridge spanning the circuit.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct FootbridgePlacement {
+pub(crate) struct FootbridgePlacement {
     pub pos: Vec2,
     pub yaw: f32,
     pub left_span: f32,
@@ -16,7 +16,7 @@ pub(super) struct FootbridgePlacement {
 }
 
 /// Computes clearance-checked footbridge placements for Stuttgart Cup Ring.
-pub(super) fn compute_footbridge_placements(track: &Track) -> Vec<FootbridgePlacement> {
+pub(crate) fn compute_footbridge_placements(track: &Track) -> Vec<FootbridgePlacement> {
     if track.id != sim::TrackId::StuttgartCupRing.id() || track.samples.is_empty() {
         return Vec::new();
     }

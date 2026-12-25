@@ -21,7 +21,7 @@ pub fn generate_wet_asphalt_maps(size: usize) -> (Image, Image, Image) {
 
             // Low-frequency organic puddle basins.
             let macro_puddle = periodic_fbm(u, v, 2, 4, 11);
-            let puddle_mask = smoothstep(0.47, 0.63, macro_puddle);
+            let puddle_mask = smoothstep(0.46, 0.59, macro_puddle);
 
             // Medium surface wear & micro-aggregate grain.
             let mid_wear = periodic_fbm(u, v, 8, 3, 29);
@@ -30,15 +30,15 @@ pub fn generate_wet_asphalt_maps(size: usize) -> (Image, Image, Image) {
 
             // Wet puddles look slightly darker & richer; damp asphalt has subtle silver-grey mineral glint.
             let base_luma = lerp(0.115, 0.165, mid_wear) + (fine_stone - 0.5) * 0.045;
-            let puddle_darken = lerp(1.0, 0.68, puddle_mask);
+            let puddle_darken = lerp(1.0, 0.56, puddle_mask);
             let r = (base_luma * puddle_darken * 0.96).clamp(0.03, 0.35);
             let g = (base_luma * puddle_darken * 0.99).clamp(0.03, 0.36);
             let b = (base_luma * puddle_darken * 1.08).clamp(0.04, 0.40);
 
-            // Roughness: glossy rain puddles (0.14-0.185) vs. damp coarse tarmac (0.44-0.60).
-            let damp_rough = lerp(0.42, 0.60, mid_wear) + (fine_stone - 0.5) * 0.08;
-            let wet_rough = 0.14 + fine_stone * 0.045;
-            let roughness = lerp(damp_rough, wet_rough, puddle_mask).clamp(0.10, 0.85);
+            // Roughness: glossy rain puddles (0.08-0.115) vs. damp coarse tarmac (0.48-0.66).
+            let damp_rough = lerp(0.48, 0.66, mid_wear) + (fine_stone - 0.5) * 0.08;
+            let wet_rough = 0.08 + fine_stone * 0.035;
+            let roughness = lerp(damp_rough, wet_rough, puddle_mask).clamp(0.06, 0.85);
 
             // Flatten aggregate height inside puddles so reflections gleam cleanly.
             heights[y * size + x] =

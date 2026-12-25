@@ -259,39 +259,71 @@ pub(super) fn emit_high_speed_spray(
         &mut MeshMaterial3d<StandardMaterial>,
     )>,
 ) {
-    if pool.spray_cooldown > 0.0 || car.speed_kmh <= 80.0 {
+    if pool.spray_cooldown > 0.0 || car.speed_kmh <= 55.0 {
         return;
     }
-    pool.spray_cooldown = 0.020;
-    let speed_norm = ((car.speed_kmh - 80.0) / 140.0).clamp(0.0, 1.0);
+    pool.spray_cooldown = 0.015;
+    let speed_norm = ((car.speed_kmh - 55.0) / 145.0).clamp(0.0, 1.0);
     for wi in [2usize, 3] {
         if !sample.surfaces[wi].is_paved() {
             continue;
         }
-        let wpos = sample.wheels[wi] - sample.car_fwd * 0.85;
-        let jx = (next_rand_unit(&mut pool.rng_seed) - 0.5) * 0.8;
-        let jz = (next_rand_unit(&mut pool.rng_seed) - 0.5) * 0.8;
+        let side_sign = if wi == 2 { -1.0f32 } else { 1.0 };
+        let wpos = sample.wheels[wi] - sample.car_fwd * 0.90;
+        let jx = (next_rand_unit(&mut pool.rng_seed) - 0.5) * 1.1;
+        let jz = (next_rand_unit(&mut pool.rng_seed) - 0.5) * 1.1;
+        let fan_out = sample.car_right * (side_sign * (0.9 + 1.4 * speed_norm));
         let vel = Vec3::new(
-            car.vel.x * 0.45 - sample.car_fwd.x * 3.5 + jx,
-            0.35,
-            car.vel.y * 0.45 - sample.car_fwd.y * 3.5 + jz,
+            car.vel.x * 0.42 - sample.car_fwd.x * (3.8 + 1.8 * speed_norm) + fan_out.x + jx,
+            0.55 + 0.35 * speed_norm,
+            car.vel.y * 0.42 - sample.car_fwd.y * (3.8 + 1.8 * speed_norm) + fan_out.y + jz,
         );
         emit_particle(
             pool,
             smoke_query,
             ParticleSpec {
-                pos: Vec3::new(wpos.x, sample.elevations[wi] + 0.16, wpos.y),
+                pos: Vec3::new(wpos.x, sample.elevations[wi] + 0.18, wpos.y),
                 velocity: vel,
                 yaw: sample.move_angle,
-                max_age: 0.36 + 0.06 * speed_norm,
-                start_len: 2.4,
-                end_len: 4.2 + 0.4 * speed_norm,
-                start_width: 0.72,
-                end_width: 1.45 + 0.20 * speed_norm,
-                drag: 2.4,
-                lift: 0.15,
+                max_age: 0.44 + 0.18 * speed_norm,
+                start_len: 2.6 + 0.6 * speed_norm,
+                end_len: 5.4 + 2.2 * speed_norm,
+                start_width: 0.95 + 0.25 * speed_norm,
+                end_width: 2.35 + 1.15 * speed_norm,
+                drag: 2.3,
+                lift: 0.32 + 0.22 * speed_norm,
+                fade_in_frac: 0.16,
+                peak_opacity: 0.72 + 0.28 * speed_norm,
+                kind: ParticleKind::Spray,
+            },
+        );
+    }
+
+    if sample.surfaces[2].is_paved() && sample.surfaces[3].is_paved() && speed_norm > 0.15 {
+        let mid_rear = sample.wheels[2].midpoint(sample.wheels[3]) - sample.car_fwd * 1.15;
+        let mid_elev = f32::midpoint(sample.elevations[2], sample.elevations[3]);
+        let jx = (next_rand_unit(&mut pool.rng_seed) - 0.5) * 0.9;
+        let jz = (next_rand_unit(&mut pool.rng_seed) - 0.5) * 0.9;
+        emit_particle(
+            pool,
+            smoke_query,
+            ParticleSpec {
+                pos: Vec3::new(mid_rear.x, mid_elev + 0.22, mid_rear.y),
+                velocity: Vec3::new(
+                    car.vel.x * 0.38 - sample.car_fwd.x * (4.2 + 2.0 * speed_norm) + jx,
+                    0.65 + 0.45 * speed_norm,
+                    car.vel.y * 0.38 - sample.car_fwd.y * (4.2 + 2.0 * speed_norm) + jz,
+                ),
+                yaw: sample.move_angle,
+                max_age: 0.48 + 0.18 * speed_norm,
+                start_len: 2.8 + 0.6 * speed_norm,
+                end_len: 6.0 + 2.4 * speed_norm,
+                start_width: 1.45 + 0.35 * speed_norm,
+                end_width: 3.1 + 1.4 * speed_norm,
+                drag: 2.2,
+                lift: 0.40 + 0.25 * speed_norm,
                 fade_in_frac: 0.18,
-                peak_opacity: 0.85,
+                peak_opacity: 0.68 + 0.28 * speed_norm,
                 kind: ParticleKind::Spray,
             },
         );
