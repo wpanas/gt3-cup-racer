@@ -1,21 +1,21 @@
 ---
-name: plan-prototype
+name: plan-track-prototype
 description: >-
   Workflow for turning an archived visual concept prototype in
-  `docs/prototypes/<slug>/` into a codebase-verified, phased implementation
+  `docs/prototypes/tracks/<slug>/` into a codebase-verified, phased implementation
   plan, persisting it in the prototype README, and keeping prototype statuses
   synchronized.
 ---
 
 # Plan Visual Prototype Implementation
 
-Use this procedure when breaking an approved visual concept prototype in `docs/prototypes/<slug>/` into an actionable, dependency-ordered implementation plan before writing simulation or rendering code.
+Use this procedure when breaking an approved visual concept prototype in `docs/prototypes/tracks/<slug>/` into an actionable, dependency-ordered implementation plan before writing simulation or rendering code.
 
 ## Steps
 
 1. **Sync and inspect the visual target vs. current baseline**:
    - Sync with `origin/main` via `./scripts/sync-main.sh` (`BypassSandbox: true` in worktrees).
-   - Read `docs/prototypes/<slug>/README.md` and visually inspect `concept.jpg` (and any `v2.jpg` or `v3.jpg` iterations) with `read_file` (`MediaResolution: "high"`).
+   - Read `docs/prototypes/tracks/<slug>/README.md` and visually inspect `concept.jpg` (and any `v2.jpg` or `v3.jpg` iterations) with `read_file` (`MediaResolution: "high"`).
    - Visually inspect the matching current renders in `tests/visual-refs/` (such as `tests/visual-refs/zandvoort_race.png`, `tests/visual-refs/zandvoort_overview.png`, `tests/visual-refs/zandvoort_aerial.png`, `tests/visual-refs/stuttgart_overview.png`, or `tests/visual-refs/car_sheet.png`) side-by-side to list concrete visual deltas.
 
 2. **Audit the codebase and ratchet constraints before designing phases**:
@@ -32,8 +32,8 @@ Use this procedure when breaking an approved visual concept prototype in `docs/p
 
 4. **Review, persist, and sync prototype statuses**:
    - Present the plan to the user for review before editing implementation code (unless asked to proceed directly).
-   - When preserving the plan in the prototype doc, add a `## Phased Implementation Plan` section to `docs/prototypes/<slug>/README.md` before `## Implementation Handoff`.
-   - Keep status values (`concept`, `refined`, `in-progress`, `implemented`) synchronized across both `docs/prototypes/<slug>/README.md` and the index table in `docs/prototypes/README.md`.
+   - When preserving the plan in the prototype doc, add a `## Phased Implementation Plan` section to `docs/prototypes/tracks/<slug>/README.md` before `## Implementation Handoff`.
+   - Keep status values (`concept`, `refined`, `in-progress`, `implemented`) synchronized across both `docs/prototypes/tracks/<slug>/README.md` and the index table in `docs/prototypes/README.md`.
 
 5. **Verify documentation hygiene**:
    - Use only repo-relative paths (zero absolute local filesystem paths) and zero em-dashes.

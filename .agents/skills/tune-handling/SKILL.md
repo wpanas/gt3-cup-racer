@@ -1,7 +1,7 @@
 ---
 name: tune-handling
 description: >-
-  Workflow for tuning Porsche 911 GT3 Cup vehicle handling and powertrain
+  Workflow for tuning GT3 Cup vehicle handling and powertrain
   parameters in `crates/sim/src/car/params.rs`. Use when adjusting grip,
   weight transfer, oversteer balance, braking, or steering response.
 ---
