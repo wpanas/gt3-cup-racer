@@ -20,7 +20,7 @@ const ORDERS: [(f32, f32, f32); 10] = [
     (36.0, 0.09, 1.05),
 ];
 
-/// Porsche 911 GT3 Cup flat-6 engine, sequential gearbox whine, shift pops & overrun crackles.
+/// GT3 Cup flat-6 engine, sequential gearbox whine, shift pops & overrun crackles.
 pub(in crate::audio) struct EngineVoice {
     half_phase: f32,
     idle_lope_phase: f32,

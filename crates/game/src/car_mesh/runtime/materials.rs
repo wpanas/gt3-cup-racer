@@ -147,7 +147,7 @@ pub fn gt_metallic_paint_material_from_design(
     }
 }
 
-/// Shiny metallic clearcoat paint material for the Porsche GT Cup car.
+/// Shiny metallic clearcoat paint material for the GT3 Cup car.
 /// Ready to extend with a custom WESL (`MaterialExtension`) shader for metallic flake or liveries.
 pub fn gt_metallic_paint_material(base_color: Color) -> StandardMaterial {
     gt_metallic_paint_material_from_design(base_color, &MaterialDesign::default())

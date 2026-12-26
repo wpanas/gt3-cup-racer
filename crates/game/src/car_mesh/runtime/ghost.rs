@@ -117,7 +117,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ghost_car_spawns_with_and_without_wing() {
+    fn ghost_car_spawns_with_body_glass_and_wing() {
         let mut world = World::new();
         world.insert_resource(Assets::<Mesh>::default());
         world.insert_resource(Assets::<StandardMaterial>::default());
@@ -129,15 +129,13 @@ mod tests {
              mut meshes: ResMut<Assets<Mesh>>,
              mut materials: ResMut<Assets<StandardMaterial>>,
              mut images: ResMut<Assets<Image>>| {
-                let mut no_wing = CarDesign::default();
-                no_wing.aero.wing_enabled = false;
                 spawn_ghost_car_with_design(
                     &mut commands,
                     &mut meshes,
                     &mut materials,
                     &mut images,
                     &CarParams::default(),
-                    &no_wing,
+                    &CarDesign::default(),
                 );
             },
         );
@@ -147,6 +145,6 @@ mod tests {
         let children = tilt_children
             .single(&world)
             .expect("single GhostCarTilt entity");
-        assert_eq!(children.len(), 2, "expected body + glass without wing");
+        assert_eq!(children.len(), 3, "expected body + glass + wing");
     }
 }

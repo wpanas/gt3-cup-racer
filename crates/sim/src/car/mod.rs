@@ -1,4 +1,4 @@
-//! Deterministic Porsche 911 GT3 Cup vehicle physics and integration loop.
+//! Deterministic GT3 Cup vehicle physics and integration loop.
 
 mod collision;
 mod params;
@@ -49,7 +49,7 @@ pub(crate) struct StepKinematics {
     pub speed: f32,
 }
 
-/// Advances the Porsche GT Cup vehicle simulation by `dt` seconds.
+/// Advances the GT3 Cup vehicle simulation by `dt` seconds.
 pub fn step_car(
     state: &mut CarState,
     raw_input: CarInput,

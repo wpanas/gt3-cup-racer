@@ -21,7 +21,7 @@ In a worktree, `.git` is a file pointing to the main repository's `.git/worktree
 Planned agent-effectiveness improvements are tracked in [`docs/AGENT_ROADMAP.md`](docs/AGENT_ROADMAP.md). When working on a roadmap item, update its status and change log there in the same commit.
 
 ## Architecture
-- `crates/sim`: Pure-Rust deterministic racing simulation (`glam`, `serde`, `serde_json` only — **zero Bevy/GPU dependencies**). Contains track geometry, Porsche GT Cup vehicle physics, ghost recording/interpolation, session loop, and an automated `BotDriver` + `sim-bench` telemetry harness.
+- `crates/sim`: Pure-Rust deterministic racing simulation (`glam`, `serde`, `serde_json` only — **zero Bevy/GPU dependencies**). Contains track geometry, GT3 Cup vehicle physics, ghost recording/interpolation, session loop, and an automated `BotDriver` + `sim-bench` telemetry harness.
 - `crates/game`: Thin Bevy `0.20.1` rendering, input, audio, HUD, skidmarks, camera, and persistence shell targeting both **native desktop (macOS Metal)** and **web (`wasm32-unknown-unknown` via `trunk`)**. See [`crates/game/README.md`](crates/game/README.md) for the module map and "Where to Change X" table.
 
 Keeping all physics, track math, and lap/ghost logic in `crates/sim` gives agents sub-second test and telemetry feedback without waiting on Bevy/wgpu compilation.
@@ -111,7 +111,7 @@ Record deterministic, headless H.264 MP4 proof clips of gameplay, physics, and v
   - `race`: Bot drives from the grid (with a pre-seeded ghost car unless `--no-ghost` is passed).
   - `oversteer`: Full-throttle launch into a sharp turn-in to showcase rear breakaway, skidmarks, tire smoke, and the red `SLIP` bar, then bot recovery.
   - `ghost-finish`: Fast-forwards to ~4s before crossing start/finish to show beating the ghost and triggering `NEW BEST LAP!`.
-  - `showcase`: 4-second close-up orbit around the Porsche GT Cup car on the grid (steering wheels & toggling brake lights) before pulling back into a bot-driven launch.
+  - `showcase`: 4-second close-up orbit around the GT3 Cup car on the grid (steering wheels & toggling brake lights) before pulling back into a bot-driven launch.
 - **Common flags**: `--duration <secs>`, `--skip <secs>`, `--width <px>` (max 1280), `--height <px>` (max 720), `--fps <n>` (default 30), `--out <path>` (defaults to `proofs/proof_<scenario>_<timestamp>.mp4`), `--poster <path>` (saves midpoint PNG; keep inside `proofs/`).
 - **In conversations (Mandatory for look & behavior changes)**: Whenever you implement or modify anything that affects how the game looks or behaves (visuals, UI/HUD, loading screen, camera, track, car, effects, or handling), you **must** run `./scripts/record-proof.sh` with `--poster proofs/<name>.png` (or `./scripts/car-snapshot.sh` for car-only design changes), inspect the generated poster/snapshot image with `read_file` to verify there are no visual or layout regressions, and **always include clickable links to the proof clip and poster in your response** without waiting for the user to ask.
 - **Frame the actual changed feature in gameplay cameras**: Do not rely solely on `aerial` shots or default start/finish clips when modifying location-specific scenery, trackside props, or horizon features. Use `--skip`, `--duration`, and `--camera` (`wide` and/or `overview`) so the proof clip and poster show the car driving past the changed section and confirm the feature is visibly framed during real gameplay.

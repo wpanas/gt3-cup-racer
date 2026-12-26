@@ -3,7 +3,7 @@
 use super::params::CarParams;
 use super::state::{CarInput, CarState};
 
-/// Gear max speed reference (m/s) for a 6-speed Porsche GT3 Cup sequential box.
+/// Gear max speed reference (m/s) for a 6-speed GT3 Cup sequential box.
 const GEAR_MAX_SPEEDS: [f32; 6] = [19.5, 29.0, 39.0, 50.0, 62.0, 76.0];
 /// Lower gears punch harder out of corners, higher gears taper cleanly up to ~250 km/h.
 const GEAR_TORQUE_MULTS: [f32; 6] = [1.20, 1.06, 0.94, 0.82, 0.70, 0.58];

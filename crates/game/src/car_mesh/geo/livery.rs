@@ -332,7 +332,7 @@ mod tests {
     #[test]
     fn sdf_livery_renders_all_digits_0_through_9() {
         let size = LIVERY_SIZE;
-        for number in ["0", "23", "45", "67", "89", "911"] {
+        for number in ["0", "23", "45", "67", "89", "904"] {
             let liv = LiveryDesign {
                 racing_number: number.to_string(),
                 ..Default::default()

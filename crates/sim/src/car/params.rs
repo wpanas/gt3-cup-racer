@@ -3,7 +3,7 @@
 /// Default slide-stabilization gain (1/s) used as the baseline scale for `CarParams::slide_stability`.
 pub(crate) const DEFAULT_SLIDE_STABILITY: f32 = 4.2;
 
-/// Tunable Porsche 911 GT3 Cup handling and powertrain parameters.
+/// Tunable GT3 Cup handling and powertrain parameters.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct CarParams {
@@ -17,7 +17,7 @@ pub struct CarParams {
     pub track_width: f32,
     /// Center of gravity height in meters (drives longitudinal/lateral weight transfer).
     pub cg_height: f32,
-    /// Static rear axle weight fraction (`0.56` = classic rear-biased 911 GT3 Cup).
+    /// Static rear axle weight fraction (`0.56` = classic rear-biased GT3 Cup).
     pub rear_weight_bias: f32,
     /// Peak engine driving force at rear wheels in Newtons (1st gear multiplied via torque curve).
     pub max_engine_force: f32,
