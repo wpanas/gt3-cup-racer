@@ -1,36 +1,33 @@
 //! Procedural front splitter, dive planes, side skirts, diffuser, and rear wing meshes.
 
 use bevy::prelude::*;
-use std::f32::consts::PI;
 
 use super::cabin::{build_rail_along_spine, map_cabin_w, map_cabin_x, map_cabin_y};
-use super::mesh_builder::{
-    LoftRing, build_extruded_polygon_z, build_lathe_z, build_loft, merge_meshes, transform_mesh,
-};
+use super::mesh_builder::{LoftRing, RawMesh, build_extruded_polygon_z, build_loft, merge_meshes};
 use super::models::spec::{AeroSpec, BodySpec, CabinSpec, CarModelSpec};
 use super::{BODY_CREASE_RAD, SHARP_CREASE_RAD, smoothstep};
 
 fn build_front_splitter(b: &BodySpec, a: &AeroSpec, width_delta: f32) -> Mesh {
-    let x_start = b.x_max - 0.44;
+    let x_start = b.x_max - 0.42;
     let x_tip = b.x_max + a.splitter_overhang;
-    let splitter_xs = [x_start, x_start + 0.16, x_start + 0.30, x_tip - 0.06, x_tip];
+    let splitter_xs = [x_start, x_start + 0.15, x_start + 0.28, x_tip - 0.05, x_tip];
     let mut splitter_rings = Vec::with_capacity(splitter_xs.len());
-    let sill_drop = b.sill_height - 0.17;
+    let sill_drop = b.sill_height - 0.14;
 
     for (idx, &x) in splitter_xs.iter().enumerate() {
         let u = idx as f32 / (splitter_xs.len() - 1) as f32;
         let t = smoothstep(x_start, x_tip, x);
-        let hw = (0.94 + width_delta) - 0.16 * t.powf(1.5);
+        let hw = (0.94 + width_delta) - 0.20 * t.powf(1.6);
         let z_vals = [-hw, -hw, -hw * 0.5, 0.0, hw * 0.5, hw, hw];
         let mut points = Vec::with_capacity(z_vals.len());
         let mut uvs = Vec::with_capacity(z_vals.len());
         for (zi, &z) in z_vals.iter().enumerate() {
             let zf = (z / hw.max(0.1)).abs();
-            let px = x - 0.15 * zf * zf * t;
+            let px = x - 0.18 * zf.powf(2.1) * t;
             let py = if zi == 0 || zi == z_vals.len() - 1 {
-                (0.135 + sill_drop).max(0.05)
+                (0.110 + sill_drop).max(0.05)
             } else {
-                (0.172 + sill_drop).max(0.08)
+                (0.145 + sill_drop).max(0.08)
             };
             points.push(Vec3::new(px, py, z));
             uvs.push([u, zi as f32 / (z_vals.len() - 1) as f32]);
@@ -40,45 +37,52 @@ fn build_front_splitter(b: &BodySpec, a: &AeroSpec, width_delta: f32) -> Mesh {
     build_loft(&splitter_rings, true, true, SHARP_CREASE_RAD)
 }
 
-fn push_hood_extractors(b: &BodySpec, parts: &mut Vec<Mesh>) {
-    let dx = b.x_max - 2.28;
-    let dy = (b.beltline_height - 0.76) - (b.nose_drop - 0.36) * 0.4;
-    for &side in &[-1.0f32, 1.0f32] {
-        let (z0, z1) = if side > 0.0 {
-            (0.065, 0.245)
-        } else {
-            (-0.245, -0.065)
-        };
-        parts.push(build_extruded_polygon_z(
-            &[
-                (1.56 + dx, 0.605 + dy),
-                (1.86 + dx, 0.508 + dy),
-                (1.86 + dx, 0.528 + dy),
-                (1.56 + dx, 0.625 + dy),
-            ],
-            z0,
-            z1,
-            SHARP_CREASE_RAD,
-        ));
+fn push_front_bumper_intake_and_curtains(b: &BodySpec, parts: &mut Vec<Mesh>) {
+    let dx = b.x_max - 2.14;
+    let segs = 10;
+    let mut raw = RawMesh::default();
+    let mut rings = Vec::with_capacity(segs + 1);
+    let hw = 0.44;
+    for i in 0..=segs {
+        let t = i as f32 / segs as f32;
+        let z = -hw + t * 2.0 * hw;
+        let zf = (z / hw).abs();
+        let x_front = 2.105 + dx - 0.11 * zf.powf(2.0);
+        let x_back = x_front - 0.06;
+        let y0 = 0.155 + 0.025 * zf * zf;
+        let y1 = 0.310 - 0.035 * zf * zf;
+        let a = raw.push_vertex(Vec3::new(x_back, y0, z), [t, 0.0]);
+        let b_pt = raw.push_vertex(Vec3::new(x_back, y1, z), [t, 0.5]);
+        let c = raw.push_vertex(Vec3::new(x_front, y1, z), [t, 0.75]);
+        let d = raw.push_vertex(Vec3::new(x_front, y0, z), [t, 1.0]);
+        rings.push([a, b_pt, c, d]);
     }
-}
+    for i in 0..segs {
+        let [a0, b0, c0, d0] = rings[i];
+        let [a1, b1, c1, d1] = rings[i + 1];
+        raw.add_quad(a0, a1, b1, b0);
+        raw.add_quad(b0, b1, c1, c0);
+        raw.add_quad(c0, c1, d1, d0);
+        raw.add_quad(d0, d1, a1, a0);
+    }
+    let [a0, b0, c0, d0] = rings[0];
+    raw.add_quad(a0, b0, c0, d0);
+    let [an, bn, cn, dn] = rings[segs];
+    raw.add_quad(an, dn, cn, bn);
+    parts.push(raw.build_creased(SHARP_CREASE_RAD));
 
-fn push_dive_planes(b: &BodySpec, width_delta: f32, parts: &mut Vec<Mesh>) {
-    let dx = b.x_max - 2.30;
-    let z_in = 0.78 + width_delta * 0.85;
-    let z_out = 0.93 + width_delta * 0.85;
     for &side in &[-1.0f32, 1.0f32] {
         let (z0, z1) = if side > 0.0 {
-            (z_in, z_out)
+            (0.56, 0.60)
         } else {
-            (-z_out, -z_in)
+            (-0.60, -0.56)
         };
         parts.push(build_extruded_polygon_z(
             &[
-                (1.88 + dx, 0.29),
-                (2.10 + dx, 0.24),
-                (2.08 + dx, 0.27),
-                (1.88 + dx, 0.33),
+                (1.98 + dx, 0.145),
+                (2.04 + dx, 0.155),
+                (2.01 + dx, 0.345),
+                (1.95 + dx, 0.335),
             ],
             z0,
             z1,
@@ -118,14 +122,14 @@ fn push_side_skirts(front_x: f32, rear_x: f32, b: &BodySpec, parts: &mut Vec<Mes
 }
 
 fn push_rear_diffuser(b: &BodySpec, a: &AeroSpec, parts: &mut Vec<Mesh>) {
-    let dx = b.x_min - (-1.98);
-    let diff_hw = (b.waist_half_width - b.tail_taper - 0.06).max(0.48);
+    let dx = b.x_min - (-1.96);
+    let diff_hw = 0.64;
     parts.push(build_extruded_polygon_z(
         &[
-            (-2.01 + dx, 0.13),
-            (-1.62 + dx, 0.14),
-            (-1.64 + dx, 0.28),
-            (-1.99 + dx, 0.30),
+            (-1.85 + dx, 0.13),
+            (-1.56 + dx, 0.14),
+            (-1.58 + dx, 0.265),
+            (-1.83 + dx, 0.265),
         ],
         -diff_hw,
         diff_hw,
@@ -134,7 +138,7 @@ fn push_rear_diffuser(b: &BodySpec, a: &AeroSpec, parts: &mut Vec<Mesh>) {
     let strake_pairs = a.diffuser_strake_pairs;
     for pair in 0..strake_pairs {
         let z_pos = if strake_pairs == 2 {
-            if pair == 0 { 0.22 } else { 0.48 }
+            if pair == 0 { 0.15 } else { 0.30 }
         } else {
             let frac = (pair + 1) as f32 / (strake_pairs + 1) as f32;
             frac * (diff_hw - 0.08)
@@ -142,10 +146,10 @@ fn push_rear_diffuser(b: &BodySpec, a: &AeroSpec, parts: &mut Vec<Mesh>) {
         for &z in &[-z_pos, z_pos] {
             parts.push(build_extruded_polygon_z(
                 &[
-                    (-2.02 + dx, 0.12),
-                    (-1.68 + dx, 0.13),
-                    (-1.68 + dx, 0.28),
-                    (-2.00 + dx, 0.29),
+                    (-1.86 + dx, 0.125),
+                    (-1.60 + dx, 0.135),
+                    (-1.60 + dx, 0.26),
+                    (-1.84 + dx, 0.26),
                 ],
                 z - 0.014,
                 z + 0.014,
@@ -210,10 +214,7 @@ pub fn build_aero_carbon_kit_with_spec(front_x: f32, rear_x: f32, spec: &CarMode
     if a.splitter_enabled {
         parts.push(build_front_splitter(b, a, width_delta));
     }
-    push_hood_extractors(b, &mut parts);
-    if a.dive_planes_enabled {
-        push_dive_planes(b, width_delta, &mut parts);
-    }
+    push_front_bumper_intake_and_curtains(b, &mut parts);
     if a.side_skirts_enabled {
         push_side_skirts(front_x, rear_x, b, &mut parts);
     }
@@ -261,25 +262,41 @@ pub fn build_side_mirror_caps_with_spec(body: &BodySpec, cabin: &CabinSpec) -> M
     merge_meshes(&parts)
 }
 
-/// Builds dual center-exit metallic exhaust pipes protruding from the rear diffuser.
+/// Builds twin wide-spaced trapezoidal metallic exhaust tips integrated into the rear diffuser.
 pub fn build_exhaust_tips_with_spec(body: &BodySpec, aero: &AeroSpec) -> Mesh {
     let mut parts = Vec::new();
     let s = aero.exhaust_radius_scale;
-    let profile = [
-        (0.032f32 * s, -0.10f32),
-        (0.032 * s, 0.04),
-        (0.046 * s, 0.045),
-        (0.048 * s, -0.09),
-    ];
-    let base_pipe = build_lathe_z(&profile, 16, SHARP_CREASE_RAD);
-    let rot = Quat::from_rotation_y(-PI * 0.5);
-    let x_pos = body.x_min - 0.01;
+    let hw_top = 0.068 * s;
+    let hw_bot = 0.056 * s;
+    let hh = 0.032 * s;
+    let x_back = body.x_min + 0.04;
+    let x_front = body.x_min + 0.22;
+    let y_mid = 0.195;
     let z_off = aero.exhaust_spacing;
-    for &z in &[-z_off, z_off] {
-        parts.push(transform_mesh(
-            &base_pipe,
-            Transform::from_xyz(x_pos, 0.245, z).with_rotation(rot),
-        ));
+
+    for &side in &[-1.0f32, 1.0f32] {
+        let zc = side * z_off;
+        let rings = [
+            LoftRing {
+                points: vec![
+                    Vec3::new(x_front, y_mid - hh, zc - hw_bot),
+                    Vec3::new(x_front, y_mid + hh, zc - hw_top),
+                    Vec3::new(x_front, y_mid + hh, zc + hw_top),
+                    Vec3::new(x_front, y_mid - hh, zc + hw_bot),
+                ],
+                uvs: vec![[0.0, 0.0], [0.0, 0.33], [0.0, 0.66], [0.0, 1.0]],
+            },
+            LoftRing {
+                points: vec![
+                    Vec3::new(x_back, y_mid - hh, zc - hw_bot),
+                    Vec3::new(x_back, y_mid + hh, zc - hw_top),
+                    Vec3::new(x_back, y_mid + hh, zc + hw_top),
+                    Vec3::new(x_back, y_mid - hh, zc + hw_bot),
+                ],
+                uvs: vec![[1.0, 0.0], [1.0, 0.33], [1.0, 0.66], [1.0, 1.0]],
+            },
+        ];
+        parts.push(build_loft(&rings, true, true, SHARP_CREASE_RAD));
     }
     merge_meshes(&parts)
 }
@@ -357,15 +374,15 @@ pub fn build_swan_neck_wing_carbon_with_spec(a: &AeroSpec) -> Mesh {
 /// Builds sculpted aerodynamic wing endplates from `AeroSpec`.
 pub fn build_wing_endplates_with_spec(a: &AeroSpec) -> Mesh {
     let mut parts = Vec::new();
-    let base_cx = -1.94f32;
-    let base_cy = 1.30f32;
+    let base_cx = -1.90f32;
+    let base_cy = 1.24f32;
     let raw_xy = [
-        (-2.18f32, 1.21f32),
-        (-1.76, 1.18),
-        (-1.70, 1.30),
-        (-1.78, 1.40),
-        (-2.14, 1.42),
-        (-2.20, 1.32),
+        (-2.14f32, 1.15f32),
+        (-1.72, 1.12),
+        (-1.66, 1.24),
+        (-1.74, 1.34),
+        (-2.10, 1.36),
+        (-2.16, 1.26),
     ];
     let s = a.endplate_scale;
     let endplate_xy: Vec<(f32, f32)> = raw_xy

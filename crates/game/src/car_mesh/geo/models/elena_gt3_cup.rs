@@ -28,13 +28,13 @@ pub fn build_elena_gt3_cup_model(front_x: f32, rear_x: f32, design: &CarDesign) 
         wheel_center_y: b.wheel_center_y,
         front_half_track: w.front_half_track,
         rear_half_track: w.rear_half_track,
-        brake_decal_x: b.x_min - 1.02,
-        brake_light_x: b.x_min - 0.42,
-        headlight_origin_x: 1.92,
-        headlight_origin_y: 0.56,
+        brake_decal_x: -2.92,
+        brake_light_x: -2.35,
+        headlight_origin_x: 1.84,
+        headlight_origin_y: 0.61,
         headlight_z: design.lights.headlight_z,
-        exhaust_flame_x: b.x_min - 0.16,
-        exhaust_flame_y: 0.22,
+        exhaust_flame_x: -1.96,
+        exhaust_flame_y: 0.195,
         exhaust_flame_z_offsets: if a.exhaust_tips_enabled {
             vec![-a.exhaust_spacing, a.exhaust_spacing]
         } else {

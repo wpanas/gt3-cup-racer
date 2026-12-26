@@ -1,126 +1,103 @@
-//! Procedural oval headlight housings/lenses and full-width rear brake-light meshes.
+//! Procedural neo-retro horizontal LED headlights and dual parallel rear brake-light bars.
 
 use bevy::prelude::*;
-use std::f32::consts::PI;
 
 use super::super::design::LightDesign;
-use super::mesh_builder::{
-    RawMesh, build_extruded_polygon_z, build_lathe_z, merge_meshes, transform_mesh,
-};
+use super::mesh_builder::{RawMesh, build_extruded_polygon_z, merge_meshes, transform_mesh};
 use super::models::spec::{AeroSpec, BodySpec};
 use super::{BODY_CREASE_RAD, SHARP_CREASE_RAD};
 
-/// Builds sloped dark oval headlight bezels flush with the front fender barrels.
+fn build_box_mesh(hx: f32, hy: f32, hz: f32, crease_rad: f32) -> Mesh {
+    build_extruded_polygon_z(
+        &[(-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy)],
+        -hz,
+        hz,
+        crease_rad,
+    )
+}
+
+/// Builds neo-retro horizontal rectangular dark headlight pods flush on the front fender slopes.
 pub fn build_headlight_housings_with_spec(body: &BodySpec, lights: &LightDesign) -> Mesh {
     let mut parts = Vec::new();
-    let dx = body.x_max - 2.28;
-    let dy = (body.beltline_height - 0.76) + (body.front_fender_crown - 0.14) * 0.5;
+    let dx = body.x_max - 2.14;
+    let dy = body.beltline_height - 0.77;
     let s = lights.headlight_scale;
 
-    let bezel_profile = [
-        (0.01f32, -0.025f32),
-        (1.00, -0.025),
-        (1.00, 0.002),
-        (0.92, 0.014),
-        (0.65, 0.016),
-        (0.0, 0.014),
-    ];
-    let base_bezel = build_lathe_z(&bezel_profile, 20, BODY_CREASE_RAD);
-    let rot = Quat::from_rotation_z(-0.56) * Quat::from_rotation_x(-PI * 0.5);
+    let base_pod = build_box_mesh(0.055 * s, 0.041 * s, 0.110 * s, SHARP_CREASE_RAD);
 
     for &side in &[-1.0f32, 1.0f32] {
-        let center = Vec3::new(1.88 + dx, 0.565 + dy, side * lights.headlight_z);
-        let roll = Quat::from_rotation_x(side * 0.12);
+        let center = Vec3::new(1.83 + dx, 0.615 + dy, side * lights.headlight_z);
+        let rot = Quat::from_rotation_y(-side * 0.24) * Quat::from_rotation_z(-0.42);
         parts.push(transform_mesh(
-            &base_bezel,
-            Transform::from_translation(center)
-                .with_rotation(roll * rot)
-                .with_scale(Vec3::new(0.165 * s, 0.125 * s, 1.0)),
+            &base_pod,
+            Transform::from_translation(center).with_rotation(rot),
         ));
     }
     merge_meshes(&parts)
 }
 
-/// Builds bright LED oval headlight lenses sitting inside the dark bezels.
+/// Builds twin crisp horizontal white LED DRL/headlight bars inside each dark fender pod.
 pub fn build_headlight_lenses_with_spec(body: &BodySpec, lights: &LightDesign) -> Mesh {
     let mut parts = Vec::new();
-    let dx = body.x_max - 2.28;
-    let dy = (body.beltline_height - 0.76) + (body.front_fender_crown - 0.14) * 0.5;
+    let dx = body.x_max - 2.14;
+    let dy = body.beltline_height - 0.77;
     let s = lights.headlight_scale;
 
-    let lens_profile = [
-        (0.01f32, 0.004f32),
-        (1.00, 0.004),
-        (0.96, 0.016),
-        (0.65, 0.024),
-        (0.0, 0.027),
-    ];
-    let base_lens = build_lathe_z(&lens_profile, 20, BODY_CREASE_RAD);
-    let rot = Quat::from_rotation_z(-0.56) * Quat::from_rotation_x(-PI * 0.5);
+    let upper_bar = build_box_mesh(0.016 * s, 0.011 * s, 0.088 * s, BODY_CREASE_RAD);
+    let lower_bar = build_box_mesh(0.016 * s, 0.011 * s, 0.088 * s, BODY_CREASE_RAD);
 
     for &side in &[-1.0f32, 1.0f32] {
-        let center = Vec3::new(1.88 + dx, 0.565 + dy, side * lights.headlight_z);
-        let roll = Quat::from_rotation_x(side * 0.12);
+        let center = Vec3::new(1.83 + dx, 0.615 + dy, side * lights.headlight_z);
+        let rot = Quat::from_rotation_y(-side * 0.24) * Quat::from_rotation_z(-0.42);
+        let upper_off = rot * Vec3::new(0.048 * s, 0.017 * s, 0.0);
+        let lower_off = rot * Vec3::new(0.048 * s, -0.015 * s, 0.0);
         parts.push(transform_mesh(
-            &base_lens,
-            Transform::from_translation(center)
-                .with_rotation(roll * rot)
-                .with_scale(Vec3::new(0.138 * s, 0.102 * s, 1.0)),
+            &upper_bar,
+            Transform::from_translation(center + upper_off).with_rotation(rot),
+        ));
+        parts.push(transform_mesh(
+            &lower_bar,
+            Transform::from_translation(center + lower_off).with_rotation(rot),
         ));
     }
     merge_meshes(&parts)
 }
 
-/// Builds the curved gloss-black rear fascia backing the full-width LED tail light bar.
+/// Builds the curved gloss-black rear fascia backing the dual parallel LED tail light bars.
 pub fn build_rear_light_panel_with_spec(body: &BodySpec) -> Mesh {
-    let dx = body.x_min - (-1.98);
-    let dy = body.beltline_height - 0.76;
-    let hw = (body.waist_half_width - body.tail_taper - 0.04).max(0.55);
-    build_curved_rear_strip(0.58 + dy, 0.69 + dy, hw, -1.995 + dx, 0.07)
+    let dx = body.x_min - (-1.96);
+    let dy = body.beltline_height - 0.77;
+    build_curved_rear_strip(0.560 + dy, 0.675 + dy, 0.72, -1.945 + dx, 0.08)
 }
 
-/// Builds the signature curved full-width rear LED brake light bar, corner clusters, and
-/// slim high-mounted wing brake light.
+/// Builds the dual parallel full-width glowing red LED tail light bars and wing brake light.
 pub fn build_brake_lights_mesh_with_spec(
     body: &BodySpec,
     aero: &AeroSpec,
     l: &LightDesign,
 ) -> Mesh {
-    let dx = body.x_min - (-1.98);
-    let dy = body.beltline_height - 0.76;
+    let dx = body.x_min - (-1.96);
+    let dy = body.beltline_height - 0.77;
     let mut parts = Vec::new();
 
-    let bar_mid_y = 0.640 + dy;
-    let half_t = l.rear_light_bar_thickness * 0.5;
-    let bar_hw = (body.waist_half_width - body.tail_taper - 0.06).max(0.50);
-    parts.push(build_curved_rear_strip(
-        bar_mid_y - half_t,
-        bar_mid_y + half_t,
-        bar_hw,
-        -2.012 + dx,
-        0.05,
-    ));
+    let half_t = (l.rear_light_bar_thickness * 0.36).clamp(0.008, 0.014);
+    let upper_mid_y = 0.645 + dy;
+    let lower_mid_y = 0.595 + dy;
 
-    if l.rear_corner_clusters_enabled {
-        let z_inner = (bar_hw - 0.22).max(0.30);
-        let z_outer = (bar_hw - 0.01).max(0.45);
-        for &side in &[-1.0f32, 1.0f32] {
-            let z0 = side * z_inner;
-            let z1 = side * z_outer;
-            let (za, zb) = if z0 < z1 { (z0, z1) } else { (z1, z0) };
-            parts.push(build_extruded_polygon_z(
-                &[
-                    (-2.005 + dx, 0.612 + dy),
-                    (-1.93 + dx, 0.612 + dy),
-                    (-1.93 + dx, 0.668 + dy),
-                    (-2.005 + dx, 0.668 + dy),
-                ],
-                za,
-                zb,
-                SHARP_CREASE_RAD,
-            ));
-        }
-    }
+    parts.push(build_curved_rear_strip(
+        upper_mid_y - half_t,
+        upper_mid_y + half_t,
+        0.70,
+        -1.962 + dx,
+        0.045,
+    ));
+    parts.push(build_curved_rear_strip(
+        lower_mid_y - half_t,
+        lower_mid_y + half_t,
+        0.70,
+        -1.962 + dx,
+        0.045,
+    ));
 
     if l.wing_brake_light_enabled && aero.wing_enabled {
         let wx0 = aero.wing_x - 0.20;
@@ -140,14 +117,14 @@ pub fn build_brake_lights_mesh_with_spec(
 }
 
 fn build_curved_rear_strip(y0: f32, y1: f32, half_width: f32, center_x: f32, depth: f32) -> Mesh {
-    let segs = 12;
+    let segs = 14;
     let mut raw = RawMesh::default();
     let mut rings = Vec::with_capacity(segs + 1);
     for i in 0..=segs {
         let t = i as f32 / segs as f32;
         let z = -half_width + t * 2.0 * half_width;
-        let zf = (z / half_width).abs();
-        let x_back = center_x + 0.08 * zf * zf;
+        let zf = (z / half_width).abs().powf(2.1);
+        let x_back = center_x + 0.20 * zf;
         let x_front = x_back + depth;
         let a = raw.push_vertex(Vec3::new(x_back, y0, z), [t, 0.0]);
         let b = raw.push_vertex(Vec3::new(x_back, y1, z), [t, 0.5]);

@@ -16,7 +16,7 @@ pub use models::{
     build_ghost_meshes_with_design,
 };
 
-pub(super) const BODY_CREASE_RAD: f32 = 0.75; // ~43 deg: smooth clearcoat panels, crisp feature edges
+pub(super) const BODY_CREASE_RAD: f32 = 0.88; // ~50 deg: smooth curved panels & rounded corners
 pub(super) const SHARP_CREASE_RAD: f32 = 0.55; // ~31 deg: sharp aero edges
 
 /// Smooth Hermite interpolation in `[0, 1]`.
@@ -34,12 +34,6 @@ pub(super) fn smooth_bump(x: f32, center: f32, radius: f32) -> f32 {
     let d = ((x - center).abs() / radius.max(1e-4)).clamp(0.0, 1.0);
     let u = 1.0 - d;
     u * u * (3.0 - 2.0 * u)
-}
-
-pub(super) fn sill_height_at(x: f32, b: &BodySpec) -> f32 {
-    let front_rise = smoothstep(b.x_max - 0.50, b.x_max, x) * 0.04;
-    let rear_rise = smoothstep(b.x_min + 0.46, b.x_min, x) * 0.09;
-    b.sill_height + front_rise + rear_rise
 }
 
 pub(super) fn arch_cutout_y(x: f32, front_x: f32, rear_x: f32, b: &BodySpec) -> f32 {
@@ -60,29 +54,10 @@ pub(super) fn arch_cutout_y(x: f32, front_x: f32, rear_x: f32, b: &BodySpec) -> 
     0.0
 }
 
-pub(super) fn half_width_at(x: f32, front_x: f32, rear_x: f32, b: &BodySpec) -> f32 {
-    let base = b.waist_half_width;
-    let front_flare = b.front_fender_flare * smooth_bump(x, front_x - 0.02, 0.62);
-    let rear_flare = b.rear_haunch_flare * smooth_bump(x, rear_x + 0.04, 0.72);
-    let nose_taper = b.nose_taper * smoothstep(b.x_max - 0.78, b.x_max, x).powf(1.4);
-    let tail_taper = b.tail_taper * smoothstep(b.x_min + 0.46, b.x_min, x).powf(1.3);
-    (base + front_flare + rear_flare - nose_taper - tail_taper).max(0.35)
-}
-
-pub(super) fn shoulder_y_at(x: f32, front_x: f32, rear_x: f32, b: &BodySpec) -> f32 {
-    let nose_drop = smoothstep(0.55, b.x_max, x);
-    let base_belt = b.beltline_height - b.nose_drop * nose_drop.powf(1.30);
-    let front_crown = b.front_fender_crown * smooth_bump(x, front_x + 0.04, 0.68);
-    let rear_haunch = b.rear_haunch_crown * smooth_bump(x, rear_x + 0.06, 0.74);
-    let rear_taper_drop = -0.065 * smoothstep(b.x_min + 0.42, b.x_min, x);
-    base_belt + front_crown + rear_haunch + rear_taper_drop
-}
-
 pub(super) fn plan_x_pullback(x: f32, z_frac: f32, b: &BodySpec) -> f32 {
-    let nose_curve =
-        smoothstep(b.x_max - 0.70, b.x_max, x) * (-b.nose_plan_pullback * z_frac * z_frac);
-    let tail_curve =
-        smoothstep(b.x_min + 0.43, b.x_min, x) * (b.tail_plan_pullback * z_frac * z_frac);
+    let zf = z_frac.abs().powf(2.1);
+    let nose_curve = smoothstep(b.x_max - 0.68, b.x_max, x) * (-b.nose_plan_pullback * zf);
+    let tail_curve = smoothstep(b.x_min + 0.54, b.x_min, x) * (b.tail_plan_pullback * zf);
     x + nose_curve + tail_curve
 }
 
