@@ -3,18 +3,19 @@
 use bevy::prelude::*;
 use std::f32::consts::PI;
 
-use super::super::design::CarDesign;
+use super::super::design::LightDesign;
 use super::mesh_builder::{
     RawMesh, build_extruded_polygon_z, build_lathe_z, merge_meshes, transform_mesh,
 };
+use super::models::spec::{AeroSpec, BodySpec};
 use super::{BODY_CREASE_RAD, SHARP_CREASE_RAD};
 
-/// Builds sloped dark oval 911 headlight bezels flush with the front fender barrels from `CarDesign`.
-pub fn build_headlight_housings_with_design(design: &CarDesign) -> Mesh {
+/// Builds sloped dark oval headlight bezels flush with the front fender barrels.
+pub fn build_headlight_housings_with_spec(body: &BodySpec, lights: &LightDesign) -> Mesh {
     let mut parts = Vec::new();
-    let dx = design.body.x_max - 2.28;
-    let dy = (design.body.beltline_height - 0.76) + (design.body.front_fender_crown - 0.14) * 0.5;
-    let s = design.lights.headlight_scale;
+    let dx = body.x_max - 2.28;
+    let dy = (body.beltline_height - 0.76) + (body.front_fender_crown - 0.14) * 0.5;
+    let s = lights.headlight_scale;
 
     let bezel_profile = [
         (0.01f32, -0.025f32),
@@ -28,7 +29,7 @@ pub fn build_headlight_housings_with_design(design: &CarDesign) -> Mesh {
     let rot = Quat::from_rotation_z(-0.56) * Quat::from_rotation_x(-PI * 0.5);
 
     for &side in &[-1.0f32, 1.0f32] {
-        let center = Vec3::new(1.88 + dx, 0.565 + dy, side * design.lights.headlight_z);
+        let center = Vec3::new(1.88 + dx, 0.565 + dy, side * lights.headlight_z);
         let roll = Quat::from_rotation_x(side * 0.12);
         parts.push(transform_mesh(
             &base_bezel,
@@ -40,12 +41,12 @@ pub fn build_headlight_housings_with_design(design: &CarDesign) -> Mesh {
     merge_meshes(&parts)
 }
 
-/// Builds bright LED oval headlight lenses sitting inside the dark bezels from `CarDesign`.
-pub fn build_headlight_lenses_with_design(design: &CarDesign) -> Mesh {
+/// Builds bright LED oval headlight lenses sitting inside the dark bezels.
+pub fn build_headlight_lenses_with_spec(body: &BodySpec, lights: &LightDesign) -> Mesh {
     let mut parts = Vec::new();
-    let dx = design.body.x_max - 2.28;
-    let dy = (design.body.beltline_height - 0.76) + (design.body.front_fender_crown - 0.14) * 0.5;
-    let s = design.lights.headlight_scale;
+    let dx = body.x_max - 2.28;
+    let dy = (body.beltline_height - 0.76) + (body.front_fender_crown - 0.14) * 0.5;
+    let s = lights.headlight_scale;
 
     let lens_profile = [
         (0.01f32, 0.004f32),
@@ -58,7 +59,7 @@ pub fn build_headlight_lenses_with_design(design: &CarDesign) -> Mesh {
     let rot = Quat::from_rotation_z(-0.56) * Quat::from_rotation_x(-PI * 0.5);
 
     for &side in &[-1.0f32, 1.0f32] {
-        let center = Vec3::new(1.88 + dx, 0.565 + dy, side * design.lights.headlight_z);
+        let center = Vec3::new(1.88 + dx, 0.565 + dy, side * lights.headlight_z);
         let roll = Quat::from_rotation_x(side * 0.12);
         parts.push(transform_mesh(
             &base_lens,
@@ -70,26 +71,28 @@ pub fn build_headlight_lenses_with_design(design: &CarDesign) -> Mesh {
     merge_meshes(&parts)
 }
 
-/// Builds the curved gloss-black rear fascia backing the full-width LED tail light bar from `CarDesign`.
-pub fn build_rear_light_panel_with_design(design: &CarDesign) -> Mesh {
-    let dx = design.body.x_min - (-1.98);
-    let dy = design.body.beltline_height - 0.76;
-    let hw = (design.body.waist_half_width - design.body.tail_taper - 0.04).max(0.55);
+/// Builds the curved gloss-black rear fascia backing the full-width LED tail light bar.
+pub fn build_rear_light_panel_with_spec(body: &BodySpec) -> Mesh {
+    let dx = body.x_min - (-1.98);
+    let dy = body.beltline_height - 0.76;
+    let hw = (body.waist_half_width - body.tail_taper - 0.04).max(0.55);
     build_curved_rear_strip(0.58 + dy, 0.69 + dy, hw, -1.995 + dx, 0.07)
 }
 
 /// Builds the signature curved full-width rear LED brake light bar, corner clusters, and
-/// slim high-mounted wing brake light from `CarDesign`.
-pub fn build_brake_lights_mesh_with_design(design: &CarDesign) -> Mesh {
-    let l = &design.lights;
-    let a = &design.aero;
-    let dx = design.body.x_min - (-1.98);
-    let dy = design.body.beltline_height - 0.76;
+/// slim high-mounted wing brake light.
+pub fn build_brake_lights_mesh_with_spec(
+    body: &BodySpec,
+    aero: &AeroSpec,
+    l: &LightDesign,
+) -> Mesh {
+    let dx = body.x_min - (-1.98);
+    let dy = body.beltline_height - 0.76;
     let mut parts = Vec::new();
 
     let bar_mid_y = 0.640 + dy;
     let half_t = l.rear_light_bar_thickness * 0.5;
-    let bar_hw = (design.body.waist_half_width - design.body.tail_taper - 0.06).max(0.50);
+    let bar_hw = (body.waist_half_width - body.tail_taper - 0.06).max(0.50);
     parts.push(build_curved_rear_strip(
         bar_mid_y - half_t,
         bar_mid_y + half_t,
@@ -119,12 +122,12 @@ pub fn build_brake_lights_mesh_with_design(design: &CarDesign) -> Mesh {
         }
     }
 
-    if l.wing_brake_light_enabled && a.wing_enabled {
-        let wx0 = a.wing_x - 0.20;
-        let wx1 = a.wing_x - 0.12;
-        let wy0 = a.wing_y + 0.015;
-        let wy1 = a.wing_y + 0.055;
-        let whw = (a.wing_half_span * 0.75).min(0.72);
+    if l.wing_brake_light_enabled && aero.wing_enabled {
+        let wx0 = aero.wing_x - 0.20;
+        let wx1 = aero.wing_x - 0.12;
+        let wy0 = aero.wing_y + 0.015;
+        let wy1 = aero.wing_y + 0.055;
+        let whw = (aero.wing_half_span * 0.75).min(0.72);
         parts.push(build_extruded_polygon_z(
             &[(wx0, wy0), (wx1, wy0), (wx1, wy1), (wx0, wy1)],
             -whw,

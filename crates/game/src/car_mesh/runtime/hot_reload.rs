@@ -298,7 +298,7 @@ mod tests {
              players: Query<Entity, With<PlayerCarRoot>>,
              ghosts: Query<Entity, With<GhostCarRoot>>| {
                 let mut updated = CarDesign::default();
-                updated.aero.wing_enabled = false;
+                updated.livery.racing_number = "7".to_string();
                 let p_ids: Vec<Entity> = players.iter().collect();
                 let g_ids: Vec<Entity> = ghosts.iter().collect();
                 respawn_cars_with_design(

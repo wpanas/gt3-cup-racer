@@ -3,10 +3,10 @@
 use bevy::prelude::*;
 use std::f32::consts::TAU;
 
-use super::super::design::WheelDesign;
 use super::mesh_builder::{
     RawMesh, build_extruded_polygon_z, build_lathe_z, merge_meshes, transform_mesh,
 };
+use super::models::spec::WheelSpec;
 
 pub const WHEEL_RADIUS: f32 = 0.34;
 
@@ -36,8 +36,8 @@ pub fn build_tire_mesh(radius: f32, width: f32) -> Mesh {
     build_lathe_z(&profile, 24, TIRE_CREASE_RAD)
 }
 
-/// Builds a concave twin-spoke GT3 wheel rim from `WheelDesign`, centered at origin, axis along `Z`.
-pub fn build_rim_mesh_from_design(width: f32, is_right: bool, wheel: &WheelDesign) -> Mesh {
+/// Builds a concave twin-spoke GT3 wheel rim from `WheelSpec`, centered at origin, axis along `Z`.
+pub fn build_rim_mesh_from_spec(width: f32, is_right: bool, wheel: &WheelSpec) -> Mesh {
     let sign = if is_right { 1.0f32 } else { -1.0f32 };
     let hw = width * 0.5;
     let rim_scale = wheel.radius / WHEEL_RADIUS;
@@ -133,8 +133,8 @@ fn build_spoke_beam(r0: f32, r1: f32, z0: f32, z1: f32, half_width: f32, half_de
     raw.build_creased(RIM_CREASE_RAD)
 }
 
-/// Builds the machined center-lock nut at the wheel hub center using `WheelDesign`.
-pub fn build_center_lock_mesh_from_design(width: f32, is_right: bool, wheel: &WheelDesign) -> Mesh {
+/// Builds the machined center-lock nut at the wheel hub center using `WheelSpec`.
+pub fn build_center_lock_mesh_from_spec(width: f32, is_right: bool, wheel: &WheelSpec) -> Mesh {
     let sign = if is_right { 1.0f32 } else { -1.0f32 };
     let hw = width * 0.5;
     let z0 = sign * (hw * 0.52);
@@ -151,8 +151,8 @@ pub fn build_center_lock_mesh_from_design(width: f32, is_right: bool, wheel: &Wh
     build_lathe_z(&profile, 6, 0.35)
 }
 
-/// Builds a metallic ventilated brake rotor disc from `WheelDesign`.
-pub fn build_brake_rotor_mesh_from_design(is_right: bool, wheel: &WheelDesign) -> Mesh {
+/// Builds a metallic ventilated brake rotor disc from `WheelSpec`.
+pub fn build_brake_rotor_mesh_from_spec(is_right: bool, wheel: &WheelSpec) -> Mesh {
     let sign = if is_right { 1.0f32 } else { -1.0f32 };
     let z_center = sign * 0.015;
     let za = z_center - 0.012;
@@ -169,8 +169,8 @@ pub fn build_brake_rotor_mesh_from_design(is_right: bool, wheel: &WheelDesign) -
     build_lathe_z(&profile, 20, RIM_CREASE_RAD)
 }
 
-/// Builds a stationary painted multi-piston brake caliper scaled to `WheelDesign::rotor_radius`.
-pub fn build_brake_caliper_mesh_from_design(is_right: bool, wheel: &WheelDesign) -> Mesh {
+/// Builds a stationary painted multi-piston brake caliper scaled to `WheelSpec::rotor_radius`.
+pub fn build_brake_caliper_mesh_from_spec(is_right: bool, wheel: &WheelSpec) -> Mesh {
     let sign = if is_right { 1.0f32 } else { -1.0f32 };
     let z_center = sign * 0.018;
     let za = z_center - 0.028;

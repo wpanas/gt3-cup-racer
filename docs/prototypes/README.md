@@ -8,7 +8,7 @@ Use the [create-track-prototype skill](../../.agents/skills/create-track-prototy
 
 | Prototype | Status | Target Model | Key Visual Features | Preview |
 | --- | --- | --- | --- | --- |
-| [Elena GT3 Cup #94: Silhouette Redesign](cars/elena-gt3-cup/README.md) | `refined` | `car_mesh` (`ElenaGt3Cup`) | Neo-retro horizontal dual-lamp LEDs, twin front fenders, rear window louvers, dual parallel rear LED bars, rounded undercut rear, trapezoidal exhausts | [concept.jpg](cars/elena-gt3-cup/concept.jpg) |
+| [Elena GT3 Cup #94: Silhouette Redesign](cars/elena-gt3-cup/README.md) | `in-progress` | `car_mesh` (`ElenaGt3Cup`) | Neo-retro horizontal dual-lamp LEDs, twin front fenders, rear window louvers, dual parallel rear LED bars, rounded undercut rear, trapezoidal exhausts | [concept.jpg](cars/elena-gt3-cup/concept.jpg) |
 
 ## Tracks
 

@@ -1,6 +1,6 @@
 # Elena GT3 Cup #94: Silhouette Redesign
 
-**Status:** `refined`
+**Status:** `in-progress`
 
 ![Elena GT3 Cup #94 Silhouette Redesign](./concept.jpg)
 

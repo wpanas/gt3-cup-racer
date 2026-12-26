@@ -3,16 +3,14 @@
 use bevy::prelude::*;
 use std::f32::consts::PI;
 
-use super::super::design::CarDesign;
 use super::cabin::{build_rail_along_spine, map_cabin_w, map_cabin_x, map_cabin_y};
 use super::mesh_builder::{
     LoftRing, build_extruded_polygon_z, build_lathe_z, build_loft, merge_meshes, transform_mesh,
 };
+use super::models::spec::{AeroSpec, BodySpec, CabinSpec, CarModelSpec};
 use super::{BODY_CREASE_RAD, SHARP_CREASE_RAD, smoothstep};
 
-fn build_front_splitter(design: &CarDesign, width_delta: f32) -> Mesh {
-    let b = &design.body;
-    let a = &design.aero;
+fn build_front_splitter(b: &BodySpec, a: &AeroSpec, width_delta: f32) -> Mesh {
     let x_start = b.x_max - 0.44;
     let x_tip = b.x_max + a.splitter_overhang;
     let splitter_xs = [x_start, x_start + 0.16, x_start + 0.30, x_tip - 0.06, x_tip];
@@ -42,8 +40,7 @@ fn build_front_splitter(design: &CarDesign, width_delta: f32) -> Mesh {
     build_loft(&splitter_rings, true, true, SHARP_CREASE_RAD)
 }
 
-fn push_hood_extractors(design: &CarDesign, parts: &mut Vec<Mesh>) {
-    let b = &design.body;
+fn push_hood_extractors(b: &BodySpec, parts: &mut Vec<Mesh>) {
     let dx = b.x_max - 2.28;
     let dy = (b.beltline_height - 0.76) - (b.nose_drop - 0.36) * 0.4;
     for &side in &[-1.0f32, 1.0f32] {
@@ -66,8 +63,8 @@ fn push_hood_extractors(design: &CarDesign, parts: &mut Vec<Mesh>) {
     }
 }
 
-fn push_dive_planes(design: &CarDesign, width_delta: f32, parts: &mut Vec<Mesh>) {
-    let dx = design.body.x_max - 2.30;
+fn push_dive_planes(b: &BodySpec, width_delta: f32, parts: &mut Vec<Mesh>) {
+    let dx = b.x_max - 2.30;
     let z_in = 0.78 + width_delta * 0.85;
     let z_out = 0.93 + width_delta * 0.85;
     for &side in &[-1.0f32, 1.0f32] {
@@ -90,8 +87,7 @@ fn push_dive_planes(design: &CarDesign, width_delta: f32, parts: &mut Vec<Mesh>)
     }
 }
 
-fn push_side_skirts(front_x: f32, rear_x: f32, design: &CarDesign, parts: &mut Vec<Mesh>) {
-    let b = &design.body;
+fn push_side_skirts(front_x: f32, rear_x: f32, b: &BodySpec, parts: &mut Vec<Mesh>) {
     let skirt_x0 = rear_x + b.rear_arch_radius + 0.01;
     let skirt_x1 = front_x - b.front_arch_radius - 0.01;
     if skirt_x1 <= skirt_x0 + 0.05 {
@@ -121,8 +117,7 @@ fn push_side_skirts(front_x: f32, rear_x: f32, design: &CarDesign, parts: &mut V
     }
 }
 
-fn push_rear_diffuser(design: &CarDesign, parts: &mut Vec<Mesh>) {
-    let b = &design.body;
+fn push_rear_diffuser(b: &BodySpec, a: &AeroSpec, parts: &mut Vec<Mesh>) {
     let dx = b.x_min - (-1.98);
     let diff_hw = (b.waist_half_width - b.tail_taper - 0.06).max(0.48);
     parts.push(build_extruded_polygon_z(
@@ -136,7 +131,7 @@ fn push_rear_diffuser(design: &CarDesign, parts: &mut Vec<Mesh>) {
         diff_hw,
         SHARP_CREASE_RAD,
     ));
-    let strake_pairs = design.aero.diffuser_strake_pairs;
+    let strake_pairs = a.diffuser_strake_pairs;
     for pair in 0..strake_pairs {
         let z_pos = if strake_pairs == 2 {
             if pair == 0 { 0.22 } else { 0.48 }
@@ -160,8 +155,7 @@ fn push_rear_diffuser(design: &CarDesign, parts: &mut Vec<Mesh>) {
     }
 }
 
-fn push_quarter_intake_scoops(design: &CarDesign, parts: &mut Vec<Mesh>) {
-    let b = &design.body;
+fn push_quarter_intake_scoops(b: &BodySpec, parts: &mut Vec<Mesh>) {
     let z_in = b.waist_half_width - 0.01;
     let z_out = b.waist_half_width + b.rear_haunch_flare * 0.77;
     for &side in &[-1.0f32, 1.0f32] {
@@ -179,23 +173,23 @@ fn push_quarter_intake_scoops(design: &CarDesign, parts: &mut Vec<Mesh>) {
     }
 }
 
-fn push_mirror_stalks(design: &CarDesign, parts: &mut Vec<Mesh>) {
+fn push_mirror_stalks(body: &BodySpec, cabin: &CabinSpec, parts: &mut Vec<Mesh>) {
     for &side in &[-1.0f32, 1.0f32] {
         let stalk = [
             (
                 Vec3::new(
-                    map_cabin_x(0.42, design),
-                    map_cabin_y(0.82, 0.74, design),
-                    side * map_cabin_w(0.75, design),
+                    map_cabin_x(0.42, cabin),
+                    map_cabin_y(0.82, 0.74, body, cabin),
+                    side * map_cabin_w(0.75, cabin),
                 ),
                 0.014,
                 0.018,
             ),
             (
                 Vec3::new(
-                    map_cabin_x(0.40, design),
-                    map_cabin_y(0.87, 0.74, design),
-                    side * map_cabin_w(0.88, design),
+                    map_cabin_x(0.40, cabin),
+                    map_cabin_y(0.87, 0.74, body, cabin),
+                    side * map_cabin_w(0.88, cabin),
                 ),
                 0.014,
                 0.018,
@@ -205,38 +199,39 @@ fn push_mirror_stalks(design: &CarDesign, parts: &mut Vec<Mesh>) {
     }
 }
 
-/// Builds the matte carbon aero kit from `CarDesign`: splitter, dive planes, side skirts,
+/// Builds the matte carbon aero kit from `CarModelSpec`: splitter, dive planes, side skirts,
 /// rear diffuser, quarter-intake scoops, and mirror stalks.
-pub fn build_aero_carbon_kit_with_design(front_x: f32, rear_x: f32, design: &CarDesign) -> Mesh {
-    let a = &design.aero;
+pub fn build_aero_carbon_kit_with_spec(front_x: f32, rear_x: f32, spec: &CarModelSpec) -> Mesh {
+    let a = &spec.aero;
+    let b = &spec.body;
     let mut parts = Vec::new();
-    let width_delta = design.body.waist_half_width - 0.96;
+    let width_delta = b.waist_half_width - 0.96;
 
     if a.splitter_enabled {
-        parts.push(build_front_splitter(design, width_delta));
+        parts.push(build_front_splitter(b, a, width_delta));
     }
-    push_hood_extractors(design, &mut parts);
+    push_hood_extractors(b, &mut parts);
     if a.dive_planes_enabled {
-        push_dive_planes(design, width_delta, &mut parts);
+        push_dive_planes(b, width_delta, &mut parts);
     }
     if a.side_skirts_enabled {
-        push_side_skirts(front_x, rear_x, design, &mut parts);
+        push_side_skirts(front_x, rear_x, b, &mut parts);
     }
     if a.diffuser_enabled {
-        push_rear_diffuser(design, &mut parts);
+        push_rear_diffuser(b, a, &mut parts);
     }
     if a.quarter_intakes_enabled {
-        push_quarter_intake_scoops(design, &mut parts);
+        push_quarter_intake_scoops(b, &mut parts);
     }
     if a.mirrors_enabled {
-        push_mirror_stalks(design, &mut parts);
+        push_mirror_stalks(b, &spec.cabin, &mut parts);
     }
 
     merge_meshes(&parts)
 }
 
-/// Builds sculpted aerodynamic side mirror housings from `CarDesign`.
-pub fn build_side_mirror_caps_with_design(design: &CarDesign) -> Mesh {
+/// Builds sculpted aerodynamic side mirror housings from `BodySpec` and `CabinSpec`.
+pub fn build_side_mirror_caps_with_spec(body: &BodySpec, cabin: &CabinSpec) -> Mesh {
     let mut parts = Vec::new();
     for &side in &[-1.0f32, 1.0f32] {
         let stations = [
@@ -246,11 +241,11 @@ pub fn build_side_mirror_caps_with_design(design: &CarDesign) -> Mesh {
             (0.51, 0.018, 0.025),
         ];
         let mut rings = Vec::with_capacity(stations.len());
-        let cy = map_cabin_y(0.88, 0.74, design);
-        let cz = side * map_cabin_w(0.90, design);
+        let cy = map_cabin_y(0.88, 0.74, body, cabin);
+        let cz = side * map_cabin_w(0.90, cabin);
         for (idx, &(rx, hy, hz)) in stations.iter().enumerate() {
             let u = idx as f32 / (stations.len() - 1) as f32;
-            let x = map_cabin_x(rx, design);
+            let x = map_cabin_x(rx, cabin);
             let points = vec![
                 Vec3::new(x, cy - hy, cz - hz),
                 Vec3::new(x, cy, cz - hz * 1.1),
@@ -266,10 +261,10 @@ pub fn build_side_mirror_caps_with_design(design: &CarDesign) -> Mesh {
     merge_meshes(&parts)
 }
 
-/// Builds dual center-exit metallic exhaust pipes protruding from the rear diffuser from `CarDesign`.
-pub fn build_exhaust_tips_with_design(design: &CarDesign) -> Mesh {
+/// Builds dual center-exit metallic exhaust pipes protruding from the rear diffuser.
+pub fn build_exhaust_tips_with_spec(body: &BodySpec, aero: &AeroSpec) -> Mesh {
     let mut parts = Vec::new();
-    let s = design.aero.exhaust_radius_scale;
+    let s = aero.exhaust_radius_scale;
     let profile = [
         (0.032f32 * s, -0.10f32),
         (0.032 * s, 0.04),
@@ -278,8 +273,8 @@ pub fn build_exhaust_tips_with_design(design: &CarDesign) -> Mesh {
     ];
     let base_pipe = build_lathe_z(&profile, 16, SHARP_CREASE_RAD);
     let rot = Quat::from_rotation_y(-PI * 0.5);
-    let x_pos = design.body.x_min - 0.01;
-    let z_off = design.aero.exhaust_spacing;
+    let x_pos = body.x_min - 0.01;
+    let z_off = aero.exhaust_spacing;
     for &z in &[-z_off, z_off] {
         parts.push(transform_mesh(
             &base_pipe,
@@ -289,9 +284,8 @@ pub fn build_exhaust_tips_with_design(design: &CarDesign) -> Mesh {
     merge_meshes(&parts)
 }
 
-/// Builds the cambered carbon swan-neck rear wing blade + arched top-mount pylons from `CarDesign`.
-pub fn build_swan_neck_wing_carbon_with_design(design: &CarDesign) -> Mesh {
-    let a = &design.aero;
+/// Builds the cambered carbon swan-neck rear wing blade + arched top-mount pylons from `AeroSpec`.
+pub fn build_swan_neck_wing_carbon_with_spec(a: &AeroSpec) -> Mesh {
     let mut parts = Vec::new();
 
     let airfoil_raw = [
@@ -360,9 +354,8 @@ pub fn build_swan_neck_wing_carbon_with_design(design: &CarDesign) -> Mesh {
     merge_meshes(&parts)
 }
 
-/// Builds sculpted aerodynamic wing endplates from `CarDesign`.
-pub fn build_wing_endplates_with_design(design: &CarDesign) -> Mesh {
-    let a = &design.aero;
+/// Builds sculpted aerodynamic wing endplates from `AeroSpec`.
+pub fn build_wing_endplates_with_spec(a: &AeroSpec) -> Mesh {
     let mut parts = Vec::new();
     let base_cx = -1.94f32;
     let base_cy = 1.30f32;
@@ -408,18 +401,18 @@ mod tests {
         let front_x = params.wheelbase * params.rear_weight_bias;
         let rear_x = -params.wheelbase * (1.0 - params.rear_weight_bias);
 
-        let full = CarDesign::default();
-        let full_mesh = build_aero_carbon_kit_with_design(front_x, rear_x, &full);
+        let full = CarModelSpec::elena_gt3_cup();
+        let full_mesh = build_aero_carbon_kit_with_spec(front_x, rear_x, &full);
         assert_valid_mesh(&full_mesh, "aero_full");
 
-        let mut stripped = CarDesign::default();
+        let mut stripped = CarModelSpec::elena_gt3_cup();
         stripped.aero.splitter_enabled = false;
         stripped.aero.dive_planes_enabled = false;
         stripped.aero.side_skirts_enabled = false;
         stripped.aero.diffuser_enabled = false;
         stripped.aero.quarter_intakes_enabled = false;
         stripped.aero.mirrors_enabled = false;
-        let stripped_mesh = build_aero_carbon_kit_with_design(front_x, rear_x, &stripped);
+        let stripped_mesh = build_aero_carbon_kit_with_spec(front_x, rear_x, &stripped);
         assert_valid_mesh(&stripped_mesh, "aero_stripped");
 
         assert!(
@@ -429,22 +422,24 @@ mod tests {
     }
 
     #[test]
-    fn wing_pylons_toggle_and_ghost_wing_follow_design() {
+    fn wing_pylons_toggle_and_ghost_wing_follow_spec() {
         let params = CarParams::default();
         let front_x = params.wheelbase * params.rear_weight_bias;
         let rear_x = -params.wheelbase * (1.0 - params.rear_weight_bias);
 
-        let mut no_pylons = CarDesign::default();
+        let mut no_pylons = CarModelSpec::elena_gt3_cup();
         no_pylons.aero.swan_neck_pylons = false;
-        let blade_only = build_swan_neck_wing_carbon_with_design(&no_pylons);
-        let with_pylons = build_swan_neck_wing_carbon_with_design(&CarDesign::default());
+        let blade_only = build_swan_neck_wing_carbon_with_spec(&no_pylons.aero);
+        let with_pylons =
+            build_swan_neck_wing_carbon_with_spec(&CarModelSpec::elena_gt3_cup().aero);
         assert_valid_mesh(&blade_only, "wing_blade_only");
         assert!(blade_only.count_vertices() < with_pylons.count_vertices());
 
-        let mut no_wing = CarDesign::default();
-        no_wing.aero.wing_enabled = false;
-        let (_, _, ghost_wing) =
-            super::super::build_ghost_meshes_with_design(front_x, rear_x, &no_wing);
-        assert!(ghost_wing.is_none());
+        let (_, _, ghost_wing) = super::super::build_ghost_meshes_with_design(
+            front_x,
+            rear_x,
+            &super::super::super::design::CarDesign::default(),
+        );
+        assert!(ghost_wing.is_some());
     }
 }

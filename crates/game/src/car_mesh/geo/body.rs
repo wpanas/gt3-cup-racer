@@ -3,14 +3,14 @@
 use bevy::prelude::*;
 use std::f32::consts::PI;
 
-use super::super::design::{BodyDesign, CarDesign};
 use super::mesh_builder::{LoftRing, RawMesh, build_extruded_polygon_z, build_loft, merge_meshes};
+use super::models::spec::BodySpec;
 use super::{
     BODY_CREASE_RAD, SHARP_CREASE_RAD, arch_cutout_y, half_width_at, plan_x_pullback,
     shoulder_y_at, sill_height_at, smooth_bump, smoothstep,
 };
 
-fn build_body_stations(front_x: f32, rear_x: f32, b: &BodyDesign) -> Vec<f32> {
+fn build_body_stations(front_x: f32, rear_x: f32, b: &BodySpec) -> Vec<f32> {
     let mut xs = Vec::with_capacity(38);
     let rear_arch_start = rear_x - b.rear_arch_radius - 0.025;
     let rear_arch_end = rear_x + b.rear_arch_radius + 0.025;
@@ -56,7 +56,7 @@ fn build_body_stations(front_x: f32, rear_x: f32, b: &BodyDesign) -> Vec<f32> {
     }
     xs.push(front_arch_end);
 
-    // Sloping nose & front bumper (high resolution for smooth 911 fender barrels & nose).
+    // Sloping nose & front bumper (high resolution for smooth fender barrels & nose).
     let nose_candidates = [
         b.x_max - 0.50,
         b.x_max - 0.42,
@@ -86,7 +86,7 @@ fn body_uv(
     z_shoulder: f32,
     y_shoulder: f32,
     is_deck: bool,
-    b: &BodyDesign,
+    b: &BodySpec,
 ) -> [f32; 2] {
     let u = ((x - b.x_min) / (b.x_max - b.x_min).max(1e-4)).clamp(0.0, 1.0);
     let v_half = if is_deck {
@@ -102,9 +102,8 @@ fn body_uv(
     [u, v]
 }
 
-/// Builds the main sculpted GT Cup body shell from `CarDesign`.
-pub fn build_body_shell_with_design(front_x: f32, rear_x: f32, design: &CarDesign) -> Mesh {
-    let b = &design.body;
+/// Builds the main sculpted GT Cup body shell from `BodySpec`.
+pub fn build_body_shell_with_spec(front_x: f32, rear_x: f32, b: &BodySpec) -> Mesh {
     let stations = build_body_stations(front_x, rear_x, b);
     let mut rings = Vec::with_capacity(stations.len());
 
@@ -139,7 +138,7 @@ pub fn build_body_shell_with_design(front_x: f32, rear_x: f32, design: &CarDesig
         }
 
         // High-resolution deck cross-section (10 stations from outer shoulder to centerline)
-        // for smooth 911 rounded fender barrels and recessed center frunk hood.
+        // for smooth rounded fender barrels and recessed center frunk hood.
         let deck_z_fracs = [0.92f32, 0.82, 0.72, 0.62, 0.52, 0.42, 0.32, 0.22, 0.11, 0.0];
         for &zf in &deck_z_fracs {
             let z = z_sh * zf;
@@ -177,13 +176,8 @@ pub fn build_body_shell_with_design(front_x: f32, rear_x: f32, design: &CarDesig
     build_loft(&rings, true, true, BODY_CREASE_RAD)
 }
 
-/// Builds dark underbody floorpan, inner wheel-well liners, and nose grille recess from `CarDesign`.
-pub fn build_underbody_and_wheel_wells_with_design(
-    front_x: f32,
-    rear_x: f32,
-    design: &CarDesign,
-) -> Mesh {
-    let b = &design.body;
+/// Builds dark underbody floorpan, inner wheel-well liners, and nose grille recess from `BodySpec`.
+pub fn build_underbody_and_wheel_wells_with_spec(front_x: f32, rear_x: f32, b: &BodySpec) -> Mesh {
     let mut parts = Vec::new();
 
     let x_back = b.x_min + 0.12;
@@ -276,9 +270,8 @@ fn build_arch_housing_poly(cx: f32, r: f32, wheel_y: f32, sill_h: f32) -> Vec<(f
     pts
 }
 
-/// Builds subtle dark carbon fender-arch trim lips around the 4 wheel openings from `CarDesign`.
-pub fn build_fender_arch_lips_with_design(front_x: f32, rear_x: f32, design: &CarDesign) -> Mesh {
-    let b = &design.body;
+/// Builds subtle dark carbon fender-arch trim lips around the 4 wheel openings from `BodySpec`.
+pub fn build_fender_arch_lips_with_spec(front_x: f32, rear_x: f32, b: &BodySpec) -> Mesh {
     let mut parts = Vec::new();
 
     let front_outer_z = half_width_at(front_x, front_x, rear_x, b) - 0.015;

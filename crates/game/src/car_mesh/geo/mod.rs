@@ -6,12 +6,15 @@ pub mod cabin;
 pub mod lights;
 pub mod livery;
 pub mod mesh_builder;
+pub mod models;
 pub mod wheels;
 
-use bevy::prelude::*;
+use models::spec::BodySpec;
 
-use super::design::{BodyDesign, CarDesign};
-use mesh_builder::merge_meshes;
+pub use models::{
+    CarBodyMeshes, CarModelBundle, CarModelLayout, CarWheelMeshes, build_car_model,
+    build_ghost_meshes_with_design,
+};
 
 pub(super) const BODY_CREASE_RAD: f32 = 0.75; // ~43 deg: smooth clearcoat panels, crisp feature edges
 pub(super) const SHARP_CREASE_RAD: f32 = 0.55; // ~31 deg: sharp aero edges
@@ -33,13 +36,13 @@ pub(super) fn smooth_bump(x: f32, center: f32, radius: f32) -> f32 {
     u * u * (3.0 - 2.0 * u)
 }
 
-pub(super) fn sill_height_at(x: f32, b: &BodyDesign) -> f32 {
+pub(super) fn sill_height_at(x: f32, b: &BodySpec) -> f32 {
     let front_rise = smoothstep(b.x_max - 0.50, b.x_max, x) * 0.04;
     let rear_rise = smoothstep(b.x_min + 0.46, b.x_min, x) * 0.09;
     b.sill_height + front_rise + rear_rise
 }
 
-pub(super) fn arch_cutout_y(x: f32, front_x: f32, rear_x: f32, b: &BodyDesign) -> f32 {
+pub(super) fn arch_cutout_y(x: f32, front_x: f32, rear_x: f32, b: &BodySpec) -> f32 {
     let df = (x - front_x).abs();
     if df < b.front_arch_radius {
         return b.wheel_center_y
@@ -57,7 +60,7 @@ pub(super) fn arch_cutout_y(x: f32, front_x: f32, rear_x: f32, b: &BodyDesign) -
     0.0
 }
 
-pub(super) fn half_width_at(x: f32, front_x: f32, rear_x: f32, b: &BodyDesign) -> f32 {
+pub(super) fn half_width_at(x: f32, front_x: f32, rear_x: f32, b: &BodySpec) -> f32 {
     let base = b.waist_half_width;
     let front_flare = b.front_fender_flare * smooth_bump(x, front_x - 0.02, 0.62);
     let rear_flare = b.rear_haunch_flare * smooth_bump(x, rear_x + 0.04, 0.72);
@@ -66,7 +69,7 @@ pub(super) fn half_width_at(x: f32, front_x: f32, rear_x: f32, b: &BodyDesign) -
     (base + front_flare + rear_flare - nose_taper - tail_taper).max(0.35)
 }
 
-pub(super) fn shoulder_y_at(x: f32, front_x: f32, rear_x: f32, b: &BodyDesign) -> f32 {
+pub(super) fn shoulder_y_at(x: f32, front_x: f32, rear_x: f32, b: &BodySpec) -> f32 {
     let nose_drop = smoothstep(0.55, b.x_max, x);
     let base_belt = b.beltline_height - b.nose_drop * nose_drop.powf(1.30);
     let front_crown = b.front_fender_crown * smooth_bump(x, front_x + 0.04, 0.68);
@@ -75,7 +78,7 @@ pub(super) fn shoulder_y_at(x: f32, front_x: f32, rear_x: f32, b: &BodyDesign) -
     base_belt + front_crown + rear_haunch + rear_taper_drop
 }
 
-pub(super) fn plan_x_pullback(x: f32, z_frac: f32, b: &BodyDesign) -> f32 {
+pub(super) fn plan_x_pullback(x: f32, z_frac: f32, b: &BodySpec) -> f32 {
     let nose_curve =
         smoothstep(b.x_max - 0.70, b.x_max, x) * (-b.nose_plan_pullback * z_frac * z_frac);
     let tail_curve =
@@ -83,30 +86,13 @@ pub(super) fn plan_x_pullback(x: f32, z_frac: f32, b: &BodyDesign) -> f32 {
     x + nose_curve + tail_curve
 }
 
-/// Builds the outer hologram meshes for the ghost car (`body`, `greenhouse`, `Option<wing>`) from `CarDesign`.
-pub fn build_ghost_meshes_with_design(
-    front_x: f32,
-    rear_x: f32,
-    design: &CarDesign,
-) -> (Mesh, Mesh, Option<Mesh>) {
-    let body = body::build_body_shell_with_design(front_x, rear_x, design);
-    let glass = cabin::build_greenhouse_glass_with_design(design);
-    let wing = if design.aero.wing_enabled {
-        let mut wing_parts = vec![aero::build_swan_neck_wing_carbon_with_design(design)];
-        if design.aero.wing_endplates_enabled {
-            wing_parts.push(aero::build_wing_endplates_with_design(design));
-        }
-        Some(merge_meshes(&wing_parts))
-    } else {
-        None
-    };
-    (body, glass, wing)
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
+    use super::super::design::CarDesign;
     use super::*;
     use bevy::mesh::{Indices, VertexAttributeValues};
+    use bevy::prelude::{Mesh, Vec3};
+    use models::spec::CarModelSpec;
     use sim::CarParams;
 
     pub(crate) fn assert_valid_mesh(mesh: &Mesh, label: &str) {
@@ -201,117 +187,68 @@ pub(crate) mod tests {
         let params = CarParams::default();
         let front_x = params.wheelbase * params.rear_weight_bias;
         let rear_x = -params.wheelbase * (1.0 - params.rear_weight_bias);
+        let bundle = build_car_model(front_x, rear_x, &design);
 
-        let body = body::build_body_shell_with_design(front_x, rear_x, &design);
-        assert_valid_mesh(&body, "body_shell");
-        assert_outward_normals(&body, "body_shell", 0.85);
+        assert_valid_mesh(&bundle.body.body_shell, "body_shell");
+        assert_outward_normals(&bundle.body.body_shell, "body_shell", 0.85);
 
-        let glass = cabin::build_greenhouse_glass_with_design(&design);
-        assert_valid_mesh(&glass, "greenhouse_glass");
-        assert_outward_normals(&glass, "greenhouse_glass", 0.65);
+        assert_valid_mesh(&bundle.body.greenhouse_glass, "greenhouse_glass");
+        assert_outward_normals(&bundle.body.greenhouse_glass, "greenhouse_glass", 0.65);
 
-        let meshes_to_check = [
-            (
-                "underbody",
-                body::build_underbody_and_wheel_wells_with_design(front_x, rear_x, &design),
-            ),
-            (
-                "arch_lips",
-                body::build_fender_arch_lips_with_design(front_x, rear_x, &design),
-            ),
-            (
-                "roof_pillars",
-                cabin::build_roof_and_pillars_with_design(&design),
-            ),
-            (
-                "roof_stripe",
-                cabin::build_roof_center_stripe_with_design(&design),
-            ),
-            (
-                "window_trim",
-                cabin::build_window_trim_and_louvers_with_design(&design),
-            ),
-            (
-                "aero_kit",
-                aero::build_aero_carbon_kit_with_design(front_x, rear_x, &design),
-            ),
-            ("mirrors", aero::build_side_mirror_caps_with_design(&design)),
-            ("exhausts", aero::build_exhaust_tips_with_design(&design)),
-            (
-                "wing_carbon",
-                aero::build_swan_neck_wing_carbon_with_design(&design),
-            ),
-            (
-                "wing_endplates",
-                aero::build_wing_endplates_with_design(&design),
-            ),
+        let optional_checks = [
+            ("arch_lips", bundle.body.arch_lips.as_ref()),
+            ("roof_stripe", bundle.body.roof_stripe.as_ref()),
+            ("aero_kit", bundle.body.aero_carbon_kit.as_ref()),
+            ("mirrors", bundle.body.mirror_caps.as_ref()),
+            ("exhausts", bundle.body.exhaust_tips.as_ref()),
+            ("wing_carbon", bundle.body.wing_carbon.as_ref()),
+            ("wing_endplates", bundle.body.wing_endplates.as_ref()),
             (
                 "headlight_housings",
-                lights::build_headlight_housings_with_design(&design),
+                bundle.body.headlight_housings.as_ref(),
             ),
-            (
-                "headlight_lenses",
-                lights::build_headlight_lenses_with_design(&design),
-            ),
-            (
-                "rear_panel",
-                lights::build_rear_light_panel_with_design(&design),
-            ),
-            (
-                "brake_lights",
-                lights::build_brake_lights_mesh_with_design(&design),
-            ),
-            (
-                "tire",
-                wheels::build_tire_mesh(design.wheels.radius, design.wheels.front_width),
-            ),
-            (
-                "rim_l",
-                wheels::build_rim_mesh_from_design(
-                    design.wheels.front_width,
-                    false,
-                    &design.wheels,
-                ),
-            ),
-            (
-                "rim_r",
-                wheels::build_rim_mesh_from_design(design.wheels.rear_width, true, &design.wheels),
-            ),
-            (
-                "center_lock",
-                wheels::build_center_lock_mesh_from_design(
-                    design.wheels.front_width,
-                    true,
-                    &design.wheels,
-                ),
-            ),
-            (
-                "rotor_r",
-                wheels::build_brake_rotor_mesh_from_design(true, &design.wheels),
-            ),
-            (
-                "caliper_l",
-                wheels::build_brake_caliper_mesh_from_design(false, &design.wheels),
-            ),
+            ("headlight_lenses", bundle.body.headlight_lenses.as_ref()),
         ];
+        for (name, opt_mesh) in optional_checks {
+            let m = opt_mesh.expect(name);
+            assert_valid_mesh(m, name);
+        }
 
-        for (name, m) in &meshes_to_check {
+        let required_checks = [
+            ("underbody", &bundle.body.underbody),
+            ("roof_pillars", &bundle.body.roof_and_pillars),
+            ("window_trim", &bundle.body.window_trim),
+            ("rear_panel", &bundle.body.rear_light_panel),
+            ("brake_lights", &bundle.body.brake_lights),
+            ("front_tire", &bundle.wheels.front_tire),
+            ("rear_tire", &bundle.wheels.rear_tire),
+            ("front_rim_l", &bundle.wheels.front_rim_l),
+            ("front_rim_r", &bundle.wheels.front_rim_r),
+            ("rear_rim_l", &bundle.wheels.rear_rim_l),
+            ("rear_rim_r", &bundle.wheels.rear_rim_r),
+            ("front_lock_l", &bundle.wheels.front_lock_l),
+            ("front_lock_r", &bundle.wheels.front_lock_r),
+            ("rear_lock_l", &bundle.wheels.rear_lock_l),
+            ("rear_lock_r", &bundle.wheels.rear_lock_r),
+            ("rotor_l", &bundle.wheels.rotor_l),
+            ("rotor_r", &bundle.wheels.rotor_r),
+            ("caliper_l", &bundle.wheels.caliper_l),
+            ("caliper_r", &bundle.wheels.caliper_r),
+        ];
+        for (name, m) in required_checks {
             assert_valid_mesh(m, name);
         }
     }
 
     #[test]
-    fn sanitized_override_builds_valid_body_shell() {
-        let partial = r#"{
-            "body": { "x_min": -5.0, "waist_half_width": 0.85 },
-            "aero": { "wing_enabled": false }
-        }"#;
-        let parsed = CarDesign::from_json_str(partial).expect("partial json should parse");
+    fn custom_body_spec_builds_valid_body_shell() {
+        let mut spec = CarModelSpec::elena_gt3_cup();
+        spec.body.waist_half_width = 0.85;
         let params = CarParams::default();
         let front_x = params.wheelbase * params.rear_weight_bias;
         let rear_x = -params.wheelbase * (1.0 - params.rear_weight_bias);
-        let body = body::build_body_shell_with_design(front_x, rear_x, &parsed);
-        assert_valid_mesh(&body, "sanitized_body_shell");
-        assert_outward_normals(&body, "sanitized_body_shell", 0.70);
+        let body = body::build_body_shell_with_spec(front_x, rear_x, &spec.body);
+        assert_valid_mesh(&body, "custom_body_shell");
+        assert_outward_normals(&body, "custom_body_shell", 0.70);
     }
 }

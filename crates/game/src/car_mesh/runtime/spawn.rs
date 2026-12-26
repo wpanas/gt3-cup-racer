@@ -8,7 +8,9 @@ use bevy::{
 use sim::CarParams;
 
 use super::super::design::CarDesign;
-use super::super::geo::{aero, body as body_geo, cabin, lights, wheels};
+use super::super::geo::{
+    CarBodyMeshes, CarModelBundle, CarModelLayout, CarWheelMeshes, build_car_model,
+};
 use super::components::{
     BrakeGlowDecal, BrakeGlowLight, BrakeLightMaterial, CarBodyTilt, ExhaustFlame, FrontWheelPivot,
     HeadlightBeamDecal, HeadlightSpotLight, PlayerCarRoot, WheelSpin,
@@ -39,38 +41,37 @@ struct SharedBrakeMeshes {
     caliper_r: Handle<Mesh>,
 }
 
+struct AxleHandles {
+    is_front: bool,
+    x: f32,
+    half_track: f32,
+    tire: Handle<Mesh>,
+    rim_l: Handle<Mesh>,
+    rim_r: Handle<Mesh>,
+    lock_l: Handle<Mesh>,
+    lock_r: Handle<Mesh>,
+}
+
 fn spawn_axle_wheels(
     root: &mut ChildSpawnerCommands,
-    meshes: &mut Assets<Mesh>,
     palette: &CarMaterialPalette,
-    design: &CarDesign,
+    wheel_center_y: f32,
+    calipers_enabled: bool,
     brakes: &SharedBrakeMeshes,
-    axle: (bool, f32, f32, f32),
+    axle: &AxleHandles,
 ) {
-    let (is_front, x, width, half_track) = axle;
-    let wheel_cfg = &design.wheels;
-    let tire = meshes.add(wheels::build_tire_mesh(wheel_cfg.radius, width));
-    let rim_l = meshes.add(wheels::build_rim_mesh_from_design(width, false, wheel_cfg));
-    let rim_r = meshes.add(wheels::build_rim_mesh_from_design(width, true, wheel_cfg));
-    let lock_l = meshes.add(wheels::build_center_lock_mesh_from_design(
-        width, false, wheel_cfg,
-    ));
-    let lock_r = meshes.add(wheels::build_center_lock_mesh_from_design(
-        width, true, wheel_cfg,
-    ));
-
     let sides = [
         (
-            -half_track,
-            &rim_l,
-            &lock_l,
+            -axle.half_track,
+            &axle.rim_l,
+            &axle.lock_l,
             &brakes.rotor_l,
             &brakes.caliper_l,
         ),
         (
-            half_track,
-            &rim_r,
-            &lock_r,
+            axle.half_track,
+            &axle.rim_r,
+            &axle.lock_r,
             &brakes.rotor_r,
             &brakes.caliper_r,
         ),
@@ -78,10 +79,10 @@ fn spawn_axle_wheels(
 
     for (z, rim_m, lock_m, rotor_m, caliper_m) in sides {
         let mut hub = root.spawn((
-            Transform::from_xyz(x, design.body.wheel_center_y, z),
+            Transform::from_xyz(axle.x, wheel_center_y, z),
             Visibility::default(),
         ));
-        if is_front {
+        if axle.is_front {
             hub.insert(FrontWheelPivot { base_yaw: 0.0 });
         }
         hub.with_children(|w| {
@@ -90,7 +91,7 @@ fn spawn_axle_wheels(
                 MeshMaterial3d(palette.rotor.clone()),
                 Transform::default(),
             ));
-            if wheel_cfg.calipers_enabled {
+            if calipers_enabled {
                 w.spawn((
                     Mesh3d(caliper_m.clone()),
                     MeshMaterial3d(palette.caliper.clone()),
@@ -104,7 +105,7 @@ fn spawn_axle_wheels(
             ))
             .with_children(|spin| {
                 spin.spawn((
-                    Mesh3d(tire.clone()),
+                    Mesh3d(axle.tire.clone()),
                     MeshMaterial3d(palette.tire.clone()),
                     Transform::default(),
                 ));
@@ -127,46 +128,53 @@ fn spawn_wheel_assemblies(
     root: &mut ChildSpawnerCommands,
     meshes: &mut Assets<Mesh>,
     palette: &CarMaterialPalette,
-    design: &CarDesign,
+    layout: &CarModelLayout,
+    wheel_meshes: CarWheelMeshes,
     axles: (f32, f32),
 ) {
     let (front_x, rear_x) = axles;
-    let wheel_cfg = &design.wheels;
     let brakes = SharedBrakeMeshes {
-        rotor_l: meshes.add(wheels::build_brake_rotor_mesh_from_design(false, wheel_cfg)),
-        rotor_r: meshes.add(wheels::build_brake_rotor_mesh_from_design(true, wheel_cfg)),
-        caliper_l: meshes.add(wheels::build_brake_caliper_mesh_from_design(
-            false, wheel_cfg,
-        )),
-        caliper_r: meshes.add(wheels::build_brake_caliper_mesh_from_design(
-            true, wheel_cfg,
-        )),
+        rotor_l: meshes.add(wheel_meshes.rotor_l),
+        rotor_r: meshes.add(wheel_meshes.rotor_r),
+        caliper_l: meshes.add(wheel_meshes.caliper_l),
+        caliper_r: meshes.add(wheel_meshes.caliper_r),
     };
+    let front_handles = AxleHandles {
+        is_front: true,
+        x: front_x,
+        half_track: layout.front_half_track,
+        tire: meshes.add(wheel_meshes.front_tire),
+        rim_l: meshes.add(wheel_meshes.front_rim_l),
+        rim_r: meshes.add(wheel_meshes.front_rim_r),
+        lock_l: meshes.add(wheel_meshes.front_lock_l),
+        lock_r: meshes.add(wheel_meshes.front_lock_r),
+    };
+    let rear_handles = AxleHandles {
+        is_front: false,
+        x: rear_x,
+        half_track: layout.rear_half_track,
+        tire: meshes.add(wheel_meshes.rear_tire),
+        rim_l: meshes.add(wheel_meshes.rear_rim_l),
+        rim_r: meshes.add(wheel_meshes.rear_rim_r),
+        lock_l: meshes.add(wheel_meshes.rear_lock_l),
+        lock_r: meshes.add(wheel_meshes.rear_lock_r),
+    };
+
     spawn_axle_wheels(
         root,
-        meshes,
         palette,
-        design,
+        layout.wheel_center_y,
+        layout.calipers_enabled,
         &brakes,
-        (
-            true,
-            front_x,
-            wheel_cfg.front_width,
-            wheel_cfg.front_half_track,
-        ),
+        &front_handles,
     );
     spawn_axle_wheels(
         root,
-        meshes,
         palette,
-        design,
+        layout.wheel_center_y,
+        layout.calipers_enabled,
         &brakes,
-        (
-            false,
-            rear_x,
-            wheel_cfg.rear_width,
-            wheel_cfg.rear_half_track,
-        ),
+        &rear_handles,
     );
 }
 
@@ -175,19 +183,18 @@ fn spawn_ground_decals(
     meshes: &mut Assets<Mesh>,
     palette: &CarMaterialPalette,
     design: &CarDesign,
+    layout: &CarModelLayout,
     headlights_on: bool,
 ) {
     let light_cfg = &design.lights;
     let brake_glow_quad = meshes.add(Plane3d::default().mesh().size(2.8, 1.4));
-    let decal_x = design.body.x_min - 1.02;
 
-    // Ground-hugging tail-light glow cones (parented to root so nose-dive doesn't clip them).
     for z in [-0.66f32, 0.66f32] {
         root.spawn((
             BrakeGlowDecal,
             Mesh3d(brake_glow_quad.clone()),
             MeshMaterial3d(palette.brake_glow_decal.clone()),
-            Transform::from_xyz(decal_x, 0.06, z).with_scale(Vec3::ZERO),
+            Transform::from_xyz(layout.brake_decal_x, 0.06, z).with_scale(Vec3::ZERO),
             Visibility::Inherited,
             NotShadowCaster,
             NotShadowReceiver,
@@ -195,18 +202,17 @@ fn spawn_ground_decals(
         ));
     }
 
-    // Ground-hugging forward headlight beam cones (parented to root so pitch doesn't clip them).
     if headlights_on && light_cfg.headlights_enabled && light_cfg.headlight_beam_decal_alpha > 0.0 {
         let headlight_beam_length = 24.0;
         let headlight_beam_quad =
             meshes.add(Plane3d::default().mesh().size(headlight_beam_length, 7.2));
-        let beam_center_x = 1.92 + headlight_beam_length * 0.5 - 0.8;
+        let beam_center_x = layout.headlight_origin_x + headlight_beam_length * 0.5 - 0.8;
         for side in [-1.0f32, 1.0f32] {
             root.spawn((
                 HeadlightBeamDecal,
                 Mesh3d(headlight_beam_quad.clone()),
                 MeshMaterial3d(palette.headlight_beam_decal.clone()),
-                Transform::from_xyz(beam_center_x, 0.055, side * light_cfg.headlight_z)
+                Transform::from_xyz(beam_center_x, 0.055, side * layout.headlight_z)
                     .with_rotation(Quat::from_rotation_y(-side * 0.035)),
                 Visibility::Inherited,
                 NotShadowCaster,
@@ -217,101 +223,62 @@ fn spawn_ground_decals(
     }
 }
 
-fn spawn_body_and_cabin(
-    body: &mut ChildSpawnerCommands,
+fn spawn_optional_mesh(
+    parent: &mut ChildSpawnerCommands,
     meshes: &mut Assets<Mesh>,
-    palette: &CarMaterialPalette,
-    design: &CarDesign,
-    axles: (f32, f32),
+    mesh: Option<Mesh>,
+    material: &Handle<StandardMaterial>,
 ) {
-    let (front_x, rear_x) = axles;
-    body.spawn((
-        Mesh3d(meshes.add(body_geo::build_body_shell_with_design(
-            front_x, rear_x, design,
-        ))),
-        MeshMaterial3d(palette.body_livery_paint.clone()),
-        Transform::default(),
-    ));
-    body.spawn((
-        Mesh3d(
-            meshes.add(body_geo::build_underbody_and_wheel_wells_with_design(
-                front_x, rear_x, design,
-            )),
-        ),
-        MeshMaterial3d(palette.carbon.clone()),
-        Transform::default(),
-    ));
-    if design.body.arch_lips_enabled {
-        body.spawn((
-            Mesh3d(meshes.add(body_geo::build_fender_arch_lips_with_design(
-                front_x, rear_x, design,
-            ))),
-            MeshMaterial3d(palette.carbon.clone()),
+    if let Some(m) = mesh {
+        parent.spawn((
+            Mesh3d(meshes.add(m)),
+            MeshMaterial3d(material.clone()),
             Transform::default(),
         ));
     }
-    body.spawn((
-        Mesh3d(meshes.add(cabin::build_greenhouse_glass_with_design(design))),
-        MeshMaterial3d(palette.glass.clone()),
-        Transform::default(),
-    ));
-    body.spawn((
-        Mesh3d(meshes.add(cabin::build_roof_and_pillars_with_design(design))),
-        MeshMaterial3d(palette.body_paint.clone()),
-        Transform::default(),
-    ));
-    if design.cabin.roof_stripe_enabled {
-        body.spawn((
-            Mesh3d(meshes.add(cabin::build_roof_center_stripe_with_design(design))),
-            MeshMaterial3d(palette.white_paint.clone()),
-            Transform::default(),
-        ));
-    }
-    body.spawn((
-        Mesh3d(meshes.add(cabin::build_window_trim_and_louvers_with_design(design))),
-        MeshMaterial3d(palette.rear_panel.clone()),
-        Transform::default(),
-    ));
 }
 
-fn spawn_aero_and_trim(
+fn spawn_body_and_aero(
     body: &mut ChildSpawnerCommands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     palette: &CarMaterialPalette,
-    design: &CarDesign,
-    axles: (f32, f32),
+    layout: &CarModelLayout,
+    model_meshes: CarBodyMeshes,
 ) {
-    let (front_x, rear_x) = axles;
-    let a = &design.aero;
-    if a.splitter_enabled
-        || a.dive_planes_enabled
-        || a.side_skirts_enabled
-        || a.diffuser_enabled
-        || a.quarter_intakes_enabled
-        || a.mirrors_enabled
-    {
-        body.spawn((
-            Mesh3d(meshes.add(aero::build_aero_carbon_kit_with_design(
-                front_x, rear_x, design,
-            ))),
-            MeshMaterial3d(palette.carbon.clone()),
-            Transform::default(),
-        ));
-    }
-    if a.mirrors_enabled {
-        body.spawn((
-            Mesh3d(meshes.add(aero::build_side_mirror_caps_with_design(design))),
-            MeshMaterial3d(palette.body_paint.clone()),
-            Transform::default(),
-        ));
-    }
-    if a.exhaust_tips_enabled {
-        body.spawn((
-            Mesh3d(meshes.add(aero::build_exhaust_tips_with_design(design))),
-            MeshMaterial3d(palette.exhaust.clone()),
-            Transform::default(),
-        ));
+    body.spawn((
+        Mesh3d(meshes.add(model_meshes.body_shell)),
+        MeshMaterial3d(palette.body_livery_paint.clone()),
+        Transform::default(),
+    ));
+    body.spawn((
+        Mesh3d(meshes.add(model_meshes.underbody)),
+        MeshMaterial3d(palette.carbon.clone()),
+        Transform::default(),
+    ));
+    spawn_optional_mesh(body, meshes, model_meshes.arch_lips, &palette.carbon);
+    body.spawn((
+        Mesh3d(meshes.add(model_meshes.greenhouse_glass)),
+        MeshMaterial3d(palette.glass.clone()),
+        Transform::default(),
+    ));
+    body.spawn((
+        Mesh3d(meshes.add(model_meshes.roof_and_pillars)),
+        MeshMaterial3d(palette.body_paint.clone()),
+        Transform::default(),
+    ));
+    spawn_optional_mesh(body, meshes, model_meshes.roof_stripe, &palette.white_paint);
+    body.spawn((
+        Mesh3d(meshes.add(model_meshes.window_trim)),
+        MeshMaterial3d(palette.rear_panel.clone()),
+        Transform::default(),
+    ));
+
+    spawn_optional_mesh(body, meshes, model_meshes.aero_carbon_kit, &palette.carbon);
+    spawn_optional_mesh(body, meshes, model_meshes.mirror_caps, &palette.body_paint);
+    spawn_optional_mesh(body, meshes, model_meshes.exhaust_tips, &palette.exhaust);
+
+    if !layout.exhaust_flame_z_offsets.is_empty() {
         let flame_mesh = meshes.add(Cone::new(0.082, 0.52).mesh().resolution(8).build());
         let flame_mat = materials.add(StandardMaterial {
             base_color: Color::srgb(0.95, 0.88, 1.0),
@@ -319,12 +286,12 @@ fn spawn_aero_and_trim(
             unlit: true,
             ..default()
         });
-        for side in [-1.0f32, 1.0f32] {
+        for &z_off in &layout.exhaust_flame_z_offsets {
             body.spawn((
                 ExhaustFlame,
                 Mesh3d(flame_mesh.clone()),
                 MeshMaterial3d(flame_mat.clone()),
-                Transform::from_xyz(design.body.x_min - 0.16, 0.22, side * a.exhaust_spacing)
+                Transform::from_xyz(layout.exhaust_flame_x, layout.exhaust_flame_y, z_off)
                     .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2))
                     .with_scale(Vec3::ZERO),
                 NotShadowCaster,
@@ -332,72 +299,70 @@ fn spawn_aero_and_trim(
             ));
         }
     }
-    if a.wing_enabled {
-        body.spawn((
-            Mesh3d(meshes.add(aero::build_swan_neck_wing_carbon_with_design(design))),
-            MeshMaterial3d(palette.carbon.clone()),
-            Transform::default(),
-        ));
-        if a.wing_endplates_enabled {
-            body.spawn((
-                Mesh3d(meshes.add(aero::build_wing_endplates_with_design(design))),
-                MeshMaterial3d(palette.white_paint.clone()),
-                Transform::default(),
-            ));
-        }
-    }
-}
 
-fn spawn_lights_and_fx(
-    body: &mut ChildSpawnerCommands,
-    meshes: &mut Assets<Mesh>,
-    palette: &CarMaterialPalette,
-    design: &CarDesign,
-    headlights_on: bool,
-) {
-    let light_cfg = &design.lights;
-    if light_cfg.headlights_enabled {
-        body.spawn((
-            Mesh3d(meshes.add(lights::build_headlight_housings_with_design(design))),
-            MeshMaterial3d(palette.rear_panel.clone()),
-            Transform::default(),
-        ));
-        body.spawn((
-            Mesh3d(meshes.add(lights::build_headlight_lenses_with_design(design))),
-            MeshMaterial3d(palette.headlight.clone()),
-            Transform::default(),
-        ));
-        if headlights_on {
-            for side in [-1.0f32, 1.0f32] {
-                let origin = Vec3::new(1.92, 0.56, side * light_cfg.headlight_z);
-                let target = Vec3::new(22.0, 0.0, side * light_cfg.headlight_z * 1.25);
-                body.spawn((
-                    HeadlightSpotLight,
-                    SpotLight {
-                        color: srgb_from_array(light_cfg.headlight_color),
-                        intensity: light_cfg.headlight_beam_intensity,
-                        range: light_cfg.headlight_beam_range,
-                        radius: 0.14,
-                        inner_angle: 0.20,
-                        outer_angle: 0.54,
-                        shadow_maps_enabled: false,
-                        ..default()
-                    },
-                    Transform::from_translation(origin).looking_at(target, Vec3::Y),
-                ));
-            }
-        }
-    }
+    spawn_optional_mesh(body, meshes, model_meshes.wing_carbon, &palette.carbon);
+    spawn_optional_mesh(
+        body,
+        meshes,
+        model_meshes.wing_endplates,
+        &palette.white_paint,
+    );
+
+    spawn_optional_mesh(
+        body,
+        meshes,
+        model_meshes.headlight_housings,
+        &palette.rear_panel,
+    );
+    spawn_optional_mesh(
+        body,
+        meshes,
+        model_meshes.headlight_lenses,
+        &palette.headlight,
+    );
     body.spawn((
-        Mesh3d(meshes.add(lights::build_rear_light_panel_with_design(design))),
+        Mesh3d(meshes.add(model_meshes.rear_light_panel)),
         MeshMaterial3d(palette.rear_panel.clone()),
         Transform::default(),
     ));
     body.spawn((
-        Mesh3d(meshes.add(lights::build_brake_lights_mesh_with_design(design))),
+        Mesh3d(meshes.add(model_meshes.brake_lights)),
         MeshMaterial3d(palette.brake_light.clone()),
         Transform::default(),
     ));
+}
+
+fn spawn_lights_fx(
+    body: &mut ChildSpawnerCommands,
+    design: &CarDesign,
+    layout: &CarModelLayout,
+    headlights_on: bool,
+) {
+    let light_cfg = &design.lights;
+    if headlights_on && light_cfg.headlights_enabled {
+        for side in [-1.0f32, 1.0f32] {
+            let origin = Vec3::new(
+                layout.headlight_origin_x,
+                layout.headlight_origin_y,
+                side * layout.headlight_z,
+            );
+            let target = Vec3::new(22.0, 0.0, side * layout.headlight_z * 1.25);
+            body.spawn((
+                HeadlightSpotLight,
+                SpotLight {
+                    color: srgb_from_array(light_cfg.headlight_color),
+                    intensity: light_cfg.headlight_beam_intensity,
+                    range: light_cfg.headlight_beam_range,
+                    radius: 0.14,
+                    inner_angle: 0.20,
+                    outer_angle: 0.54,
+                    shadow_maps_enabled: false,
+                    ..default()
+                },
+                Transform::from_translation(origin).looking_at(target, Vec3::Y),
+            ));
+        }
+    }
     body.spawn((
         BrakeGlowLight,
         PointLight {
@@ -407,7 +372,7 @@ fn spawn_lights_and_fx(
             radius: 0.35,
             ..default()
         },
-        Transform::from_xyz(design.body.x_min - 0.42, 0.72, 0.0),
+        Transform::from_xyz(layout.brake_light_x, 0.72, 0.0),
     ));
 }
 
@@ -435,6 +400,11 @@ pub fn spawn_player_car_with_atmosphere(
     let front_x = params.wheelbase * params.rear_weight_bias;
     let rear_x = -params.wheelbase * (1.0 - params.rear_weight_bias);
     let axles = (front_x, rear_x);
+    let CarModelBundle {
+        layout,
+        body: body_meshes,
+        wheels: wheel_meshes,
+    } = build_car_model(front_x, rear_x, design);
 
     commands
         .spawn((
@@ -448,7 +418,7 @@ pub fn spawn_player_car_with_atmosphere(
                 on_base: palette.on_base,
                 on_emissive: palette.on_emissive,
                 glow_intensity: design.lights.brake_glow_intensity,
-                wheel_radius: design.wheels.radius,
+                wheel_radius: layout.wheel_radius,
                 last_gear: 1,
                 last_throttle: 0.0,
                 flame_timer: 0.0,
@@ -457,14 +427,13 @@ pub fn spawn_player_car_with_atmosphere(
             Visibility::default(),
         ))
         .with_children(|root| {
-            spawn_wheel_assemblies(root, meshes, &palette, design, axles);
-            spawn_ground_decals(root, meshes, &palette, design, headlights_on);
+            spawn_wheel_assemblies(root, meshes, &palette, &layout, wheel_meshes, axles);
+            spawn_ground_decals(root, meshes, &palette, design, &layout, headlights_on);
 
             root.spawn((CarBodyTilt, Transform::default(), Visibility::default()))
                 .with_children(|body| {
-                    spawn_body_and_cabin(body, meshes, &palette, design, axles);
-                    spawn_aero_and_trim(body, meshes, materials, &palette, design, axles);
-                    spawn_lights_and_fx(body, meshes, &palette, design, headlights_on);
+                    spawn_body_and_aero(body, meshes, materials, &palette, &layout, body_meshes);
+                    spawn_lights_fx(body, design, &layout, headlights_on);
                 });
         });
 }

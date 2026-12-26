@@ -2,8 +2,8 @@
 
 use bevy::prelude::*;
 
-use super::super::design::CarDesign;
 use super::mesh_builder::{LoftRing, build_loft, merge_meshes};
+use super::models::spec::{BodySpec, CabinSpec};
 use super::{BODY_CREASE_RAD, SHARP_CREASE_RAD};
 
 struct GreenhouseStation {
@@ -75,35 +75,35 @@ fn greenhouse_stations() -> [GreenhouseStation; 8] {
     ]
 }
 
-pub(super) fn map_cabin_y(y: f32, y_ref: f32, design: &CarDesign) -> f32 {
-    let belt_delta = design.body.beltline_height - 0.76;
-    y_ref + belt_delta + (y - y_ref) * design.cabin.height_scale
+pub(super) fn map_cabin_y(y: f32, y_ref: f32, body: &BodySpec, cabin: &CabinSpec) -> f32 {
+    let belt_delta = body.beltline_height - 0.76;
+    y_ref + belt_delta + (y - y_ref) * cabin.height_scale
 }
 
-pub(super) fn map_cabin_x(x: f32, design: &CarDesign) -> f32 {
-    x + design.cabin.x_offset
+pub(super) fn map_cabin_x(x: f32, cabin: &CabinSpec) -> f32 {
+    x + cabin.x_offset
 }
 
-pub(super) fn map_cabin_w(w: f32, design: &CarDesign) -> f32 {
-    w * design.cabin.width_scale
+pub(super) fn map_cabin_w(w: f32, cabin: &CabinSpec) -> f32 {
+    w * cabin.width_scale
 }
 
-/// Builds the smooth fastback cabin glass dome from `CarDesign`.
-pub fn build_greenhouse_glass_with_design(design: &CarDesign) -> Mesh {
+/// Builds the smooth fastback cabin glass dome from `BodySpec` and `CabinSpec`.
+pub fn build_greenhouse_glass_with_spec(body: &BodySpec, cabin: &CabinSpec) -> Mesh {
     let stations = greenhouse_stations();
     let mut rings = Vec::with_capacity(stations.len());
 
     for (idx, st) in stations.iter().enumerate() {
         let u = idx as f32 / (stations.len() - 1) as f32;
-        let x = map_cabin_x(st.x, design);
-        let y_base = map_cabin_y(st.y_base, 0.74, design);
-        let y_top = map_cabin_y(st.y_top, 0.74, design);
-        let w_base = map_cabin_w(st.w_base, design);
-        let w_top = map_cabin_w(st.w_top, design);
+        let x = map_cabin_x(st.x, cabin);
+        let y_base = map_cabin_y(st.y_base, 0.74, body, cabin);
+        let y_top = map_cabin_y(st.y_top, 0.74, body, cabin);
+        let w_base = map_cabin_w(st.w_base, cabin);
+        let w_top = map_cabin_w(st.w_top, cabin);
 
         let y_mid = y_base + (y_top - y_base) * 0.54;
         let w_mid = w_base * 0.62 + w_top * 0.38;
-        let roof_crown = (y_top - y_base).min(0.20 * design.cabin.height_scale) * 0.08;
+        let roof_crown = (y_top - y_base).min(0.20 * cabin.height_scale) * 0.08;
         let x_edge = x - 0.04 * (1.0 - (w_top / w_base)).max(0.0);
 
         let points = vec![
@@ -148,8 +148,8 @@ pub(super) fn build_rail_along_spine(spine: &[(Vec3, f32, f32)], crease_rad: f32
     build_loft(&rings, true, true, crease_rad)
 }
 
-/// Builds the painted roof canopy, swept A-pillars, and fastback C-pillar sail panels from `CarDesign`.
-pub fn build_roof_and_pillars_with_design(design: &CarDesign) -> Mesh {
+/// Builds the painted roof canopy, swept A-pillars, and fastback C-pillar sail panels from `BodySpec` and `CabinSpec`.
+pub fn build_roof_and_pillars_with_spec(body: &BodySpec, cabin: &CabinSpec) -> Mesh {
     let mut parts = Vec::new();
 
     let roof_stations = [
@@ -161,9 +161,9 @@ pub fn build_roof_and_pillars_with_design(design: &CarDesign) -> Mesh {
     let mut roof_rings = Vec::with_capacity(roof_stations.len());
     for (idx, &(rx, ry_top, rw)) in roof_stations.iter().enumerate() {
         let u = idx as f32 / (roof_stations.len() - 1) as f32;
-        let x = map_cabin_x(rx, design);
-        let y_top = map_cabin_y(ry_top, 0.74, design);
-        let w = map_cabin_w(rw, design);
+        let x = map_cabin_x(rx, cabin);
+        let y_top = map_cabin_y(ry_top, 0.74, body, cabin);
+        let w = map_cabin_w(rw, cabin);
         let points = vec![
             Vec3::new(x, y_top - 0.035, -w),
             Vec3::new(x, y_top - 0.005, -w * 0.94),
@@ -202,9 +202,9 @@ pub fn build_roof_and_pillars_with_design(design: &CarDesign) -> Mesh {
             .map(|&(px, py, pz, hy, hz)| {
                 (
                     Vec3::new(
-                        map_cabin_x(px, design),
-                        map_cabin_y(py, 0.74, design),
-                        side * map_cabin_w(pz, design),
+                        map_cabin_x(px, cabin),
+                        map_cabin_y(py, 0.74, body, cabin),
+                        side * map_cabin_w(pz, cabin),
                     ),
                     hy,
                     hz,
@@ -217,20 +217,20 @@ pub fn build_roof_and_pillars_with_design(design: &CarDesign) -> Mesh {
     merge_meshes(&parts)
 }
 
-/// Builds the crisp racing center stripe along the roof canopy from `CarDesign`.
-pub fn build_roof_center_stripe_with_design(design: &CarDesign) -> Mesh {
+/// Builds the crisp racing center stripe along the roof canopy from `BodySpec` and `CabinSpec`.
+pub fn build_roof_center_stripe_with_spec(body: &BodySpec, cabin: &CabinSpec) -> Mesh {
     let stations = [
         (-0.86f32, 1.169f32),
         (-0.56, 1.258),
         (-0.18, 1.313),
         (0.17, 1.283),
     ];
-    let hw = design.cabin.roof_stripe_half_width;
+    let hw = cabin.roof_stripe_half_width;
     let mut rings = Vec::with_capacity(stations.len());
     for (idx, &(rx, ry)) in stations.iter().enumerate() {
         let u = idx as f32 / (stations.len() - 1) as f32;
-        let x = map_cabin_x(rx, design);
-        let y = map_cabin_y(ry, 0.74, design);
+        let x = map_cabin_x(rx, cabin);
+        let y = map_cabin_y(ry, 0.74, body, cabin);
         let points = vec![
             Vec3::new(x, y - 0.008, -hw),
             Vec3::new(x, y + 0.003, -hw * 0.5),
@@ -244,34 +244,34 @@ pub fn build_roof_center_stripe_with_design(design: &CarDesign) -> Mesh {
     build_loft(&rings, true, true, BODY_CREASE_RAD)
 }
 
-/// Builds gloss-black B-pillar dividers and rear quarter-window louvers from `CarDesign`.
-pub fn build_window_trim_and_louvers_with_design(design: &CarDesign) -> Mesh {
+/// Builds gloss-black B-pillar dividers and rear quarter-window louvers from `BodySpec` and `CabinSpec`.
+pub fn build_window_trim_and_louvers_with_spec(body: &BodySpec, cabin: &CabinSpec) -> Mesh {
     let mut parts = Vec::new();
     for &side in &[-1.0f32, 1.0f32] {
         let b_pillar = [
             (
                 Vec3::new(
-                    map_cabin_x(-0.36, design),
-                    map_cabin_y(0.78, 0.74, design),
-                    side * map_cabin_w(0.74, design),
+                    map_cabin_x(-0.36, cabin),
+                    map_cabin_y(0.78, 0.74, body, cabin),
+                    side * map_cabin_w(0.74, cabin),
                 ),
                 0.02,
                 0.028,
             ),
             (
                 Vec3::new(
-                    map_cabin_x(-0.42, design),
-                    map_cabin_y(1.02, 0.74, design),
-                    side * map_cabin_w(0.65, design),
+                    map_cabin_x(-0.42, cabin),
+                    map_cabin_y(1.02, 0.74, body, cabin),
+                    side * map_cabin_w(0.65, cabin),
                 ),
                 0.02,
                 0.024,
             ),
             (
                 Vec3::new(
-                    map_cabin_x(-0.46, design),
-                    map_cabin_y(1.22, 0.74, design),
-                    side * map_cabin_w(0.56, design),
+                    map_cabin_x(-0.46, cabin),
+                    map_cabin_y(1.22, 0.74, body, cabin),
+                    side * map_cabin_w(0.56, cabin),
                 ),
                 0.02,
                 0.022,
@@ -279,23 +279,23 @@ pub fn build_window_trim_and_louvers_with_design(design: &CarDesign) -> Mesh {
         ];
         parts.push(build_rail_along_spine(&b_pillar, SHARP_CREASE_RAD));
 
-        for i in 0..design.cabin.louver_count {
+        for i in 0..cabin.louver_count {
             let x0 = -0.82 - i as f32 * 0.14;
             let louver = [
                 (
                     Vec3::new(
-                        map_cabin_x(x0, design),
-                        map_cabin_y(0.83, 0.74, design),
-                        side * map_cabin_w(0.715, design),
+                        map_cabin_x(x0, cabin),
+                        map_cabin_y(0.83, 0.74, body, cabin),
+                        side * map_cabin_w(0.715, cabin),
                     ),
                     0.012,
                     0.018,
                 ),
                 (
                     Vec3::new(
-                        map_cabin_x(x0 - 0.08, design),
-                        map_cabin_y(0.99, 0.74, design),
-                        side * map_cabin_w(0.635, design),
+                        map_cabin_x(x0 - 0.08, cabin),
+                        map_cabin_y(0.99, 0.74, body, cabin),
+                        side * map_cabin_w(0.635, cabin),
                     ),
                     0.012,
                     0.016,

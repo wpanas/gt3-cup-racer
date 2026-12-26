@@ -1,16 +1,37 @@
-//! JSON-driven `CarDesign` root schema, loader, and default spec path.
+//! JSON-driven `CarDesign` look schema, model selector, loader, and default spec path.
 
 mod look;
-mod shape;
 
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 pub use look::{LightDesign, LiveryDesign, MaterialDesign};
-pub use shape::{AeroDesign, BodyDesign, CabinDesign, WheelDesign};
 
 pub const DEFAULT_CAR_DESIGN_PATH: &str = "assets/car_design.json";
 pub const EMBEDDED_CAR_DESIGN_JSON: &str = include_str!("../../../../../assets/car_design.json");
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CarModelId {
+    #[default]
+    ElenaGt3Cup,
+}
+
+impl CarModelId {
+    /// Returns the stable `snake_case` identifier used in JSON specs.
+    pub fn id_str(self) -> &'static str {
+        match self {
+            Self::ElenaGt3Cup => "elena_gt3_cup",
+        }
+    }
+
+    /// Returns the human-readable model name.
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::ElenaGt3Cup => "Elena GT3 Cup",
+        }
+    }
+}
 
 pub(super) fn clamp_finite(v: f32, default: f32, min: f32, max: f32) -> f32 {
     if v.is_finite() {
@@ -40,10 +61,7 @@ pub(super) fn clamp_hdr_rgb(c: [f32; 3], default: [f32; 3]) -> [f32; 3] {
 #[serde(default)]
 pub struct CarDesign {
     pub name: String,
-    pub body: BodyDesign,
-    pub cabin: CabinDesign,
-    pub aero: AeroDesign,
-    pub wheels: WheelDesign,
+    pub model: CarModelId,
     pub lights: LightDesign,
     pub materials: MaterialDesign,
     pub livery: LiveryDesign,
@@ -52,11 +70,8 @@ pub struct CarDesign {
 impl Default for CarDesign {
     fn default() -> Self {
         Self {
-            name: "Porsche 911 GT3 Cup #94".to_string(),
-            body: BodyDesign::default(),
-            cabin: CabinDesign::default(),
-            aero: AeroDesign::default(),
-            wheels: WheelDesign::default(),
+            name: "Elena GT3 Cup #94".to_string(),
+            model: CarModelId::default(),
             lights: LightDesign::default(),
             materials: MaterialDesign::default(),
             livery: LiveryDesign::default(),
@@ -99,17 +114,12 @@ impl CarDesign {
         Self::embedded()
     }
 
-    /// Clamps all dimensions, counts, and colors into safe, non-degenerate ranges so live edits
-    /// never trigger NaNs, zero-division, or inverted mesh extrusions.
+    /// Clamps all look, lighting, and material values into safe ranges.
     #[must_use]
     pub fn sanitized(mut self) -> Self {
         if self.name.trim().is_empty() {
             self.name = Self::default().name;
         }
-        self.body = self.body.sanitized();
-        self.cabin = self.cabin.sanitized();
-        self.aero = self.aero.sanitized();
-        self.wheels = self.wheels.sanitized();
         self.lights = self.lights.sanitized();
         self.materials = self.materials.sanitized();
         self.livery = self.livery.sanitized();
@@ -126,22 +136,24 @@ mod tests {
         let parsed = CarDesign::from_json_str(EMBEDDED_CAR_DESIGN_JSON)
             .expect("embedded assets/car_design.json must parse");
         assert_eq!(parsed, CarDesign::default());
+        assert_eq!(parsed.model.id_str(), "elena_gt3_cup");
+        assert_eq!(parsed.model.display_name(), "Elena GT3 Cup");
     }
 
     #[test]
     fn partial_json_override_merges_with_defaults_and_sanitizes() {
         let partial = r#"{
+            "model": "elena_gt3_cup",
             "livery": { "racing_number": "7aB", "primary_color": [0.1, 0.5, 2.0] },
-            "aero": { "wing_enabled": false, "wing_half_span": 99.0 },
-            "wheels": { "radius": -5.0, "spoke_pairs": 1 }
+            "lights": { "headlight_scale": 99.0 },
+            "materials": { "paint_metallic": -1.0 }
         }"#;
         let parsed = CarDesign::from_json_str(partial).expect("partial json should parse");
+        assert_eq!(parsed.model, CarModelId::ElenaGt3Cup);
         assert_eq!(parsed.livery.racing_number, "7");
         assert_eq!(parsed.livery.primary_color, [0.1, 0.5, 1.0]);
-        assert!(!parsed.aero.wing_enabled);
-        assert!(parsed.aero.wing_half_span <= 1.30);
-        assert!(parsed.wheels.radius >= 0.24);
-        assert!(parsed.wheels.spoke_pairs >= 3);
-        assert_eq!(parsed.body, CarDesign::default().body);
+        assert!(parsed.lights.headlight_scale <= 1.80);
+        assert!(parsed.materials.paint_metallic >= 0.0);
+        assert_eq!(parsed.name, CarDesign::default().name);
     }
 }

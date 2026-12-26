@@ -45,7 +45,7 @@ impl Track {
     }
 
     /// Builds the Stuttgart Cup Ring: a flowing ~1.3 km GT circuit with a fast sweeper,
-    /// uphill T1 climb, downhill T3 braking, cresting Porsche Esses, and banked T9 sweeper.
+    /// uphill T1 climb, downhill T3 braking, cresting Stuttgart Esses, and banked T9 sweeper.
     pub fn stuttgart_cup_ring() -> Self {
         TrackId::StuttgartCupRing.build()
     }

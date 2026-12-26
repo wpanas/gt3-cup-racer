@@ -8,7 +8,7 @@ use super::super::{Track, spline::TrackControlPoint};
 const FLYING_START_SPEED_MPS: f32 = 36.5;
 
 /// Builds the Stuttgart Cup Ring: a flowing ~1.3 km GT circuit with a fast sweeper,
-/// uphill T1 climb, downhill T3 braking, cresting Porsche Esses, and banked T9 sweeper.
+/// uphill T1 climb, downhill T3 braking, cresting Stuttgart Esses, and banked T9 sweeper.
 pub fn build() -> Track {
     let control_points = [
         // (x, z, elevation_m, bank_deg; negative bank = right-turn inward banking)

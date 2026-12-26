@@ -70,7 +70,7 @@ pub fn compute_grandstand_placements(track: &Track) -> Vec<GrandstandPlacement> 
         });
     }
 
-    // 2–5. Key corner viewing zones: T1 Nordkurve, T3 Spitzkehre Hairpin, Porsche Esses, T9 Sachs.
+    // 2–5. Key corner viewing zones: T1 Nordkurve, T3 Spitzkehre Hairpin, Stuttgart Esses, T9 Sachs.
     let corner_specs = [
         (0.14f32, 12.0f32, 32.0f32, 9.5f32, 4usize, true),
         (0.34f32, 11.5f32, 32.0f32, 9.5f32, 4usize, true),
