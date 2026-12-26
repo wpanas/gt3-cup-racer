@@ -66,6 +66,6 @@ A major visual and environmental upgrade for **Stuttgart Cup Ring** (`stuttgart_
 
 ## Implementation Handoff
 
-- Atmosphere & shader tuning: [add-atmosphere](../../../.agents/skills/add-atmosphere/SKILL.md)
-- Trackside props & landmarks: [add-track-prop](../../../.agents/skills/add-track-prop/SKILL.md)
-- Visual regression updates: [add-visual-test](../../../.agents/skills/add-visual-test/SKILL.md)
+- Atmosphere & shader tuning: [add-atmosphere](../../../../.agents/skills/add-atmosphere/SKILL.md)
+- Trackside props & landmarks: [add-track-prop](../../../../.agents/skills/add-track-prop/SKILL.md)
+- Visual regression updates: [add-visual-test](../../../../.agents/skills/add-visual-test/SKILL.md)

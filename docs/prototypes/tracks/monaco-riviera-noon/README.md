@@ -29,5 +29,5 @@ A ~1.9 km GT3 Cup scale rendition of **Circuit de Monaco** paired with the **Riv
 
 ## Implementation Handoff
 
-- Track layout & bot validation: [add-track](../../../.agents/skills/add-track/SKILL.md)
-- Atmosphere, sky dome, IBL & lighting wiring: [add-atmosphere](../../../.agents/skills/add-atmosphere/SKILL.md)
+- Track layout & bot validation: [add-track](../../../../.agents/skills/add-track/SKILL.md)
+- Atmosphere, sky dome, IBL & lighting wiring: [add-atmosphere](../../../../.agents/skills/add-atmosphere/SKILL.md)

@@ -89,10 +89,10 @@ A major visual and environmental upgrade for **Circuit Zandvoort** (`zandvoort`)
   - Run `./scripts/check.sh full` (formatting, 600-line ratchet, `sim` tests + `sim-bench`, workspace tests + clippy, `wasm32-unknown-unknown` default and `dev-tools` checks, and `cargo llvm-cov` coverage floors).
   - Run `./scripts/visual-check.sh` to confirm all non-Zandvoort targets (all 13 `proving_ground` targets plus `stuttgart_race`, `stuttgart_overview`, `stuttgart_aerial`) pass SSIM `>= 0.985`.
   - Run `./scripts/visual-check.sh --update --only zandvoort_race`, `zandvoort_overview`, and `zandvoort_aerial` (outside sandbox on macOS), inspect all three updated PNGs side-by-side with `concept.jpg`, and record a short proof clip with `./scripts/record-proof.sh --track zandvoort`.
-  - Update prototype status in `docs/prototypes/zandvoort-dunes-morning-upgrade/README.md` from `concept` to `implemented` once complete.
+  - Update prototype status in `docs/prototypes/tracks/zandvoort-dunes-morning-upgrade/README.md` from `concept` to `implemented` once complete.
 
 ## Implementation Handoff
 
-- Atmosphere & lighting tuning: [add-atmosphere](../../../.agents/skills/add-atmosphere/SKILL.md)
-- Trackside props & dune dressing: [add-track-prop](../../../.agents/skills/add-track-prop/SKILL.md)
-- Visual regression updates: [add-visual-test](../../../.agents/skills/add-visual-test/SKILL.md)
+- Atmosphere & lighting tuning: [add-atmosphere](../../../../.agents/skills/add-atmosphere/SKILL.md)
+- Trackside props & dune dressing: [add-track-prop](../../../../.agents/skills/add-track-prop/SKILL.md)
+- Visual regression updates: [add-visual-test](../../../../.agents/skills/add-visual-test/SKILL.md)

@@ -30,5 +30,5 @@ A ~2.2 km GT3 Cup scale rendition of **Circuit de Spa-Francorchamps** paired wit
 
 ## Implementation Handoff
 
-- Track layout & bot validation: [add-track](../../../.agents/skills/add-track/SKILL.md)
-- Atmosphere, sky dome, IBL & shader wiring: [add-atmosphere](../../../.agents/skills/add-atmosphere/SKILL.md)
+- Track layout & bot validation: [add-track](../../../../.agents/skills/add-track/SKILL.md)
+- Atmosphere, sky dome, IBL & shader wiring: [add-atmosphere](../../../../.agents/skills/add-atmosphere/SKILL.md)

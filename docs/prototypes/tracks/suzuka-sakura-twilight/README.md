@@ -17,7 +17,7 @@ A ~2.1 km GT3 Cup scale rendition of **Suzuka Circuit** paired with the **Sakura
 
 ## Graphical Effects Breakdown
 
-- **Dual-Temperature Lighting & Split-Tone HDR IBL:** Warm crimson-amber sunset rim light colliding with cool white-cyan stadium floodlight pools for bi-color reflections across the Porsche bodywork.
+- **Dual-Temperature Lighting & Split-Tone HDR IBL:** Warm crimson-amber sunset rim light colliding with cool white-cyan stadium floodlight pools for bi-color reflections across the GT3 Cup bodywork.
 - **Illuminated Horizon & Underpass Contrast:** Glowing Ferris wheel landmark behind the grandstand, plus sharp shadow-to-headlight contrast as the car passes under the crossover bridge.
 - **Wake-Reactive Sakura Petals:** Lightweight 3D cherry-blossom petals drifting across the circuit and swirling outward in the car's aerodynamic wake.
 - **Twilight Brake Glow & Kerbing Sparks:** High-contrast glowing brake rotors and orange curb sparks under heavy twilight braking.
@@ -29,5 +29,5 @@ A ~2.1 km GT3 Cup scale rendition of **Suzuka Circuit** paired with the **Sakura
 
 ## Implementation Handoff
 
-- Track layout & bot validation: [add-track](../../../.agents/skills/add-track/SKILL.md)
-- Atmosphere, sky dome, IBL & lighting wiring: [add-atmosphere](../../../.agents/skills/add-atmosphere/SKILL.md)
+- Track layout & bot validation: [add-track](../../../../.agents/skills/add-track/SKILL.md)
+- Atmosphere, sky dome, IBL & lighting wiring: [add-atmosphere](../../../../.agents/skills/add-atmosphere/SKILL.md)
