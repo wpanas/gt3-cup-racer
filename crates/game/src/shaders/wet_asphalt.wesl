@@ -84,6 +84,18 @@ fn fragment(
     let puddle = clamp((0.42 - rough) * 3.1, 0.0, 1.0) * wetness;
     let damp = clamp((0.72 - rough) * 1.45, 0.0, 1.0) * wetness;
 
+    // Modulate dry tarmac roughness by the rubbered-in racing groove encoded in vertex color.
+    let rubber_line_strength = wet_uniform.sun_sheen_color.w;
+    let groove_mask = clamp((1.16 - in.color.r) / 0.58, 0.0, 1.0) * rubber_line_strength;
+    if rubber_line_strength > 0.001 {
+        pbr_input.material.perceptual_roughness = clamp(
+            rough - groove_mask * 0.28 + (1.0 - groove_mask) * 0.04 * rubber_line_strength,
+            0.34,
+            0.92,
+        );
+    }
+    let dry_rough = pbr_input.material.perceptual_roughness;
+
     // Subtle rain-puddle surface ripple in normal for live specular glint.
     let wxz = in.world_position.xz;
     let t = wet_uniform.time_and_params.x;
@@ -138,11 +150,13 @@ fn fragment(
         let half_vec = normalize(view_dir + sun_dir);
         let n_dot_h = clamp(dot(pbr_input.N, half_vec), 0.0, 1.0);
         let n_dot_l = clamp(dot(pbr_input.N, sun_dir), 0.0, 1.0);
-        let micro_smooth = clamp(1.15 - rough, 0.25, 1.0);
+        let micro_smooth = clamp(1.15 - dry_rough, 0.25, 1.0);
         let spec_power = mix(18.0, 72.0, micro_smooth);
         let spec = pow(n_dot_h, spec_power) * micro_smooth;
         let grazing_fresnel = mix(0.18, 1.0, pow(1.0 - n_dot_v, 3.0));
-        let sheen = spec * grazing_fresnel * (0.35 + 0.65 * n_dot_l) * sun_sheen_strength;
+        let groove_sheen_boost = mix(1.0, 0.55 + 0.85 * groove_mask, rubber_line_strength);
+        let sheen =
+            spec * grazing_fresnel * (0.35 + 0.65 * n_dot_l) * sun_sheen_strength * groove_sheen_boost;
         out.color = vec4<f32>(
             out.color.rgb + wet_uniform.sun_sheen_color.rgb * sheen,
             out.color.a,

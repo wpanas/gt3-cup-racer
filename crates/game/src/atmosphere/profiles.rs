@@ -43,6 +43,7 @@ pub struct AsphaltSurfaceProfile {
     pub sun_dir: Vec3,
     pub sun_sheen_color: Vec3,
     pub sun_sheen_strength: f32,
+    pub rubber_line_strength: f32,
     pub headlight_refl_strength: f32,
     pub ghost_refl_strength: f32,
 }
@@ -195,6 +196,7 @@ impl AtmosphereProfile {
                 sun_dir: key_dir,
                 sun_sheen_color: Vec3::ZERO,
                 sun_sheen_strength: 0.0,
+                rubber_line_strength: 0.0,
                 headlight_refl_strength: 1.0,
                 ghost_refl_strength: 1.0,
             },
@@ -256,7 +258,8 @@ impl AtmosphereProfile {
                 sky_refl_horizon: Vec3::new(1.0, 0.58, 0.26),
                 sun_dir,
                 sun_sheen_color: Vec3::new(1.35, 0.78, 0.32),
-                sun_sheen_strength: 0.42,
+                sun_sheen_strength: 0.50,
+                rubber_line_strength: 1.0,
                 headlight_refl_strength: 0.0,
                 ghost_refl_strength: 0.0,
             },
@@ -319,6 +322,7 @@ impl AtmosphereProfile {
                 sun_dir: key_dir,
                 sun_sheen_color: Vec3::new(0.95, 0.97, 1.0),
                 sun_sheen_strength: 0.12,
+                rubber_line_strength: 0.0,
                 headlight_refl_strength: 0.0,
                 ghost_refl_strength: 0.0,
             },
@@ -359,6 +363,7 @@ mod tests {
         assert_eq!(night.tire_vfx, TireVfxMode::WetSpray);
         assert_eq!(night.asphalt.texture_kind, AsphaltTextureKind::WetPuddles);
         assert!((night.asphalt.wetness - 1.0).abs() < 1e-6);
+        assert_eq!(night.asphalt.rubber_line_strength, 0.0);
     }
 
     #[test]
@@ -371,6 +376,7 @@ mod tests {
         assert_eq!(morning.asphalt.texture_kind, AsphaltTextureKind::DryTarmac);
         assert_eq!(morning.asphalt.wetness, 0.0);
         assert!(morning.asphalt.sun_sheen_strength > 0.0);
+        assert!(morning.asphalt.rubber_line_strength > 0.5);
         assert!(morning.sky.sun_visible);
         assert!(morning.fog_start < morning.fog_end);
         assert!(morning.fog_start >= 120.0);
@@ -388,6 +394,7 @@ mod tests {
         assert_eq!(neutral.tire_vfx, TireVfxMode::DrySmoke);
         assert_eq!(neutral.asphalt.texture_kind, AsphaltTextureKind::DryTarmac);
         assert_eq!(neutral.asphalt.wetness, 0.0);
+        assert_eq!(neutral.asphalt.rubber_line_strength, 0.0);
         assert!(!neutral.sky.sun_visible);
     }
 }

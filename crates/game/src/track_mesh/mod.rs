@@ -1,6 +1,7 @@
 //! Complete circuit scene spawner combining road, barriers, structures, and terrain.
 
 mod arena;
+mod asphalt;
 mod barriers;
 mod catch_fence;
 mod coastline;
@@ -109,10 +110,12 @@ fn spawn_asphalt_and_edge_lines(
         extension: WetAsphaltExtension::for_track_and_profile(track, profile),
     });
     commands.insert_resource(WetAsphaltMaterialHandle(asphalt_mat.clone()));
-    let asphalt_mesh =
-        ribbon::build_closed_ribbon_mesh(&track.samples, track.curb_width, 0.0, 24.0, |s| {
-            (-s.half_width, s.half_width)
-        });
+    let asphalt_mesh = asphalt::build_asphalt_ribbon_mesh(
+        &track.samples,
+        track.curb_width,
+        24.0,
+        profile.asphalt.rubber_line_strength,
+    );
     commands.spawn((
         crate::TrackSceneEntity,
         Mesh3d(meshes.add(asphalt_mesh)),

@@ -41,7 +41,7 @@ pub struct WetAsphaltUniform {
     pub sky_refl_horizon: Vec4,
     /// `(sun_dir.xyz, light_strip_count)`
     pub sun_dir_and_pad: Vec4,
-    /// `(sun_sheen_color.rgb, 0.0)`
+    /// `(sun_sheen_color.rgb, rubber_line_strength)`
     pub sun_sheen_color: Vec4,
     /// Fixed-size array of world-space trackside light-strip emitters.
     pub light_strips: [WetLightStrip; MAX_WET_LIGHT_STRIPS],
@@ -84,7 +84,10 @@ impl WetAsphaltExtension {
                     .sky_refl_horizon
                     .extend(profile.asphalt.sun_sheen_strength),
                 sun_dir_and_pad: profile.asphalt.sun_dir.extend(0.0),
-                sun_sheen_color: profile.asphalt.sun_sheen_color.extend(0.0),
+                sun_sheen_color: profile
+                    .asphalt
+                    .sun_sheen_color
+                    .extend(profile.asphalt.rubber_line_strength),
                 light_strips: [WetLightStrip::default(); MAX_WET_LIGHT_STRIPS],
             },
         }
@@ -257,13 +260,17 @@ mod tests {
     use sim::Track;
 
     #[test]
-    fn night_rain_and_golden_morning_uniforms_match_profiles() {
+    fn night_rain_uniform_matches_profile() {
         let night = WetAsphaltExtension::initial();
         assert!((night.uniform.time_and_params.z - 1.0).abs() < 1e-6);
         assert!((night.uniform.time_and_params.w - 1.0).abs() < 1e-6);
         assert!((night.uniform.sky_refl_zenith.w - 1.0).abs() < 1e-6);
         assert_eq!(night.uniform.sky_refl_horizon.w, 0.0);
+        assert_eq!(night.uniform.sun_sheen_color.w, 0.0);
+    }
 
+    #[test]
+    fn golden_morning_uniform_matches_profile_and_updates() {
         let morning_profile = AtmosphereProfile::for_preset(AtmospherePreset::GoldenMorning);
         let mut morning = WetAsphaltExtension::for_profile(&morning_profile);
         assert_eq!(morning.uniform.time_and_params.z, 0.0);
@@ -272,6 +279,7 @@ mod tests {
         assert!(morning.uniform.sky_refl_horizon.w > 0.0);
         assert!((morning.uniform.sun_dir_and_pad.truncate().length() - 1.0).abs() < 1e-4);
         assert!(morning.uniform.sun_sheen_color.x > 0.0);
+        assert!(morning.uniform.sun_sheen_color.w > 0.5);
 
         let track = Track::stuttgart_cup_ring();
         let mut car = CarState::at_start(&track);
@@ -285,6 +293,7 @@ mod tests {
         assert_eq!(morning.uniform.time_and_params.w, 0.0);
         assert_eq!(morning.uniform.sky_refl_zenith.w, 0.0);
         assert!(morning.uniform.sky_refl_horizon.w > 0.0);
+        assert!(morning.uniform.sun_sheen_color.w > 0.5);
         assert!((morning.uniform.car_pos_heading_brake.w - 1.0).abs() < 1e-6);
     }
 
