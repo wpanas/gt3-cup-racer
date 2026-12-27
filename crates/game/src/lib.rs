@@ -4,6 +4,7 @@ pub mod atmosphere;
 pub mod audio;
 pub mod camera;
 pub mod car_mesh;
+pub mod coastal_sea;
 #[cfg(feature = "dev-tools")]
 pub mod dev_presets;
 pub mod effects;
@@ -118,6 +119,7 @@ pub fn add_world_and_sync_systems(app: &mut App) {
     app.add_plugins((
         wet_asphalt::WetAsphaltPlugin,
         volumetric_beam::VolumetricBeamPlugin,
+        coastal_sea::CoastalSeaPlugin,
         effects::EffectsPlugin,
     ))
     .add_systems(Startup, (setup_world, effects::setup_effects_pool));
@@ -129,6 +131,7 @@ pub fn add_staged_world_and_sync_systems(app: &mut App) {
     app.add_plugins((
         wet_asphalt::WetAsphaltPlugin,
         volumetric_beam::VolumetricBeamPlugin,
+        coastal_sea::CoastalSeaPlugin,
         effects::EffectsPlugin,
     ))
     .init_state::<loading::AppState>()
@@ -145,7 +148,7 @@ fn add_sync_systems(app: &mut App, gate_on_playing: bool) {
         sync_player_car_system,
         sync_ghost_car_system,
         props::sync_track_props_system,
-        sync_wet_asphalt_system,
+        (sync_wet_asphalt_system, sync_coastal_sea_system),
         tick_impact_feedback_system,
         sync_camera_system,
         atmosphere::sky::sync_sky_dome_system,
@@ -174,7 +177,7 @@ fn add_sync_systems(app: &mut App, gate_on_playing: bool) {
         sync_player_car_system,
         sync_ghost_car_system,
         props::sync_track_props_system,
-        sync_wet_asphalt_system,
+        (sync_wet_asphalt_system, sync_coastal_sea_system),
         tick_impact_feedback_system,
         sync_camera_system,
         atmosphere::sky::sync_sky_dome_system,
@@ -221,8 +224,11 @@ pub fn setup_world(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut wet_materials: ResMut<Assets<wet_asphalt::WetAsphaltMaterial>>,
-    mut volumetric_materials: ResMut<Assets<volumetric_beam::VolumetricBeamMaterial>>,
+    (mut wet_materials, mut volumetric_materials, mut sea_materials): (
+        ResMut<Assets<wet_asphalt::WetAsphaltMaterial>>,
+        ResMut<Assets<volumetric_beam::VolumetricBeamMaterial>>,
+        ResMut<Assets<coastal_sea::CoastalSeaMaterial>>,
+    ),
     mut images: ResMut<Assets<Image>>,
     session: Res<SimSessionResource>,
     preset: Res<camera::CameraPreset>,
@@ -248,6 +254,7 @@ pub fn setup_world(
         &mut materials,
         &mut wet_materials,
         &mut volumetric_materials,
+        &mut sea_materials,
         &mut images,
         &session.0.track,
         &profile,
@@ -447,6 +454,21 @@ pub fn sync_wet_asphalt_system(
     let car = visual.display_car.as_ref().unwrap_or(&session.0.car);
     mat.extension
         .update(car, session.0.ghost_pose(), time.elapsed_secs());
+}
+
+/// Updates Zandvoort's animated coastal sea shader time uniform each frame.
+pub fn sync_coastal_sea_system(
+    time: Res<Time>,
+    handle: Option<Res<coastal_sea::CoastalSeaMaterialHandle>>,
+    mut sea_materials: ResMut<Assets<coastal_sea::CoastalSeaMaterial>>,
+) {
+    let Some(handle) = handle else {
+        return;
+    };
+    let Some(mut mat) = sea_materials.get_mut(&handle.0) else {
+        return;
+    };
+    mat.extension.update(time.elapsed_secs());
 }
 
 pub fn sync_camera_system(

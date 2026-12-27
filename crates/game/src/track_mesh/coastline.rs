@@ -1,9 +1,8 @@
-//! North Sea coastline, shimmering water strip, shoreline surf foam, and
-//! lightweight golden-morning coastal mist ribbons for Circuit Zandvoort.
+//! North Sea coastline, animated surf/wave material, and lightweight golden-morning
+//! coastal mist ribbons for Circuit Zandvoort.
 
 use bevy::{
     asset::RenderAssetUsages,
-    image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor},
     light::{NotShadowCaster, NotShadowReceiver},
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
@@ -16,12 +15,11 @@ use super::{
     ribbon::merge_transformed_meshes,
     terrain::sampled_terrain_height,
 };
-use crate::textures::{
-    TerrainSurfaceKind,
-    noise::{
-        heightfield_to_normal_map, lerp, make_repeating_image, periodic_fbm, periodic_noise,
-        smoothstep,
-    },
+use crate::{
+    atmosphere::AtmosphereProfile,
+    coastal_sea::{CoastalSeaExtension, CoastalSeaMaterial, CoastalSeaMaterialHandle},
+    textures::TerrainSurfaceKind,
+    textures::noise::{lerp, periodic_fbm, smoothstep},
 };
 
 /// Constant sea level elevation (m), safely below Zandvoort's lowest track point (`0.0 m`).
@@ -67,60 +65,6 @@ pub(super) fn apply_coastal_beach_profile(p: Vec2, base_h: f32) -> (f32, f32) {
     let wet_sand_factor = (rise * fall).clamp(0.0, 1.0);
 
     (adjusted_h, wet_sand_factor)
-}
-
-/// Generates a tileable anisotropic sea-wave normal map for grazing sunrise water shimmer.
-pub(super) fn generate_sea_wave_normal_map(size: usize) -> Image {
-    let mut heights = vec![0.0f32; size * size];
-    for y in 0..size {
-        let v = y as f32 / size as f32;
-        for x in 0..size {
-            let u = x as f32 / size as f32;
-            let swell = (u * std::f32::consts::TAU * 4.0
-                + (v * std::f32::consts::TAU * 2.0).sin() * 0.7)
-                .sin()
-                * 0.35
-                + 0.5;
-            let chop = periodic_fbm(u, v, 8, 3, 901);
-            let micro = periodic_noise(u, v, 24, 907);
-            heights[y * size + x] = swell * 0.45 + chop * 0.38 + micro * 0.17;
-        }
-    }
-    heightfield_to_normal_map(&heights, size, 1.45)
-}
-
-/// Generates a shoreline surf-foam texture (`u`: offshore to inland, `v`: along coast).
-pub(super) fn generate_shoreline_foam_texture(size: usize) -> Image {
-    let mut data = vec![0u8; size * size * 4];
-    for y in 0..size {
-        let v = y as f32 / size as f32;
-        for x in 0..size {
-            let u = x as f32 / (size - 1).max(1) as f32;
-            let warp = (periodic_fbm(0.25, v, 4, 3, 911) - 0.5) * 0.14
-                + (periodic_noise(0.5, v, 10, 919) - 0.5) * 0.06;
-            let uw = (u + warp).clamp(0.0, 1.0);
-
-            let primary = (-((uw - 0.58) / 0.10).powi(2)).exp();
-            let secondary = 0.48 * (-((uw - 0.35) / 0.08).powi(2)).exp();
-            let lacy = smoothstep(0.30, 0.72, periodic_fbm(u, v, 8, 3, 929));
-            let edge_fade = smoothstep(0.0, 0.16, u) * (1.0 - smoothstep(0.76, 1.0, u));
-            let alpha = ((primary + secondary) * (0.45 + 0.55 * lacy) * edge_fade).clamp(0.0, 1.0);
-
-            let idx = (y * size + x) * 4;
-            data[idx] = 250;
-            data[idx + 1] = 246;
-            data[idx + 2] = 238;
-            data[idx + 3] = (alpha * 255.0).round() as u8;
-        }
-    }
-
-    let mut img = make_repeating_image(size, TextureFormat::Rgba8UnormSrgb, data);
-    let mut desc = ImageSamplerDescriptor::linear();
-    desc.address_mode_u = ImageAddressMode::ClampToEdge;
-    desc.address_mode_v = ImageAddressMode::Repeat;
-    desc.address_mode_w = ImageAddressMode::ClampToEdge;
-    img.sampler = ImageSampler::Descriptor(desc);
-    img
 }
 
 /// Generates a soft-edged warm mist band texture with zero alpha on all borders.
@@ -176,7 +120,7 @@ pub(super) fn build_sea_water_mesh() -> Mesh {
         for ix in 0..=seg_x {
             let tx = ix as f32 / seg_x as f32;
             let x = lerp(SEA_X_MIN, x_east, tx);
-            positions.push([x, SEA_LEVEL_Y, z]);
+            positions.push([x, SEA_LEVEL_Y + 0.04, z]);
             normals.push([0.0, 1.0, 0.0]);
             uvs.push([x / 48.0, z / 48.0]);
         }
@@ -202,44 +146,6 @@ pub(super) fn build_sea_water_mesh() -> Mesh {
     .with_inserted_indices(Indices::U32(indices));
     let _ = mesh.generate_tangents();
     mesh
-}
-
-/// Builds the curved shoreline surf-foam ribbon hugging the waterline.
-pub(super) fn build_shoreline_foam_mesh() -> Mesh {
-    let seg_z = 120usize;
-    let total_verts = (seg_z + 1) * 2;
-    let mut positions = Vec::with_capacity(total_verts);
-    let mut normals = Vec::with_capacity(total_verts);
-    let mut uvs = Vec::with_capacity(total_verts);
-    let mut indices = Vec::with_capacity(seg_z * 6);
-
-    for iz in 0..=seg_z {
-        let tz = iz as f32 / seg_z as f32;
-        let z = lerp(COAST_Z_MIN, COAST_Z_MAX, tz);
-        let shore_x = shoreline_x(z);
-        let v = z / 38.0;
-        positions.push([shore_x - 12.0, SEA_LEVEL_Y + 0.045, z]);
-        normals.push([0.0, 1.0, 0.0]);
-        uvs.push([0.0, v]);
-
-        positions.push([shore_x + 5.0, SEA_LEVEL_Y + 0.045, z]);
-        normals.push([0.0, 1.0, 0.0]);
-        uvs.push([1.0, v]);
-    }
-
-    for iz in 0..seg_z {
-        let i0 = (iz * 2) as u32;
-        indices.extend([i0, i0 + 2, i0 + 1, i0 + 1, i0 + 2, i0 + 3]);
-    }
-
-    Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
-    )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
-    .with_inserted_indices(Indices::U32(indices))
 }
 
 /// Builds a single batched mesh of lightweight translucent mist ribbons in outer dune hollows.
@@ -286,51 +192,38 @@ pub(super) fn build_coastal_mist_mesh(track: &Track) -> Option<Mesh> {
     merge_transformed_meshes(&parts)
 }
 
-/// Spawns the North Sea water strip, shoreline surf foam, and dune-hollow mist ribbons
-/// for Circuit Zandvoort.
+/// Spawns the animated North Sea water strip and dune-hollow mist ribbons for Circuit Zandvoort.
 pub(super) fn spawn_coastline(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    sea_materials: &mut Assets<CoastalSeaMaterial>,
     images: &mut Assets<Image>,
     track: &Track,
+    profile: &AtmosphereProfile,
 ) {
     if track.id != sim::TrackId::Zandvoort.id() {
         return;
     }
 
-    let wave_normal = images.add(generate_sea_wave_normal_map(256));
-    let foam_tex = images.add(generate_shoreline_foam_texture(256));
     let mist_tex = images.add(generate_mist_ribbon_texture(128));
 
-    let water_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.10, 0.24, 0.30),
-        normal_map_texture: Some(wave_normal),
-        perceptual_roughness: 0.14,
-        reflectance: 0.85,
-        metallic: 0.05,
-        ..default()
+    let water_mat = sea_materials.add(CoastalSeaMaterial {
+        base: StandardMaterial {
+            base_color: Color::WHITE,
+            perceptual_roughness: 0.12,
+            reflectance: 0.85,
+            metallic: 0.04,
+            ..default()
+        },
+        extension: CoastalSeaExtension::for_profile(profile),
     });
+    commands.insert_resource(CoastalSeaMaterialHandle(water_mat.clone()));
     commands.spawn((
         crate::TrackSceneEntity,
         crate::perf::PerfCategory::Track,
         Mesh3d(meshes.add(build_sea_water_mesh())),
         MeshMaterial3d(water_mat),
-        NotShadowCaster,
-    ));
-
-    let foam_mat = materials.add(StandardMaterial {
-        base_color: Color::srgba(0.98, 0.94, 0.86, 0.78),
-        base_color_texture: Some(foam_tex),
-        alpha_mode: AlphaMode::Blend,
-        perceptual_roughness: 0.65,
-        ..default()
-    });
-    commands.spawn((
-        crate::TrackSceneEntity,
-        crate::perf::PerfCategory::Track,
-        Mesh3d(meshes.add(build_shoreline_foam_mesh())),
-        MeshMaterial3d(foam_mat),
         NotShadowCaster,
     ));
 
@@ -407,30 +300,7 @@ mod tests {
     }
 
     #[test]
-    fn coastal_textures_have_valid_dimensions_and_normals() {
-        let wave = generate_sea_wave_normal_map(64);
-        assert_eq!(wave.width(), 64);
-        assert_eq!(wave.height(), 64);
-        let wave_bytes = wave.data.as_ref().expect("wave normal data");
-        assert!(
-            wave_bytes
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .all(|px| px[2] > 128 && px[3] == 255)
-        );
-
-        let foam = generate_shoreline_foam_texture(64);
-        assert_eq!(foam.width(), 64);
-        assert_eq!(foam.height(), 64);
-        let foam_bytes = foam.data.as_ref().expect("foam data");
-        assert_eq!(foam_bytes[3], 0, "offshore u=0 edge should be transparent");
-        assert_eq!(
-            foam_bytes[(63) * 4 + 3],
-            0,
-            "inland u=1 edge should be transparent"
-        );
-
+    fn coastal_mist_texture_has_valid_dimensions_and_soft_borders() {
         let mist = generate_mist_ribbon_texture(64);
         assert_eq!(mist.width(), 64);
         assert_eq!(mist.height(), 64);
@@ -446,9 +316,6 @@ mod tests {
         assert_valid_triangle_mesh(&water);
         assert!(water.attribute(Mesh::ATTRIBUTE_TANGENT).is_some());
 
-        let foam = build_shoreline_foam_mesh();
-        assert_valid_triangle_mesh(&foam);
-
         let track = Track::zandvoort();
         let mist = build_coastal_mist_mesh(&track).expect("expected Zandvoort mist ribbons");
         assert_valid_triangle_mesh(&mist);
@@ -462,14 +329,15 @@ mod tests {
 
     #[test]
     fn spawn_coastline_only_spawns_on_zandvoort() {
-        for (track, expected_entities) in [
-            (Track::zandvoort(), 3usize),
-            (Track::stuttgart_cup_ring(), 0usize),
-            (Track::proving_ground(), 0usize),
+        for (track, expected_entities, expect_handle) in [
+            (Track::zandvoort(), 2usize, true),
+            (Track::stuttgart_cup_ring(), 0usize, false),
+            (Track::proving_ground(), 0usize, false),
         ] {
             let mut world = World::new();
             world.insert_resource(Assets::<Mesh>::default());
             world.insert_resource(Assets::<StandardMaterial>::default());
+            world.insert_resource(Assets::<CoastalSeaMaterial>::default());
             world.insert_resource(Assets::<Image>::default());
 
             world
@@ -477,14 +345,23 @@ mod tests {
                     move |mut c: Commands,
                           mut m: ResMut<Assets<Mesh>>,
                           mut mat: ResMut<Assets<StandardMaterial>>,
+                          mut sea: ResMut<Assets<CoastalSeaMaterial>>,
                           mut img: ResMut<Assets<Image>>| {
-                        spawn_coastline(&mut c, &mut m, &mut mat, &mut img, &track);
+                        let profile =
+                            AtmosphereProfile::for_preset(sim::AtmospherePreset::GoldenMorning);
+                        spawn_coastline(
+                            &mut c, &mut m, &mut mat, &mut sea, &mut img, &track, &profile,
+                        );
                     },
                 )
                 .expect("spawn_coastline should run");
 
             let count = world.query::<&Mesh3d>().iter(&world).count();
             assert_eq!(count, expected_entities);
+            assert_eq!(
+                world.get_resource::<CoastalSeaMaterialHandle>().is_some(),
+                expect_handle
+            );
         }
     }
 }

@@ -13,6 +13,7 @@ mod runner {
     use bevy::render::renderer::RenderAdapterInfo;
     use game::{
         SimSessionResource, TrackPersistenceEnabled, VisualSyncState, add_world_and_sync_systems,
+        coastal_sea::CoastalSeaMaterial,
         configure_scene_resources, effects, headless,
         perf::{
             budget::collect_scene_budget,
@@ -177,7 +178,8 @@ mod runner {
         .init_asset::<Mesh>()
         .init_asset::<StandardMaterial>()
         .init_asset::<WetAsphaltMaterial>()
-        .init_asset::<VolumetricBeamMaterial>();
+        .init_asset::<VolumetricBeamMaterial>()
+        .init_asset::<CoastalSeaMaterial>();
 
         configure_scene_resources(&mut app, session);
         app.insert_resource(TrackPersistenceEnabled(false))
