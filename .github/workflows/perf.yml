@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
       - 'crates/**'
       - 'assets/**'
       - 'perf/budget-baseline.json'
@@ -13,6 +15,8 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
       - 'crates/**'
       - 'assets/**'
       - 'perf/budget-baseline.json'
@@ -30,8 +34,8 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  perf-budget:
-    name: Scene budget & WASM size ratchet
+  scene-budget:
+    name: Scene budget ratchet
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/wpanas/gt3-cup-racer-ci:latest
@@ -44,24 +48,30 @@ jobs:
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
         with:
-          prefix-key: perf-v1
+          prefix-key: native-v2
           cache-on-failure: true
 
-      - name: Install Trunk
-        uses: taiki-e/install-action@v2
-        with:
-          tool: trunk
-
-      - name: Cache Trunk tools
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/trunk
-          key: trunk-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'index.html') }}
-          restore-keys: |
-            trunk-${{ runner.os }}-
-
-      - name: Run scene budget & WASM size check
+      - name: Run scene budget check
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
           RUSTFLAGS: -C link-arg=-fuse-ld=mold
-        run: ./scripts/check.sh perf
+        run: ./scripts/perf-bench.sh budget --scene-only --check-baseline
+
+  wasm-size:
+    name: WASM size ratchet (fast)
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Rust toolchain
+        run: rustup install
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: wasm-size-v1
+          cache-on-failure: true
+
+      - name: Run fast WASM size check
+        run: ./scripts/perf-bench.sh budget --wasm-only --wasm-mode dev --check-baseline

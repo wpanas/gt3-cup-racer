@@ -51,13 +51,14 @@ def run_with_cache_lock(scope: str, cmd: str, capture: bool = False) -> subproce
 
 def get_cargo_target_dir() -> pathlib.Path:
     res = subprocess.run(
-        ["bash", "-c", f'GT3_DEFER_INVALIDATION=1 source "{ENV_SH}"; printf "%s" "$CARGO_TARGET_DIR"'],
+        ["bash", "-c", f'GT3_DEFER_INVALIDATION=1 source "{ENV_SH}"; printf "%s" "${{CARGO_TARGET_DIR:-}}"'],
         cwd=REPO_ROOT,
         text=True,
         capture_output=True,
         check=True,
     )
-    return pathlib.Path(res.stdout.strip())
+    out = res.stdout.strip()
+    return pathlib.Path(out) if out else (REPO_ROOT / "target")
 
 
 def build_wasm_release() -> None:
@@ -65,6 +66,14 @@ def build_wasm_release() -> None:
     run_with_cache_lock(
         "wasm-release",
         "RUSTFLAGS='' trunk build --release --cargo-profile wasm-release --dist dist --public-url ./",
+    )
+
+
+def build_wasm_dev() -> None:
+    print("==> Building WebAssembly dev binary (cargo build --profile wasm-dev)")
+    run_with_cache_lock(
+        "wasm-dev",
+        "RUSTFLAGS='' cargo build -p game --bin game --target wasm32-unknown-unknown --profile wasm-dev",
     )
 
 
@@ -79,6 +88,17 @@ def measure_wasm_bytes() -> dict[str, int] | None:
         raw_total += len(data)
         gzip_total += len(gzip.compress(data, compresslevel=9))
     return {"raw_bytes": raw_total, "gzip_bytes": gzip_total}
+
+
+def measure_wasm_dev_bytes() -> dict[str, int] | None:
+    wasm_path = get_cargo_target_dir() / "wasm32-unknown-unknown" / "wasm-dev" / "game.wasm"
+    if not wasm_path.is_file():
+        return None
+    data = wasm_path.read_bytes()
+    return {
+        "raw_bytes": len(data),
+        "gzip_bytes": len(gzip.compress(data, compresslevel=9)),
+    }
 
 
 def run_native_budget_only(tracks: list[str] | None = None) -> dict[str, Any]:
@@ -265,24 +285,59 @@ def run_web_timing(
 
 
 def build_budget_baseline_doc(
-    budget_report: dict[str, Any],
-    wasm_bytes: dict[str, int] | None,
+    budget_report: dict[str, Any] | None,
+    wasm_bytes: dict[str, int] | None = None,
+    wasm_dev_bytes: dict[str, int] | None = None,
 ) -> dict[str, Any]:
-    tracks_out: dict[str, Any] = {}
-    for track_id in sorted(budget_report["tracks"]):
-        tracks_out[track_id] = budget_report["tracks"][track_id]["budget"]
     doc: dict[str, Any] = {
         "schema_version": 1,
-        "tracks": tracks_out,
     }
+    if budget_report is not None:
+        tracks_out: dict[str, Any] = {}
+        for track_id in sorted(budget_report["tracks"]):
+            tracks_out[track_id] = budget_report["tracks"][track_id]["budget"]
+        doc["tracks"] = tracks_out
     if wasm_bytes is not None:
         doc["wasm_bytes"] = wasm_bytes
+    if wasm_dev_bytes is not None:
+        doc["wasm_dev_bytes"] = wasm_dev_bytes
     return doc
+
+
+def compare_wasm_section(
+    key: str,
+    actual_doc: dict[str, Any],
+    baseline_doc: dict[str, Any],
+    required: bool,
+) -> list[str]:
+    failures: list[str] = []
+    if key not in actual_doc:
+        if required:
+            failures.append(f"[{key}] missing from actual budget measurement")
+        return failures
+    if key not in baseline_doc:
+        if required:
+            failures.append(f"[{key}] missing from {BUDGET_BASELINE_PATH.relative_to(REPO_ROOT)}")
+        return failures
+
+    for metric in ("raw_bytes", "gzip_bytes"):
+        bv = baseline_doc[key].get(metric, 0)
+        av = actual_doc[key].get(metric, 0)
+        if bv > 0:
+            limit = int(bv * (1.0 + WASM_SIZE_TOLERANCE_PCT / 100.0))
+            if av > limit:
+                pct = ((av - bv) / bv) * 100.0
+                failures.append(
+                    f"[{key}] {metric}: {av} > {limit} (+{pct:.2f}%, tolerance {WASM_SIZE_TOLERANCE_PCT}%)"
+                )
+    return failures
 
 
 def compare_budget(
     actual_doc: dict[str, Any],
     baseline_doc: dict[str, Any],
+    check_tracks: bool = True,
+    required_wasm_keys: tuple[str, ...] = (),
 ) -> list[str]:
     failures: list[str] = []
     scalar_keys = (
@@ -300,58 +355,64 @@ def compare_budget(
         "texture_memory_bytes",
     )
 
-    for track_id, base_budget in baseline_doc.get("tracks", {}).items():
-        act_budget = actual_doc.get("tracks", {}).get(track_id)
-        if act_budget is None:
-            failures.append(f"[{track_id}] missing from actual budget report")
-            continue
-        for key in scalar_keys:
-            base_v = base_budget.get(key, 0)
-            act_v = act_budget.get(key, 0)
-            if act_v > base_v:
-                failures.append(f"[{track_id}] {key}: {act_v} > baseline {base_v} (+{act_v - base_v})")
+    if check_tracks:
+        for track_id, base_budget in baseline_doc.get("tracks", {}).items():
+            act_budget = actual_doc.get("tracks", {}).get(track_id)
+            if act_budget is None:
+                failures.append(f"[{track_id}] missing from actual budget report")
+                continue
+            for key in scalar_keys:
+                base_v = base_budget.get(key, 0)
+                act_v = act_budget.get(key, 0)
+                if act_v > base_v:
+                    failures.append(f"[{track_id}] {key}: {act_v} > baseline {base_v} (+{act_v - base_v})")
 
-        for sub_name, base_sub in base_budget.get("by_subsystem", {}).items():
-            act_sub = act_budget.get("by_subsystem", {}).get(sub_name, {})
-            for sub_key in ("mesh_entities", "triangles", "vertices"):
-                bv = base_sub.get(sub_key, 0)
-                av = act_sub.get(sub_key, 0)
-                if av > bv:
-                    failures.append(
-                        f"[{track_id}] by_subsystem.{sub_name}.{sub_key}: {av} > baseline {bv} (+{av - bv})"
-                    )
+            for sub_name, base_sub in base_budget.get("by_subsystem", {}).items():
+                act_sub = act_budget.get("by_subsystem", {}).get(sub_name, {})
+                for sub_key in ("mesh_entities", "triangles", "vertices"):
+                    bv = base_sub.get(sub_key, 0)
+                    av = act_sub.get(sub_key, 0)
+                    if av > bv:
+                        failures.append(
+                            f"[{track_id}] by_subsystem.{sub_name}.{sub_key}: {av} > baseline {bv} (+{av - bv})"
+                        )
 
-    if "wasm_bytes" in baseline_doc and "wasm_bytes" in actual_doc:
-        for key in ("raw_bytes", "gzip_bytes"):
-            bv = baseline_doc["wasm_bytes"].get(key, 0)
-            av = actual_doc["wasm_bytes"].get(key, 0)
-            if bv > 0:
-                limit = int(bv * (1.0 + WASM_SIZE_TOLERANCE_PCT / 100.0))
-                if av > limit:
-                    pct = ((av - bv) / bv) * 100.0
-                    failures.append(
-                        f"[wasm_bytes] {key}: {av} > {limit} (+{pct:.2f}%, tolerance {WASM_SIZE_TOLERANCE_PCT}%)"
-                    )
+    for wasm_key in ("wasm_bytes", "wasm_dev_bytes"):
+        failures.extend(
+            compare_wasm_section(
+                wasm_key,
+                actual_doc,
+                baseline_doc,
+                required=wasm_key in required_wasm_keys,
+            )
+        )
 
     return failures
 
 
 def print_budget_table(actual_doc: dict[str, Any]) -> None:
-    print("\n=== Scene Budget Summary ===")
-    header = f"{'Track':<20} {'Meshes':>7} {'Tris':>9} {'Verts':>9} {'Mats':>5} {'Lights':>7} {'TexMB':>7}"
-    print(header)
-    print("-" * len(header))
-    for track_id, b in sorted(actual_doc.get("tracks", {}).items()):
-        lights = b["directional_lights"] + b["point_lights"] + b["spot_lights"]
-        tex_mb = b["texture_memory_bytes"] / (1024.0 * 1024.0)
-        print(
-            f"{track_id:<20} {b['mesh_entity_count']:>7} {b['total_triangles']:>9} "
-            f"{b['total_vertices']:>9} {b['unique_materials']:>5} {lights:>7} {tex_mb:>7.2f}"
-        )
+    if "tracks" in actual_doc:
+        print("\n=== Scene Budget Summary ===")
+        header = f"{'Track':<20} {'Meshes':>7} {'Tris':>9} {'Verts':>9} {'Mats':>5} {'Lights':>7} {'TexMB':>7}"
+        print(header)
+        print("-" * len(header))
+        for track_id, b in sorted(actual_doc.get("tracks", {}).items()):
+            lights = b["directional_lights"] + b["point_lights"] + b["spot_lights"]
+            tex_mb = b["texture_memory_bytes"] / (1024.0 * 1024.0)
+            print(
+                f"{track_id:<20} {b['mesh_entity_count']:>7} {b['total_triangles']:>9} "
+                f"{b['total_vertices']:>9} {b['unique_materials']:>5} {lights:>7} {tex_mb:>7.2f}"
+            )
     if "wasm_bytes" in actual_doc:
         wb = actual_doc["wasm_bytes"]
         print(
-            f"WASM bundle: raw={wb['raw_bytes']:,} B ({wb['raw_bytes']/1024/1024:.2f} MiB), "
+            f"WASM release bundle: raw={wb['raw_bytes']:,} B ({wb['raw_bytes']/1024/1024:.2f} MiB), "
+            f"gzip={wb['gzip_bytes']:,} B ({wb['gzip_bytes']/1024/1024:.2f} MiB)"
+        )
+    if "wasm_dev_bytes" in actual_doc:
+        wb = actual_doc["wasm_dev_bytes"]
+        print(
+            f"WASM dev binary:     raw={wb['raw_bytes']:,} B ({wb['raw_bytes']/1024/1024:.2f} MiB), "
             f"gzip={wb['gzip_bytes']:,} B ({wb['gzip_bytes']/1024/1024:.2f} MiB)"
         )
 
@@ -385,21 +446,62 @@ def print_timing_comparison(
         )
 
 
-def cmd_budget(args: argparse.Namespace) -> int:
-    wasm_bytes = None
+def resolve_wasm_mode(args: argparse.Namespace) -> str:
+    if args.wasm_mode is not None:
+        return args.wasm_mode
+    if args.scene_only:
+        return "none"
     if args.with_wasm:
-        build_wasm_release()
+        return "all" if args.update_baseline else "release"
+    if args.wasm_only:
+        return "release"
+    return "none"
+
+
+def cmd_budget(args: argparse.Namespace) -> int:
+    wasm_mode = resolve_wasm_mode(args)
+    if args.wasm_only and wasm_mode == "none":
+        print("Error: --wasm-only cannot be combined with --wasm-mode none", file=sys.stderr)
+        return 1
+
+    wasm_bytes = None
+    wasm_dev_bytes = None
+    required_wasm_keys: list[str] = []
+
+    if wasm_mode in ("release", "all"):
+        if not args.skip_build:
+            build_wasm_release()
         wasm_bytes = measure_wasm_bytes()
-    else:
+        required_wasm_keys.append("wasm_bytes")
+        if wasm_bytes is None:
+            print("Error: no .wasm artifact found in dist/ for wasm_bytes measurement", file=sys.stderr)
+            return 1
+    elif not args.scene_only and not args.wasm_only:
         wasm_bytes = measure_wasm_bytes()
 
-    report = run_native_budget_only()
-    actual_doc = build_budget_baseline_doc(report, wasm_bytes)
+    if wasm_mode in ("dev", "all"):
+        if not args.skip_build:
+            build_wasm_dev()
+        wasm_dev_bytes = measure_wasm_dev_bytes()
+        required_wasm_keys.append("wasm_dev_bytes")
+        if wasm_dev_bytes is None:
+            print("Error: game.wasm not found in wasm-dev target dir for wasm_dev_bytes measurement", file=sys.stderr)
+            return 1
+
+    report = None if args.wasm_only else run_native_budget_only()
+    actual_doc = build_budget_baseline_doc(report, wasm_bytes, wasm_dev_bytes)
     print_budget_table(actual_doc)
 
     if args.update_baseline:
         PERF_DIR.mkdir(parents=True, exist_ok=True)
-        BUDGET_BASELINE_PATH.write_text(json.dumps(actual_doc, indent=2, sort_keys=True) + "\n")
+        merged_doc: dict[str, Any] = {}
+        if BUDGET_BASELINE_PATH.exists():
+            merged_doc = json.loads(BUDGET_BASELINE_PATH.read_text())
+        merged_doc["schema_version"] = 1
+        for key in ("tracks", "wasm_bytes", "wasm_dev_bytes"):
+            if key in actual_doc:
+                merged_doc[key] = actual_doc[key]
+        BUDGET_BASELINE_PATH.write_text(json.dumps(merged_doc, indent=2, sort_keys=True) + "\n")
         print(f"Updated {BUDGET_BASELINE_PATH.relative_to(REPO_ROOT)}")
         return 0
 
@@ -408,7 +510,12 @@ def cmd_budget(args: argparse.Namespace) -> int:
             print(f"Error: {BUDGET_BASELINE_PATH.relative_to(REPO_ROOT)} not found", file=sys.stderr)
             return 1
         baseline_doc = json.loads(BUDGET_BASELINE_PATH.read_text())
-        failures = compare_budget(actual_doc, baseline_doc)
+        failures = compare_budget(
+            actual_doc,
+            baseline_doc,
+            check_tracks=not args.wasm_only,
+            required_wasm_keys=tuple(required_wasm_keys),
+        )
         if failures:
             print("\nScene budget regression detected:", file=sys.stderr)
             for f in failures:
@@ -471,7 +578,14 @@ def cmd_run(args: argparse.Namespace) -> int:
         if tracks is None:
             budget_source = native_rep or web_rep
             if budget_source is not None:
-                budget_doc = build_budget_baseline_doc(budget_source, wasm_bytes)
+                existing_budget: dict[str, Any] = {}
+                if BUDGET_BASELINE_PATH.exists():
+                    existing_budget = json.loads(BUDGET_BASELINE_PATH.read_text())
+                budget_doc = build_budget_baseline_doc(
+                    budget_source,
+                    wasm_bytes,
+                    existing_budget.get("wasm_dev_bytes"),
+                )
                 BUDGET_BASELINE_PATH.write_text(json.dumps(budget_doc, indent=2, sort_keys=True) + "\n")
                 print(f"Updated {BUDGET_BASELINE_PATH.relative_to(REPO_ROOT)}")
 
@@ -529,6 +643,20 @@ def main() -> int:
     p_budget.add_argument("--check-baseline", action="store_true")
     p_budget.add_argument("--update-baseline", action="store_true")
     p_budget.add_argument("--with-wasm", action="store_true")
+    scope_group = p_budget.add_mutually_exclusive_group()
+    scope_group.add_argument("--scene-only", action="store_true", help="Check only native CPU scene budget")
+    scope_group.add_argument("--wasm-only", action="store_true", help="Check only WASM binary size")
+    p_budget.add_argument(
+        "--wasm-mode",
+        choices=("none", "dev", "release", "all"),
+        default=None,
+        help="WASM build/measure mode (default: release for --with-wasm/--wasm-only, all for --update-baseline --with-wasm)",
+    )
+    p_budget.add_argument(
+        "--skip-build",
+        action="store_true",
+        help="Skip building WASM and measure existing artifact",
+    )
 
     p_run = sub.add_parser("run", help="Run native Metal and/or Chrome WebGL2 timing benchmarks")
     p_run.add_argument("--target", choices=("native", "web", "all"), default="all")
