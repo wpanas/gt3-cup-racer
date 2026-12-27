@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use sim::{CarState, GhostSample};
 
-use super::super::geo::wheels;
+const DEFAULT_WHEEL_RADIUS: f32 = 0.34;
 use super::components::{
     BrakeGlowDecal, BrakeGlowLight, BrakeLightMaterial, CarBodyTilt, ExhaustFlame, FrontWheelPivot,
     GhostCarRoot, GhostCarTilt, PlayerCarRoot, WheelSpin,
@@ -32,14 +32,14 @@ pub fn sync_player_car(
         Query<(&mut Transform, &FrontWheelPivot)>,
         Query<(&mut Transform, &mut WheelSpin)>,
         Query<&mut PointLight, With<BrakeGlowLight>>,
-        Query<&mut Transform, With<BrakeGlowDecal>>,
+        Query<(&mut Transform, &mut Visibility), With<BrakeGlowDecal>>,
         Query<&mut Transform, With<ExhaustFlame>>,
     )>,
     materials: &mut Assets<StandardMaterial>,
 ) {
     let mut braking_changed = false;
     let mut glow_intensity = BRAKE_GLOW_INTENSITY;
-    let mut wheel_radius = wheels::WHEEL_RADIUS;
+    let mut wheel_radius = DEFAULT_WHEEL_RADIUS;
     let mut flame_pulse = 0.0f32;
     for (mut transform, mut brake_mat) in queries.p0().iter_mut() {
         transform.translation = Vec3::new(car.pos.x, car.elevation, car.pos.y);
@@ -70,13 +70,14 @@ pub fn sync_player_car(
         for mut light in queries.p4().iter_mut() {
             light.intensity = if car.is_braking { glow_intensity } else { 0.0 };
         }
-        let decal_scale = if car.is_braking {
-            Vec3::ONE
+        let (decal_scale, decal_vis) = if car.is_braking {
+            (Vec3::ONE, Visibility::Inherited)
         } else {
-            Vec3::ZERO
+            (Vec3::ZERO, Visibility::Hidden)
         };
-        for mut tf in queries.p5().iter_mut() {
+        for (mut tf, mut vis) in queries.p5().iter_mut() {
             tf.scale = decal_scale;
+            *vis = decal_vis;
         }
     }
 
@@ -157,7 +158,7 @@ mod tests {
             Query<(&mut Transform, &FrontWheelPivot)>,
             Query<(&mut Transform, &mut WheelSpin)>,
             Query<&mut PointLight, With<BrakeGlowLight>>,
-            Query<&mut Transform, With<BrakeGlowDecal>>,
+            Query<(&mut Transform, &mut Visibility), With<BrakeGlowDecal>>,
             Query<&mut Transform, With<ExhaustFlame>>,
         )>,
         mut materials: ResMut<Assets<StandardMaterial>>,
@@ -205,10 +206,10 @@ mod tests {
             Option<&NoFrustumCulling>,
         ), With<BrakeGlowDecal>>();
         let initial: Vec<_> = decals.iter(&world).collect();
-        assert_eq!(initial.len(), 2, "expected 2 BrakeGlowDecal entities");
+        assert_eq!(initial.len(), 1, "expected 1 BrakeGlowDecal entity");
         for (tf, vis, no_cull) in initial {
             assert_eq!(tf.scale, Vec3::ZERO);
-            assert_eq!(*vis, Visibility::Inherited);
+            assert_eq!(*vis, Visibility::Hidden);
             assert!(no_cull.is_some(), "expected NoFrustumCulling on decal");
         }
 
@@ -232,7 +233,7 @@ mod tests {
         let mut decals = world.query_filtered::<(&Transform, &Visibility), With<BrakeGlowDecal>>();
         for (tf, vis) in decals.iter(&world) {
             assert_eq!(tf.scale, Vec3::ZERO);
-            assert_eq!(*vis, Visibility::Inherited);
+            assert_eq!(*vis, Visibility::Hidden);
         }
     }
 

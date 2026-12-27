@@ -9,9 +9,9 @@
           "vertices": 1617
         },
         "car": {
-          "mesh_entities": 46,
-          "triangles": 11788,
-          "vertices": 35304
+          "mesh_entities": 18,
+          "triangles": 65239,
+          "vertices": 52247
         },
         "effects": {
           "mesh_entities": 7,
@@ -40,17 +40,17 @@
         }
       },
       "directional_lights": 2,
-      "entity_count": 712,
-      "image_count": 21,
-      "mesh_entity_count": 184,
+      "entity_count": 656,
+      "image_count": 22,
+      "mesh_entity_count": 156,
       "point_lights": 20,
       "shadow_casting_lights": 1,
       "spot_lights": 2,
-      "texture_memory_bytes": 6498312,
-      "total_triangles": 129833,
-      "total_vertices": 173113,
-      "unique_materials": 103,
-      "unique_meshes": 164
+      "texture_memory_bytes": 23275528,
+      "total_triangles": 183284,
+      "total_vertices": 190056,
+      "unique_materials": 93,
+      "unique_meshes": 143
     },
     "zandvoort": {
       "by_subsystem": {
@@ -60,9 +60,9 @@
           "vertices": 1625
         },
         "car": {
-          "mesh_entities": 44,
-          "triangles": 11784,
-          "vertices": 35296
+          "mesh_entities": 16,
+          "triangles": 65235,
+          "vertices": 52239
         },
         "effects": {
           "mesh_entities": 7,
@@ -91,25 +91,25 @@
         }
       },
       "directional_lights": 2,
-      "entity_count": 672,
-      "image_count": 24,
-      "mesh_entity_count": 184,
+      "entity_count": 616,
+      "image_count": 25,
+      "mesh_entity_count": 156,
       "point_lights": 2,
       "shadow_casting_lights": 1,
       "spot_lights": 0,
-      "texture_memory_bytes": 6645768,
-      "total_triangles": 141245,
-      "total_vertices": 206180,
-      "unique_materials": 100,
-      "unique_meshes": 150
+      "texture_memory_bytes": 23422984,
+      "total_triangles": 194696,
+      "total_vertices": 223123,
+      "unique_materials": 90,
+      "unique_meshes": 129
     }
   },
   "wasm_bytes": {
-    "gzip_bytes": 10096328,
-    "raw_bytes": 38439002
+    "gzip_bytes": 12776683,
+    "raw_bytes": 42237892
   },
   "wasm_dev_bytes": {
-    "gzip_bytes": 17921589,
-    "raw_bytes": 100421040
+    "gzip_bytes": 20628912,
+    "raw_bytes": 104448812
   }
 }

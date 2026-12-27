@@ -1,65 +1,12 @@
-//! Procedural car geometry submodules and ghost-mesh assembly helpers.
+//! GLB-backed car geometry, procedural livery texture, and mesh validation helpers.
 
-pub mod aero;
-pub mod body;
-pub mod cabin;
-pub mod lights;
-pub mod livery;
-pub mod mesh_builder;
+pub mod glb_loader;
 pub mod models;
-pub mod wheels;
-
-use models::spec::BodySpec;
 
 pub use models::{
     CarBodyMeshes, CarModelBundle, CarModelLayout, CarWheelMeshes, build_car_model,
     build_ghost_meshes_with_design,
 };
-
-pub(super) const BODY_CREASE_RAD: f32 = 0.88; // ~50 deg: smooth curved panels & rounded corners
-pub(super) const SHARP_CREASE_RAD: f32 = 0.55; // ~31 deg: sharp aero edges
-
-/// Smooth Hermite interpolation in `[0, 1]`.
-pub(super) fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
-    let denom = edge1 - edge0;
-    if denom.abs() < 1e-6 {
-        return if x >= edge1 { 1.0 } else { 0.0 };
-    }
-    let t = ((x - edge0) / denom).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
-/// Evaluates smooth piecewise-cubic bump centered at `center` with half-width `radius`.
-pub(super) fn smooth_bump(x: f32, center: f32, radius: f32) -> f32 {
-    let d = ((x - center).abs() / radius.max(1e-4)).clamp(0.0, 1.0);
-    let u = 1.0 - d;
-    u * u * (3.0 - 2.0 * u)
-}
-
-pub(super) fn arch_cutout_y(x: f32, front_x: f32, rear_x: f32, b: &BodySpec) -> f32 {
-    let df = (x - front_x).abs();
-    if df < b.front_arch_radius {
-        return b.wheel_center_y
-            + (b.front_arch_radius * b.front_arch_radius - df * df)
-                .max(0.0)
-                .sqrt();
-    }
-    let dr = (x - rear_x).abs();
-    if dr < b.rear_arch_radius {
-        return b.wheel_center_y
-            + (b.rear_arch_radius * b.rear_arch_radius - dr * dr)
-                .max(0.0)
-                .sqrt();
-    }
-    0.0
-}
-
-pub(super) fn plan_x_pullback(x: f32, z_frac: f32, b: &BodySpec) -> f32 {
-    let zf = z_frac.abs().powf(2.1);
-    let nose_curve = smoothstep(b.x_max - 0.68, b.x_max, x) * (-b.nose_plan_pullback * zf);
-    let tail_curve = smoothstep(b.x_min + 0.54, b.x_min, x) * (b.tail_plan_pullback * zf);
-    x + nose_curve + tail_curve
-}
 
 #[cfg(test)]
 pub(crate) mod tests {
@@ -67,7 +14,6 @@ pub(crate) mod tests {
     use super::*;
     use bevy::mesh::{Indices, VertexAttributeValues};
     use bevy::prelude::{Mesh, Vec3};
-    use models::spec::CarModelSpec;
     use sim::CarParams;
 
     pub(crate) fn assert_valid_mesh(mesh: &Mesh, label: &str) {
@@ -157,7 +103,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn procedural_car_meshes_are_valid_and_outward_wound() {
+    fn car_glb_meshes_are_valid_and_outward_wound() {
         let design = CarDesign::default();
         let params = CarParams::default();
         let front_x = params.wheelbase * params.rear_weight_bias;
@@ -166,64 +112,21 @@ pub(crate) mod tests {
 
         assert_valid_mesh(&bundle.body.body_shell, "body_shell");
         assert_outward_normals(&bundle.body.body_shell, "body_shell", 0.85);
+        assert_valid_mesh(&bundle.body.brake_lights, "brake_lights");
+        assert_valid_mesh(
+            bundle.body.wing_carbon.as_ref().expect("wing_carbon"),
+            "wing_carbon",
+        );
 
-        assert_valid_mesh(&bundle.body.greenhouse_glass, "greenhouse_glass");
-        assert_outward_normals(&bundle.body.greenhouse_glass, "greenhouse_glass", 0.65);
-
-        let optional_checks = [
-            ("arch_lips", bundle.body.arch_lips.as_ref()),
-            ("roof_stripe", bundle.body.roof_stripe.as_ref()),
-            ("aero_kit", bundle.body.aero_carbon_kit.as_ref()),
-            ("mirrors", bundle.body.mirror_caps.as_ref()),
-            ("exhausts", bundle.body.exhaust_tips.as_ref()),
-            ("wing_carbon", bundle.body.wing_carbon.as_ref()),
-            ("wing_endplates", bundle.body.wing_endplates.as_ref()),
-            (
-                "headlight_housings",
-                bundle.body.headlight_housings.as_ref(),
-            ),
-            ("headlight_lenses", bundle.body.headlight_lenses.as_ref()),
+        let wheel_checks = [
+            ("front_wheel_l", bundle.wheels.front_wheel_l.as_ref()),
+            ("front_wheel_r", bundle.wheels.front_wheel_r.as_ref()),
+            ("rear_wheel_l", bundle.wheels.rear_wheel_l.as_ref()),
+            ("rear_wheel_r", bundle.wheels.rear_wheel_r.as_ref()),
         ];
-        for (name, opt_mesh) in optional_checks {
+        for (name, opt_mesh) in wheel_checks {
             let m = opt_mesh.expect(name);
             assert_valid_mesh(m, name);
         }
-
-        let required_checks = [
-            ("underbody", &bundle.body.underbody),
-            ("roof_pillars", &bundle.body.roof_and_pillars),
-            ("window_trim", &bundle.body.window_trim),
-            ("rear_panel", &bundle.body.rear_light_panel),
-            ("brake_lights", &bundle.body.brake_lights),
-            ("front_tire", &bundle.wheels.front_tire),
-            ("rear_tire", &bundle.wheels.rear_tire),
-            ("front_rim_l", &bundle.wheels.front_rim_l),
-            ("front_rim_r", &bundle.wheels.front_rim_r),
-            ("rear_rim_l", &bundle.wheels.rear_rim_l),
-            ("rear_rim_r", &bundle.wheels.rear_rim_r),
-            ("front_lock_l", &bundle.wheels.front_lock_l),
-            ("front_lock_r", &bundle.wheels.front_lock_r),
-            ("rear_lock_l", &bundle.wheels.rear_lock_l),
-            ("rear_lock_r", &bundle.wheels.rear_lock_r),
-            ("rotor_l", &bundle.wheels.rotor_l),
-            ("rotor_r", &bundle.wheels.rotor_r),
-            ("caliper_l", &bundle.wheels.caliper_l),
-            ("caliper_r", &bundle.wheels.caliper_r),
-        ];
-        for (name, m) in required_checks {
-            assert_valid_mesh(m, name);
-        }
-    }
-
-    #[test]
-    fn custom_body_spec_builds_valid_body_shell() {
-        let mut spec = CarModelSpec::elena_gt3_cup();
-        spec.body.waist_half_width = 0.85;
-        let params = CarParams::default();
-        let front_x = params.wheelbase * params.rear_weight_bias;
-        let rear_x = -params.wheelbase * (1.0 - params.rear_weight_bias);
-        let body = body::build_body_shell_with_spec(front_x, rear_x, &spec.body);
-        assert_valid_mesh(&body, "custom_body_shell");
-        assert_outward_normals(&body, "custom_body_shell", 0.70);
     }
 }

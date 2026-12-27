@@ -360,12 +360,12 @@ fn update_showcase_sequence(
 
     let center = Vec3::new(car.pos.x, 0.7, car.pos.y);
     let base_angle = -car.heading - 0.55;
-    let orbit_angle = base_angle + (t / SHOWCASE_ORBIT_SECS) * 2.1;
-    let radius = 8.4;
+    let orbit_angle = base_angle + (t / SHOWCASE_ORBIT_SECS) * 3.7;
+    let radius = 6.8;
     let cam_pos = center
         + Vec3::new(
             orbit_angle.cos() * radius,
-            2.7 + (t * 0.9).sin() * 0.35,
+            2.1 + (t * 0.9).sin() * 0.25,
             orbit_angle.sin() * radius,
         );
     for (mut tf, mut cam) in cam_query.iter_mut() {

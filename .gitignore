@@ -6,3 +6,7 @@ ghost_best.json
 ghost_best_*.json
 last_track.txt
 proofs/
+out/
+assets/models/elena_meshy_*.glb
+*.blend
+*.blend1
