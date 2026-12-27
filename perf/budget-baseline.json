@@ -14,9 +14,9 @@
           "vertices": 35304
         },
         "effects": {
-          "mesh_entities": 940,
-          "triangles": 34400,
-          "vertices": 68800
+          "mesh_entities": 7,
+          "triangles": 33972,
+          "vertices": 67948
         },
         "grandstands": {
           "mesh_entities": 144,
@@ -40,15 +40,15 @@
         }
       },
       "directional_lights": 2,
-      "entity_count": 3350,
+      "entity_count": 1484,
       "image_count": 21,
-      "mesh_entity_count": 1486,
+      "mesh_entity_count": 553,
       "point_lights": 20,
       "shadow_casting_lights": 1,
       "spot_lights": 2,
       "texture_memory_bytes": 6498312,
-      "total_triangles": 130476,
-      "total_vertices": 174394,
+      "total_triangles": 130048,
+      "total_vertices": 173542,
       "unique_materials": 109,
       "unique_meshes": 248
     },
@@ -65,9 +65,9 @@
           "vertices": 35296
         },
         "effects": {
-          "mesh_entities": 940,
-          "triangles": 34400,
-          "vertices": 68800
+          "mesh_entities": 7,
+          "triangles": 33972,
+          "vertices": 67948
         },
         "grandstands": {
           "mesh_entities": 150,
@@ -91,21 +91,21 @@
         }
       },
       "directional_lights": 2,
-      "entity_count": 3440,
+      "entity_count": 1574,
       "image_count": 26,
-      "mesh_entity_count": 1551,
+      "mesh_entity_count": 618,
       "point_lights": 2,
       "shadow_casting_lights": 1,
       "spot_lights": 0,
       "texture_memory_bytes": 7170056,
-      "total_triangles": 142128,
-      "total_vertices": 207703,
+      "total_triangles": 141700,
+      "total_vertices": 206851,
       "unique_materials": 107,
       "unique_meshes": 233
     }
   },
   "wasm_bytes": {
-    "gzip_bytes": 10076253,
-    "raw_bytes": 38215714
+    "gzip_bytes": 10072871,
+    "raw_bytes": 38202318
   }
 }

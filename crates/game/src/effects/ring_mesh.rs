@@ -1,4 +1,4 @@
-//! Pre-allocated `QuadRingBuffer` mesh helper for world-space ribbons and decals.
+//! Pre-allocated `QuadRingBuffer` and `DynamicBatchMesh` helpers for batched effect geometry.
 
 use bevy::{
     asset::RenderAssetUsages,
@@ -8,6 +8,219 @@ use bevy::{
     prelude::*,
 };
 use sim::Track;
+
+const IDLE_POS: [f32; 3] = [0.0, -10.0, 0.0];
+
+/// Reusable vertex/index buffers borrowed from a [`DynamicBatchMesh`] without reallocating.
+pub(super) struct BatchBuffers {
+    pub(super) positions: Vec<[f32; 3]>,
+    pub(super) normals: Vec<[f32; 3]>,
+    pub(super) uvs: Option<Vec<[f32; 2]>>,
+    pub(super) colors: Option<Vec<[f32; 4]>>,
+    pub(super) indices: Vec<u32>,
+}
+
+impl BatchBuffers {
+    fn clear(&mut self) {
+        self.positions.clear();
+        self.normals.clear();
+        if let Some(uvs) = &mut self.uvs {
+            uvs.clear();
+        }
+        if let Some(colors) = &mut self.colors {
+            colors.clear();
+        }
+        self.indices.clear();
+    }
+
+    fn write_idle_triangle(&mut self) {
+        self.positions.extend([IDLE_POS; 3]);
+        self.normals.extend([[0.0, 1.0, 0.0]; 3]);
+        if let Some(uvs) = &mut self.uvs {
+            uvs.extend([[0.0, 0.0]; 3]);
+        }
+        if let Some(colors) = &mut self.colors {
+            colors.extend([[0.0, 0.0, 0.0, 0.0]; 3]);
+        }
+        self.indices.extend([0, 1, 2]);
+    }
+}
+
+/// Single `Mesh3d` entity holding dynamically rebuilt world-space effect geometry.
+///
+/// When idle, keeps one degenerate triangle so Bevy's `MeshAllocator` never logs
+/// empty-mesh warnings while `Visibility::Hidden` skips drawing completely.
+#[derive(Clone)]
+pub(super) struct DynamicBatchMesh {
+    entity: Entity,
+    mesh: Handle<Mesh>,
+    with_uv: bool,
+    with_color: bool,
+    has_geometry: bool,
+}
+
+impl DynamicBatchMesh {
+    /// Spawns a single hidden, non-culled, non-shadow-casting dynamic batch mesh entity.
+    pub(super) fn spawn(
+        commands: &mut Commands,
+        meshes: &mut Assets<Mesh>,
+        material: Handle<StandardMaterial>,
+        with_uv: bool,
+        with_color: bool,
+    ) -> Self {
+        let mut mesh = Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![IDLE_POS; 3])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; 3])
+        .with_inserted_indices(Indices::U32(vec![0, 1, 2]));
+        if with_uv {
+            mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0, 0.0]; 3]);
+        }
+        if with_color {
+            mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.0, 0.0, 0.0, 0.0]; 3]);
+        }
+
+        let mesh_handle = meshes.add(mesh);
+        let entity = commands
+            .spawn((
+                crate::TrackSceneEntity,
+                crate::perf::PerfCategory::Effects,
+                Mesh3d(mesh_handle.clone()),
+                MeshMaterial3d(material),
+                Transform::default(),
+                Visibility::Hidden,
+                NotShadowCaster,
+                NotShadowReceiver,
+                NoFrustumCulling,
+            ))
+            .id();
+
+        Self {
+            entity,
+            mesh: mesh_handle,
+            with_uv,
+            with_color,
+            has_geometry: false,
+        }
+    }
+
+    /// Rebuilds the mesh buffers in place using `fill` and updates entity visibility.
+    pub(super) fn rebuild(
+        &mut self,
+        meshes: &mut Assets<Mesh>,
+        vis_query: &mut Query<&mut Visibility>,
+        fill: impl FnOnce(&mut BatchBuffers),
+    ) {
+        let Some(mut mesh) = meshes.get_mut(&self.mesh) else {
+            return;
+        };
+        let mut bufs = take_batch_buffers(&mut mesh, self.with_uv, self.with_color);
+        bufs.clear();
+        fill(&mut bufs);
+
+        let is_empty = bufs.indices.is_empty();
+        if is_empty {
+            bufs.write_idle_triangle();
+        }
+        restore_batch_buffers(&mut mesh, bufs);
+
+        if is_empty {
+            self.has_geometry = false;
+            set_entity_visibility(vis_query, self.entity, Visibility::Hidden);
+        } else {
+            self.has_geometry = true;
+            set_entity_visibility(vis_query, self.entity, Visibility::Inherited);
+        }
+    }
+
+    /// Hides the batch entity and collapses its geometry back to one idle triangle.
+    pub(super) fn clear(
+        &mut self,
+        meshes: &mut Assets<Mesh>,
+        vis_query: &mut Query<&mut Visibility>,
+    ) {
+        if !self.has_geometry {
+            return;
+        }
+        if let Some(mut mesh) = meshes.get_mut(&self.mesh) {
+            let mut bufs = take_batch_buffers(&mut mesh, self.with_uv, self.with_color);
+            bufs.clear();
+            bufs.write_idle_triangle();
+            restore_batch_buffers(&mut mesh, bufs);
+        }
+        self.has_geometry = false;
+        set_entity_visibility(vis_query, self.entity, Visibility::Hidden);
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_geometry(&self) -> bool {
+        self.has_geometry
+    }
+}
+
+fn set_entity_visibility(
+    vis_query: &mut Query<&mut Visibility>,
+    entity: Entity,
+    target: Visibility,
+) {
+    if let Ok(mut vis) = vis_query.get_mut(entity)
+        && *vis != target
+    {
+        *vis = target;
+    }
+}
+
+fn take_batch_buffers(mesh: &mut Mesh, with_uv: bool, with_color: bool) -> BatchBuffers {
+    let positions = match mesh.remove_attribute(Mesh::ATTRIBUTE_POSITION) {
+        Some(VertexAttributeValues::Float32x3(v)) => v,
+        _ => Vec::new(),
+    };
+    let normals = match mesh.remove_attribute(Mesh::ATTRIBUTE_NORMAL) {
+        Some(VertexAttributeValues::Float32x3(v)) => v,
+        _ => Vec::new(),
+    };
+    let uvs = if with_uv {
+        Some(match mesh.remove_attribute(Mesh::ATTRIBUTE_UV_0) {
+            Some(VertexAttributeValues::Float32x2(v)) => v,
+            _ => Vec::new(),
+        })
+    } else {
+        None
+    };
+    let colors = if with_color {
+        Some(match mesh.remove_attribute(Mesh::ATTRIBUTE_COLOR) {
+            Some(VertexAttributeValues::Float32x4(v)) => v,
+            _ => Vec::new(),
+        })
+    } else {
+        None
+    };
+    let indices = match mesh.remove_indices() {
+        Some(Indices::U32(v)) => v,
+        _ => Vec::new(),
+    };
+    BatchBuffers {
+        positions,
+        normals,
+        uvs,
+        colors,
+        indices,
+    }
+}
+
+fn restore_batch_buffers(mesh: &mut Mesh, bufs: BatchBuffers) {
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, bufs.positions);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, bufs.normals);
+    if let Some(uvs) = bufs.uvs {
+        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
+    }
+    if let Some(colors) = bufs.colors {
+        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
+    }
+    mesh.insert_indices(Indices::U32(bufs.indices));
+}
 
 /// Shared pre-allocated ring-buffer mesh for stamping world-space quads.
 #[derive(Clone)]
@@ -27,6 +240,29 @@ impl QuadRingBuffer {
         not_shadow_receiver: bool,
     ) -> Self {
         let mesh = meshes.add(build_quad_ring_mesh(capacity));
+        Self::spawn_with_mesh(commands, mesh, material, capacity, not_shadow_receiver)
+    }
+
+    /// Builds a multi-layer vertex-colored quad-ring mesh in one entity and material.
+    pub(super) fn spawn_colored(
+        commands: &mut Commands,
+        meshes: &mut Assets<Mesh>,
+        material: Handle<StandardMaterial>,
+        layers: &[(usize, [f32; 4])],
+        not_shadow_receiver: bool,
+    ) -> Self {
+        let total: usize = layers.iter().map(|(count, _)| *count).sum();
+        let mesh = meshes.add(build_colored_quad_ring_mesh(layers));
+        Self::spawn_with_mesh(commands, mesh, material, total, not_shadow_receiver)
+    }
+
+    fn spawn_with_mesh(
+        commands: &mut Commands,
+        mesh: Handle<Mesh>,
+        material: Handle<StandardMaterial>,
+        capacity: usize,
+        not_shadow_receiver: bool,
+    ) -> Self {
         let mut entity = commands.spawn((
             crate::TrackSceneEntity,
             crate::perf::PerfCategory::Effects,
@@ -51,6 +287,16 @@ impl QuadRingBuffer {
     pub(super) fn stamp(&mut self, meshes: &mut Assets<Mesh>, corners: [[f32; 3]; 4]) {
         let quad_idx = self.cursor;
         self.cursor = (self.cursor + 1) % self.capacity;
+        self.stamp_at(meshes, quad_idx, corners);
+    }
+
+    /// Writes one quad into an explicit slot inside the ring buffer.
+    pub(super) fn stamp_at(
+        &mut self,
+        meshes: &mut Assets<Mesh>,
+        quad_idx: usize,
+        corners: [[f32; 3]; 4],
+    ) {
         let base = quad_idx * 4;
         if let Some(mut mesh) = meshes.get_mut(&self.mesh)
             && let Some(VertexAttributeValues::Float32x3(positions)) =
@@ -68,7 +314,7 @@ impl QuadRingBuffer {
             && let Some(VertexAttributeValues::Float32x3(positions)) =
                 mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)
         {
-            positions.fill([0.0, -10.0, 0.0]);
+            positions.fill(IDLE_POS);
         }
     }
 
@@ -80,7 +326,7 @@ impl QuadRingBuffer {
 
 /// Builds a pre-allocated ring-buffer mesh of `max_quads` degenerate horizontal quads.
 pub(super) fn build_quad_ring_mesh(max_quads: usize) -> Mesh {
-    let positions = vec![[0.0, -10.0, 0.0]; max_quads * 4];
+    let positions = vec![IDLE_POS; max_quads * 4];
     let normals = vec![[0.0, 1.0, 0.0]; max_quads * 4];
     let mut uvs = Vec::with_capacity(max_quads * 4);
     let mut indices = Vec::with_capacity(max_quads * 6);
@@ -99,6 +345,16 @@ pub(super) fn build_quad_ring_mesh(max_quads: usize) -> Mesh {
     .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
     .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
     .with_inserted_indices(Indices::U32(indices))
+}
+
+/// Builds a pre-allocated ring-buffer mesh with fixed linear RGBA vertex colors per layer.
+pub(super) fn build_colored_quad_ring_mesh(layers: &[(usize, [f32; 4])]) -> Mesh {
+    let max_quads: usize = layers.iter().map(|(count, _)| *count).sum();
+    let mut colors = Vec::with_capacity(max_quads * 4);
+    for &(count, rgba) in layers {
+        colors.extend(std::iter::repeat_n(rgba, count * 4));
+    }
+    build_quad_ring_mesh(max_quads).with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
 }
 
 /// Computes the 4 world-space corners of a connected sloped ribbon segment from `(p0, y0)` to `(p1, y1)`
@@ -176,6 +432,26 @@ pub(super) fn count_active_quads(world: &World, handle: &Handle<Mesh>) -> usize 
     positions
         .as_chunks::<4>()
         .0
+        .iter()
+        .filter(|q| q.iter().any(|p| p[1] > -5.0))
+        .count()
+}
+
+#[cfg(test)]
+pub(super) fn count_active_quads_in_range(
+    world: &World,
+    handle: &Handle<Mesh>,
+    start: usize,
+    end: usize,
+) -> usize {
+    let meshes = world.resource::<Assets<Mesh>>();
+    let mesh = meshes.get(handle).expect("mesh exists");
+    let Some(VertexAttributeValues::Float32x3(positions)) =
+        mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+    else {
+        panic!("missing positions");
+    };
+    positions.as_chunks::<4>().0[start..end]
         .iter()
         .filter(|q| q.iter().any(|p| p[1] > -5.0))
         .count()

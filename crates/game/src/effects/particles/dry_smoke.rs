@@ -5,7 +5,7 @@ use sim::CarState;
 
 use super::super::ring_mesh::next_rand_unit;
 use super::emitters::{ParticleSpec, WheelSample, emit_particle};
-use super::{ParticleKind, ParticlePool, SmokePuff};
+use super::{ParticleKind, ParticlePool};
 
 fn emit_dry_wheel_cluster(
     wi: usize,
@@ -15,12 +15,6 @@ fn emit_dry_wheel_cluster(
     flow_xz: Vec2,
     flow_yaw: f32,
     pool: &mut ParticlePool,
-    smoke_query: &mut Query<(
-        &mut Transform,
-        &mut Visibility,
-        &mut SmokePuff,
-        &mut MeshMaterial3d<StandardMaterial>,
-    )>,
 ) {
     let base_pos = sample.wheels[wi] - sample.car_fwd * 0.35;
     let elev = sample.elevations[wi];
@@ -31,7 +25,6 @@ fn emit_dry_wheel_cluster(
     let core_yaw = flow_yaw + (next_rand_unit(&mut pool.rng_seed) - 0.5) * 0.35;
     emit_particle(
         pool,
-        smoke_query,
         ParticleSpec {
             pos: Vec3::new(base_pos.x, elev + 0.16, base_pos.y),
             velocity: Vec3::new(flow_xz.x * 0.65 + core_jx, 0.35, flow_xz.y * 0.65 + core_jz),
@@ -59,7 +52,6 @@ fn emit_dry_wheel_cluster(
     let plume_age = 0.95 + next_rand_unit(&mut pool.rng_seed) * 0.40;
     emit_particle(
         pool,
-        smoke_query,
         ParticleSpec {
             pos: Vec3::new(plume_pos.x, plume_y, plume_pos.y),
             velocity: Vec3::new(
@@ -95,7 +87,6 @@ fn emit_dry_wheel_cluster(
     let wisp_lift = 0.90 + next_rand_unit(&mut pool.rng_seed) * 0.50;
     emit_particle(
         pool,
-        smoke_query,
         ParticleSpec {
             pos: Vec3::new(plume_pos.x, wisp_y, plume_pos.y),
             velocity: Vec3::new(
@@ -128,13 +119,7 @@ pub(super) fn emit_dry_tire_smoke(
     car: &CarState,
     sample: &WheelSample,
     pool: &mut ParticlePool,
-    smoke_query: &mut Query<(
-        &mut Transform,
-        &mut Visibility,
-        &mut SmokePuff,
-        &mut MeshMaterial3d<StandardMaterial>,
-    )>,
-) {
+) -> bool {
     let rear_active = car.rear_slip > DRY_REAR_SLIP_THRESHOLD
         && car.vel.length() > 6.0
         && (car.rear_slip_angle.abs() > DRY_REAR_ANGLE_MIN || car.speed_kmh < 60.0);
@@ -150,7 +135,7 @@ pub(super) fn emit_dry_tire_smoke(
         || pool.dry_smoke_cooldown > 0.0
         || (!rear_active && !front_active)
     {
-        return;
+        return false;
     }
     pool.dry_smoke_cooldown = 0.022;
     let heat_scale = ((pool.dry_smoke_heat - DRY_SMOKE_HEAT_THRESHOLD)
@@ -164,6 +149,7 @@ pub(super) fn emit_dry_tire_smoke(
         sample.car_right * car.rear_slip_angle.signum()
     };
 
+    let mut emitted = false;
     if rear_active {
         let intensity =
             (((car.rear_slip - DRY_REAR_SLIP_THRESHOLD) / 0.65).clamp(0.0, 1.0)) * heat_scale;
@@ -176,16 +162,8 @@ pub(super) fn emit_dry_tire_smoke(
         };
         for wi in [2usize, 3] {
             if sample.surfaces[wi].is_paved() {
-                emit_dry_wheel_cluster(
-                    wi,
-                    intensity,
-                    car,
-                    sample,
-                    flow_xz,
-                    flow_yaw,
-                    pool,
-                    smoke_query,
-                );
+                emit_dry_wheel_cluster(wi, intensity, car, sample, flow_xz, flow_yaw, pool);
+                emitted = true;
             }
         }
     }
@@ -204,9 +182,10 @@ pub(super) fn emit_dry_tire_smoke(
                     flow_xz,
                     sample.move_angle,
                     pool,
-                    smoke_query,
                 );
+                emitted = true;
             }
         }
     }
+    emitted
 }
