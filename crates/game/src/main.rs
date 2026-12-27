@@ -41,15 +41,17 @@ fn main() {
         app.insert_resource(TrackPersistenceEnabled(true));
     }
 
-    let plugins = DefaultPlugins.set(WindowPlugin {
-        primary_window: Some(Window {
-            title: "GT3 Cup Racer".to_string(),
-            fit_canvas_to_parent: true,
-            prevent_default_event_handling: true,
+    let plugins = DefaultPlugins
+        .set(game::car_mesh::configured_asset_plugin())
+        .set(WindowPlugin {
+            primary_window: Some(Window {
+                title: "GT3 Cup Racer".to_string(),
+                fit_canvas_to_parent: true,
+                prevent_default_event_handling: true,
+                ..default()
+            }),
             ..default()
-        }),
-        ..default()
-    });
+        });
     #[cfg(target_arch = "wasm32")]
     let plugins = plugins.set(bevy::render::RenderPlugin {
         render_creation: bevy::render::settings::WgpuSettings {

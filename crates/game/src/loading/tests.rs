@@ -7,46 +7,55 @@ use sim::{AtmospherePreset, GameSession, Track, TrackId};
 use std::time::Duration;
 
 fn build_loading_test_app() -> App {
+    use bevy::image::{CompressedImageFormats, ImageLoader};
+
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, StatesPlugin))
-        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
-            50,
-        )))
-        .insert_resource(Assets::<Mesh>::default())
-        .insert_resource(Assets::<StandardMaterial>::default())
-        .insert_resource(Assets::<wet_asphalt::WetAsphaltMaterial>::default())
-        .insert_resource(Assets::<volumetric_beam::VolumetricBeamMaterial>::default())
-        .insert_resource(Assets::<coastal_sea::CoastalSeaMaterial>::default())
-        .insert_resource(Assets::<Image>::default())
-        .insert_resource(SimSessionResource(GameSession::new(
-            Track::stuttgart_cup_ring(),
-            None,
-        )))
-        .insert_resource(crate::atmosphere::ActiveAtmosphere(
-            AtmospherePreset::NightRain,
-        ))
-        .insert_resource(ClearColor::default())
-        .insert_resource(GlobalAmbientLight::default())
-        .insert_resource(TrackPersistenceEnabled(false))
-        .insert_resource(PendingTrackSwitch::default())
-        .insert_resource(camera::CameraPreset::default())
-        .insert_resource(camera::ImpactShake::default())
-        .insert_resource(VisualSyncState::default())
-        .insert_resource(car_mesh::CarDesignHotReload::default_watch())
-        .init_state::<AppState>()
-        .init_state::<PauseState>()
-        .add_plugins((effects::EffectsPlugin, LoadingPlugin));
+    app.add_plugins((
+        MinimalPlugins,
+        StatesPlugin,
+        car_mesh::configured_asset_plugin(),
+        ImagePlugin::default(),
+        car_mesh::CarAssetPlugin,
+    ))
+    .register_asset_loader(ImageLoader::new(CompressedImageFormats::NONE))
+    .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        50,
+    )))
+    .init_asset::<Mesh>()
+    .init_asset::<StandardMaterial>()
+    .init_asset::<wet_asphalt::WetAsphaltMaterial>()
+    .init_asset::<volumetric_beam::VolumetricBeamMaterial>()
+    .init_asset::<coastal_sea::CoastalSeaMaterial>()
+    .insert_resource(SimSessionResource(GameSession::new(
+        Track::stuttgart_cup_ring(),
+        None,
+    )))
+    .insert_resource(crate::atmosphere::ActiveAtmosphere(
+        AtmospherePreset::NightRain,
+    ))
+    .insert_resource(ClearColor::default())
+    .insert_resource(GlobalAmbientLight::default())
+    .insert_resource(TrackPersistenceEnabled(false))
+    .insert_resource(PendingTrackSwitch::default())
+    .insert_resource(camera::CameraPreset::default())
+    .insert_resource(camera::ImpactShake::default())
+    .insert_resource(VisualSyncState::default())
+    .insert_resource(car_mesh::CarDesignHotReload::default_watch())
+    .init_state::<AppState>()
+    .init_state::<PauseState>()
+    .add_plugins((effects::EffectsPlugin, LoadingPlugin));
     app
 }
 
 fn run_until_playing(app: &mut App) {
-    for _ in 0..32 {
+    for _ in 0..1000 {
         app.update();
         if *app.world().resource::<State<AppState>>().get() == AppState::Playing {
             return;
         }
+        std::thread::sleep(Duration::from_millis(10));
     }
-    panic!("app did not reach AppState::Playing within 32 updates");
+    panic!("app did not reach AppState::Playing within 1000 updates");
 }
 
 fn switch_track_and_run_until_playing(app: &mut App, track_id: TrackId) {

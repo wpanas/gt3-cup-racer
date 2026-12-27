@@ -4,6 +4,7 @@ pub mod elena_gt3_cup;
 
 use bevy::prelude::*;
 
+use super::super::assets::CarGlbAsset;
 use super::super::design::{CarDesign, CarModelId};
 
 #[derive(Debug, Clone)]
@@ -24,43 +25,43 @@ pub struct CarModelLayout {
 }
 
 pub struct CarBodyMeshes {
-    pub body_shell: Mesh,
-    pub underbody: Option<Mesh>,
-    pub arch_lips: Option<Mesh>,
-    pub greenhouse_glass: Option<Mesh>,
-    pub roof_and_pillars: Option<Mesh>,
-    pub roof_stripe: Option<Mesh>,
-    pub window_trim: Option<Mesh>,
-    pub aero_carbon_kit: Option<Mesh>,
-    pub mirror_caps: Option<Mesh>,
-    pub exhaust_tips: Option<Mesh>,
-    pub wing_carbon: Option<Mesh>,
-    pub wing_endplates: Option<Mesh>,
-    pub headlight_housings: Option<Mesh>,
-    pub headlight_lenses: Option<Mesh>,
-    pub rear_light_panel: Option<Mesh>,
-    pub brake_lights: Mesh,
+    pub body_shell: Handle<Mesh>,
+    pub underbody: Option<Handle<Mesh>>,
+    pub arch_lips: Option<Handle<Mesh>>,
+    pub greenhouse_glass: Option<Handle<Mesh>>,
+    pub roof_and_pillars: Option<Handle<Mesh>>,
+    pub roof_stripe: Option<Handle<Mesh>>,
+    pub window_trim: Option<Handle<Mesh>>,
+    pub aero_carbon_kit: Option<Handle<Mesh>>,
+    pub mirror_caps: Option<Handle<Mesh>>,
+    pub exhaust_tips: Option<Handle<Mesh>>,
+    pub wing_carbon: Option<Handle<Mesh>>,
+    pub wing_endplates: Option<Handle<Mesh>>,
+    pub headlight_housings: Option<Handle<Mesh>>,
+    pub headlight_lenses: Option<Handle<Mesh>>,
+    pub rear_light_panel: Option<Handle<Mesh>>,
+    pub brake_lights: Handle<Mesh>,
 }
 
 pub struct CarWheelMeshes {
-    pub front_wheel_l: Option<Mesh>,
-    pub front_wheel_r: Option<Mesh>,
-    pub rear_wheel_l: Option<Mesh>,
-    pub rear_wheel_r: Option<Mesh>,
-    pub front_tire: Option<Mesh>,
-    pub rear_tire: Option<Mesh>,
-    pub front_rim_l: Option<Mesh>,
-    pub front_rim_r: Option<Mesh>,
-    pub rear_rim_l: Option<Mesh>,
-    pub rear_rim_r: Option<Mesh>,
-    pub front_lock_l: Option<Mesh>,
-    pub front_lock_r: Option<Mesh>,
-    pub rear_lock_l: Option<Mesh>,
-    pub rear_lock_r: Option<Mesh>,
-    pub rotor_l: Option<Mesh>,
-    pub rotor_r: Option<Mesh>,
-    pub caliper_l: Option<Mesh>,
-    pub caliper_r: Option<Mesh>,
+    pub front_wheel_l: Option<Handle<Mesh>>,
+    pub front_wheel_r: Option<Handle<Mesh>>,
+    pub rear_wheel_l: Option<Handle<Mesh>>,
+    pub rear_wheel_r: Option<Handle<Mesh>>,
+    pub front_tire: Option<Handle<Mesh>>,
+    pub rear_tire: Option<Handle<Mesh>>,
+    pub front_rim_l: Option<Handle<Mesh>>,
+    pub front_rim_r: Option<Handle<Mesh>>,
+    pub rear_rim_l: Option<Handle<Mesh>>,
+    pub rear_rim_r: Option<Handle<Mesh>>,
+    pub front_lock_l: Option<Handle<Mesh>>,
+    pub front_lock_r: Option<Handle<Mesh>>,
+    pub rear_lock_l: Option<Handle<Mesh>>,
+    pub rear_lock_r: Option<Handle<Mesh>>,
+    pub rotor_l: Option<Handle<Mesh>>,
+    pub rotor_r: Option<Handle<Mesh>>,
+    pub caliper_l: Option<Handle<Mesh>>,
+    pub caliper_r: Option<Handle<Mesh>>,
 }
 
 pub struct CarModelBundle {
@@ -69,24 +70,22 @@ pub struct CarModelBundle {
     pub wheels: CarWheelMeshes,
 }
 
-/// Builds the complete mesh bundle and layout metadata for `design.model`.
-pub fn build_car_model(front_x: f32, rear_x: f32, design: &CarDesign) -> CarModelBundle {
+/// Builds the complete mesh bundle and layout metadata for `design.model` from `asset`.
+pub fn build_car_model(asset: &CarGlbAsset, design: &CarDesign) -> Result<CarModelBundle, String> {
     match design.model {
-        CarModelId::ElenaGt3Cup => {
-            elena_gt3_cup::build_elena_gt3_cup_model(front_x, rear_x, design)
-        }
+        CarModelId::ElenaGt3Cup => elena_gt3_cup::build_elena_gt3_cup_from_asset(asset, design),
     }
 }
 
-/// Builds the outer hologram meshes for the ghost car (`body`, `Option<greenhouse>`, `Option<wing>`).
+/// Builds the outer hologram mesh handles for the ghost car (`body`, `Option<greenhouse>`, `Option<wing>`).
 pub fn build_ghost_meshes_with_design(
-    front_x: f32,
-    rear_x: f32,
+    asset: &CarGlbAsset,
+    meshes: &mut Assets<Mesh>,
     design: &CarDesign,
-) -> (Mesh, Option<Mesh>, Option<Mesh>) {
+) -> Result<(Handle<Mesh>, Option<Handle<Mesh>>, Option<Handle<Mesh>>), String> {
     match design.model {
         CarModelId::ElenaGt3Cup => {
-            elena_gt3_cup::build_elena_gt3_cup_ghost(front_x, rear_x, design)
+            elena_gt3_cup::build_elena_gt3_cup_ghost_from_asset(asset, meshes)
         }
     }
 }

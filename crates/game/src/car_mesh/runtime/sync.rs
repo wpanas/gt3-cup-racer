@@ -176,25 +176,48 @@ mod tests {
         sync_ghost_car(ghost.0, queries);
     }
 
+    use super::super::super::assets::{CarGlbAsset, CarModelAssets};
+    use super::super::super::design::CarModelId;
+
+    fn setup_sync_world() -> World {
+        let mut world = World::new();
+        let mut meshes = Assets::<Mesh>::default();
+        let mut glbs = Assets::<CarGlbAsset>::default();
+        let mut images = Assets::<Image>::default();
+        let mut car_assets = CarModelAssets::default();
+        car_assets
+            .ensure_loaded_sync(CarModelId::ElenaGt3Cup, &mut meshes, &mut glbs, &mut images)
+            .expect("sync car assets");
+        world.insert_resource(meshes);
+        world.insert_resource(Assets::<StandardMaterial>::default());
+        world.insert_resource(images);
+        world.insert_resource(glbs);
+        world.insert_resource(car_assets);
+        world
+    }
+
     #[test]
     fn brake_glow_decals_stay_visible_and_toggle_via_scale() {
-        let mut world = World::new();
-        world.insert_resource(Assets::<Mesh>::default());
-        world.insert_resource(Assets::<StandardMaterial>::default());
-        world.insert_resource(Assets::<Image>::default());
+        let mut world = setup_sync_world();
 
         let mut spawn_schedule = Schedule::default();
         spawn_schedule.add_systems(
             |mut commands: Commands,
              mut meshes: ResMut<Assets<Mesh>>,
              mut materials: ResMut<Assets<StandardMaterial>>,
-             mut images: ResMut<Assets<Image>>| {
+             mut images: ResMut<Assets<Image>>,
+             glbs: Res<Assets<CarGlbAsset>>,
+             car_assets: Res<CarModelAssets>| {
+                let loaded = car_assets
+                    .try_get(CarModelId::ElenaGt3Cup, &glbs, &images)
+                    .expect("loaded");
                 spawn_player_car(
                     &mut commands,
                     &mut meshes,
                     &mut materials,
                     &mut images,
                     &CarParams::default(),
+                    &loaded,
                 );
             },
         );
@@ -239,23 +262,26 @@ mod tests {
 
     #[test]
     fn exhaust_flame_activates_on_downshift_and_decays() {
-        let mut world = World::new();
-        world.insert_resource(Assets::<Mesh>::default());
-        world.insert_resource(Assets::<StandardMaterial>::default());
-        world.insert_resource(Assets::<Image>::default());
+        let mut world = setup_sync_world();
 
         let mut spawn_schedule = Schedule::default();
         spawn_schedule.add_systems(
             |mut commands: Commands,
              mut meshes: ResMut<Assets<Mesh>>,
              mut materials: ResMut<Assets<StandardMaterial>>,
-             mut images: ResMut<Assets<Image>>| {
+             mut images: ResMut<Assets<Image>>,
+             glbs: Res<Assets<CarGlbAsset>>,
+             car_assets: Res<CarModelAssets>| {
+                let loaded = car_assets
+                    .try_get(CarModelId::ElenaGt3Cup, &glbs, &images)
+                    .expect("loaded");
                 spawn_player_car(
                     &mut commands,
                     &mut meshes,
                     &mut materials,
                     &mut images,
                     &CarParams::default(),
+                    &loaded,
                 );
             },
         );
@@ -284,23 +310,26 @@ mod tests {
 
     #[test]
     fn ghost_car_sync_toggles_visibility_and_updates_pose() {
-        let mut world = World::new();
-        world.insert_resource(Assets::<Mesh>::default());
-        world.insert_resource(Assets::<StandardMaterial>::default());
-        world.insert_resource(Assets::<Image>::default());
+        let mut world = setup_sync_world();
 
         let mut spawn_schedule = Schedule::default();
         spawn_schedule.add_systems(
             |mut commands: Commands,
              mut meshes: ResMut<Assets<Mesh>>,
              mut materials: ResMut<Assets<StandardMaterial>>,
-             mut images: ResMut<Assets<Image>>| {
+             mut images: ResMut<Assets<Image>>,
+             glbs: Res<Assets<CarGlbAsset>>,
+             car_assets: Res<CarModelAssets>| {
+                let loaded = car_assets
+                    .try_get(CarModelId::ElenaGt3Cup, &glbs, &images)
+                    .expect("loaded");
                 spawn_ghost_car(
                     &mut commands,
                     &mut meshes,
                     &mut materials,
                     &mut images,
                     &CarParams::default(),
+                    &loaded,
                 );
             },
         );
