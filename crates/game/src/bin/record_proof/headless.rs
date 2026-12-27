@@ -30,7 +30,19 @@ use sim::{GameSession, SessionEvent};
 
 use crate::audio::ProofAudioRecorder;
 use crate::cli::{CliConfig, Scenario};
+use crate::overlay::{
+    ShowcaseOverlay, ShowcaseOverlayRoot, spawn_showcase_overlay, update_showcase_overlay,
+};
 use crate::scenario::{ProofDriver, SHOWCASE_ORBIT_SECS};
+
+#[derive(Resource)]
+struct HideHud(bool);
+
+#[derive(Resource)]
+struct AerialLiveState {
+    elapsed: f32,
+    duration: f32,
+}
 
 pub(crate) struct HeadlessApp {
     sub_apps: SubApps,
@@ -65,6 +77,16 @@ impl HeadlessApp {
         }
         app.insert_resource(cfg.camera_preset);
         app.insert_resource(audio_rec);
+        app.insert_resource(HideHud(cfg.no_hud));
+        app.insert_resource(AerialLiveState {
+            elapsed: 0.0,
+            duration: cfg.duration,
+        });
+        if let Some(ref ov) = cfg.overlay {
+            app.insert_resource(ShowcaseOverlay::from_config(ov, cfg.duration, cfg.height));
+            app.add_systems(Startup, spawn_showcase_overlay);
+            app.add_systems(Update, update_showcase_overlay);
+        }
 
         let is_loading = driver.scenario == Scenario::Loading;
         let is_pause = matches!(driver.scenario, Scenario::Pause | Scenario::PauseTracks);
@@ -96,7 +118,12 @@ impl HeadlessApp {
         }
         app.add_systems(
             Update,
-            (update_showcase_sequence, update_aerial_camera).after(HudSystems),
+            (
+                update_showcase_sequence,
+                update_aerial_camera,
+                apply_hide_hud,
+            )
+                .after(HudSystems),
         );
 
         app.finish();
@@ -380,8 +407,10 @@ fn update_showcase_sequence(
 }
 
 fn update_aerial_camera(
+    time: Res<Time>,
     driver: Res<ProofDriver>,
     session: Res<SimSessionResource>,
+    mut aerial_live: ResMut<AerialLiveState>,
     mut auto_cam: ResMut<AutoChaseCamera>,
     mut cam_query: Query<(
         &Camera,
@@ -391,12 +420,31 @@ fn update_aerial_camera(
         Option<&mut DistanceFog>,
     )>,
     mut sky_query: Query<&mut Visibility, (With<SkyDome>, Without<Node>)>,
-    mut hud_query: Query<&mut Visibility, (With<Node>, Without<ChildOf>, Without<SkyDome>)>,
+    mut hud_query: Query<
+        &mut Visibility,
+        (
+            With<Node>,
+            Without<ChildOf>,
+            Without<SkyDome>,
+            Without<ShowcaseOverlayRoot>,
+        ),
+    >,
 ) {
-    if driver.scenario != Scenario::Aerial {
+    if !matches!(driver.scenario, Scenario::Aerial | Scenario::AerialLive) {
         return;
     }
     auto_cam.0 = false;
+
+    let zoom_scale = if driver.scenario == Scenario::AerialLive {
+        if driver.sim_active {
+            aerial_live.elapsed += time.delta_secs();
+        }
+        let progress = (aerial_live.elapsed / aerial_live.duration.max(0.1)).clamp(0.0, 1.0);
+        let smooth = progress * progress * (3.0 - 2.0 * progress);
+        1.04 - 0.14 * smooth
+    } else {
+        1.0
+    };
 
     for (camera, mut tf, mut projection, mut cam, fog_opt) in &mut cam_query {
         let aspect = camera
@@ -404,9 +452,11 @@ fn update_aerial_camera(
             .filter(|s| s.y > 0.0)
             .map_or(16.0 / 9.0, |s| s.x / s.y);
         let framing = compute_aerial_framing(&session.0.track, aspect);
+        let offset = (framing.position - framing.look_target) * zoom_scale;
+        let position = framing.look_target + offset;
 
         cam.look_target = framing.look_target;
-        tf.translation = framing.position;
+        tf.translation = position;
         tf.look_at(framing.look_target, Vec3::Y);
 
         if let Projection::Perspective(ref mut persp) = *projection {
@@ -423,6 +473,26 @@ fn update_aerial_camera(
 
     for mut vis in &mut sky_query {
         *vis = Visibility::Hidden;
+    }
+    for mut vis in &mut hud_query {
+        *vis = Visibility::Hidden;
+    }
+}
+
+fn apply_hide_hud(
+    hide_hud: Res<HideHud>,
+    mut hud_query: Query<
+        &mut Visibility,
+        (
+            With<Node>,
+            Without<ChildOf>,
+            Without<SkyDome>,
+            Without<ShowcaseOverlayRoot>,
+        ),
+    >,
+) {
+    if !hide_hud.0 {
+        return;
     }
     for mut vis in &mut hud_query {
         *vis = Visibility::Hidden;

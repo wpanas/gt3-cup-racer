@@ -46,7 +46,8 @@ impl ProofDriver {
             | Scenario::GhostFinish
             | Scenario::Showcase
             | Scenario::Pause
-            | Scenario::PauseTracks => self.bot.compute_input(session),
+            | Scenario::PauseTracks
+            | Scenario::AerialLive => self.bot.compute_input(session),
             Scenario::Loading | Scenario::Aerial => CarInput::default(),
             Scenario::Oversteer => self.oversteer_input(session),
             Scenario::WallImpact => self.wall_impact_input(session),
@@ -246,7 +247,8 @@ pub(crate) fn build_initial_session_and_driver(cfg: &CliConfig) -> (GameSession,
         | Scenario::Debris
         | Scenario::Pause
         | Scenario::PauseTracks
-        | Scenario::Aerial => {
+        | Scenario::Aerial
+        | Scenario::AerialLive => {
             let mut session = GameSession::new(track, None);
             session.params = cfg.preset_params.clone();
             let mut driver = ProofDriver::new(cfg.scenario, BotDriver::default());
@@ -305,11 +307,14 @@ mod tests {
             width: 320,
             height: 180,
             fps: 30,
+            crf: 24,
             out: PathBuf::from("proofs/test.mp4"),
             poster: None,
             poster_only: false,
             no_ghost: true,
+            no_hud: false,
             audio: false,
+            overlay: None,
             camera_preset: CameraPreset::Wide,
             #[cfg(feature = "dev-tools")]
             preset_id: "stock".to_string(),
