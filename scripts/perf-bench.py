@@ -181,6 +181,7 @@ def run_web_timing(
     duration: float | None,
     width: int,
     height: int,
+    web_vsync: bool = False,
 ) -> tuple[dict[str, Any], dict[str, int]]:
     build_wasm_release()
     wasm_bytes = measure_wasm_bytes()
@@ -229,8 +230,10 @@ def run_web_timing(
                     "--disable-background-timer-throttling",
                     "--disable-renderer-backgrounding",
                     "--disable-backgrounding-occluded-windows",
-                    url,
                 ]
+                if not web_vsync:
+                    cmd.extend(["--disable-frame-rate-limit", "--disable-gpu-vsync"])
+                cmd.append(url)
                 print(f"==> Running WebGL2 benchmark in Chrome ({width}x{height}) for {track_id}")
                 proc = subprocess.Popen(
                     cmd,
@@ -361,7 +364,7 @@ def print_timing_comparison(
     print(f"\n=== {platform_name.upper()} Frame Timing Summary ===")
     header = (
         f"{'Track':<20} {'FPS avg':>8} {'1% low':>8} {'avg ms':>8} "
-        f"{'p50 ms':>8} {'p95 ms':>8} {'p99 ms':>8} {'Load ms':>9} {'Delta':>9}"
+        f"{'p95 ms':>8} {'p99 ms':>8} {'work ms':>8} {'Hitch%':>7} {'Load ms':>9} {'Delta':>9}"
     )
     print(header)
     print("-" * len(header))
@@ -373,10 +376,12 @@ def print_timing_comparison(
             if base_avg > 0.0:
                 pct = ((tm["avg_ms"] - base_avg) / base_avg) * 100.0
                 delta_str = f"{pct:+.1f}%"
+        work_avg = tm.get("work_ms_avg", 0.0)
+        hitch_pct = tm.get("dropped_20ms_pct", tm.get("dropped_16ms_pct", 0.0))
         print(
             f"{track_id:<20} {tm['fps_avg']:>8.1f} {tm['fps_1pct_low']:>8.1f} "
-            f"{tm['avg_ms']:>8.2f} {tm['p50_ms']:>8.2f} {tm['p95_ms']:>8.2f} "
-            f"{tm['p99_ms']:>8.2f} {tm['startup_load_ms']:>9.0f} {delta_str:>9}"
+            f"{tm['avg_ms']:>8.2f} {tm['p95_ms']:>8.2f} {tm['p99_ms']:>8.2f} "
+            f"{work_avg:>8.2f} {hitch_pct:>7.2f} {tm['startup_load_ms']:>9.0f} {delta_str:>9}"
         )
 
 
@@ -434,7 +439,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     if args.target in ("native", "all"):
         native_rep = run_native_timing(tracks, args.duration, args.width, args.height)
     if args.target in ("web", "all"):
-        web_rep, wasm_bytes = run_web_timing(tracks, args.duration, args.width, args.height)
+        web_rep, wasm_bytes = run_web_timing(
+            tracks, args.duration, args.width, args.height, web_vsync=args.web_vsync
+        )
 
     existing_timing: dict[str, Any] = {}
     if TIMING_BASELINE_PATH.exists():
@@ -529,6 +536,7 @@ def main() -> int:
     p_run.add_argument("--duration", type=float, help="Override sim duration in seconds (default: 1 full lap)")
     p_run.add_argument("--width", type=int, default=1920)
     p_run.add_argument("--height", type=int, default=1080)
+    p_run.add_argument("--web-vsync", action="store_true", help="Keep Chrome 60Hz vsync enabled")
     p_run.add_argument("--update-baseline", action="store_true")
     p_run.add_argument("--record-history", action="store_true")
     p_run.add_argument("--note", default="")

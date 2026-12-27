@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-const FRAME_BUDGET_60HZ_MS: f64 = 1000.0 / 60.0;
+const DROPPED_60HZ_THRESHOLD_MS: f64 = 20.0;
 
 /// Frame-time and simulation-step timing summary for one benchmark run.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -17,7 +17,12 @@ pub struct FrameTimeStats {
     pub max_ms: f64,
     pub fps_avg: f64,
     pub fps_1pct_low: f64,
-    pub dropped_16ms_pct: f64,
+    #[serde(alias = "dropped_16ms_pct")]
+    pub dropped_20ms_pct: f64,
+    #[serde(default)]
+    pub work_ms_avg: f64,
+    #[serde(default)]
+    pub work_ms_p95: f64,
     pub startup_load_ms: f64,
     pub sim_step_avg_ms: f64,
     pub sim_step_p95_ms: f64,
@@ -97,19 +102,31 @@ fn percentile_sorted(sorted: &[f64], p: f64) -> f64 {
     sorted[idx.min(sorted.len() - 1)]
 }
 
-/// Computes percentile, average FPS, 1% low FPS, and dropped-frame metrics from raw samples.
+fn summarize_avg_p95(samples: &[f64]) -> (f64, f64) {
+    let mut sorted: Vec<f64> = samples
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .collect();
+    if sorted.is_empty() {
+        return (0.0, 0.0);
+    }
+    sorted.sort_by(f64::total_cmp);
+    let avg = sorted.iter().sum::<f64>() / sorted.len() as f64;
+    let p95 = percentile_sorted(&sorted, 0.95);
+    (avg, p95)
+}
+
+/// Computes percentile, average FPS, 1% low FPS, work-time, and dropped-frame metrics from raw samples.
 #[must_use]
 pub fn compute_frame_time_stats(
     frame_ms: &[f64],
+    work_ms: &[f64],
     sim_step_ms: &[f64],
     startup_load_ms: f64,
 ) -> FrameTimeStats {
-    if frame_ms.is_empty() {
-        return FrameTimeStats {
-            startup_load_ms,
-            ..Default::default()
-        };
-    }
+    let (work_ms_avg, work_ms_p95) = summarize_avg_p95(work_ms);
+    let (sim_step_avg_ms, sim_step_p95_ms) = summarize_avg_p95(sim_step_ms);
 
     let mut sorted_frames: Vec<f64> = frame_ms
         .iter()
@@ -118,7 +135,11 @@ pub fn compute_frame_time_stats(
         .collect();
     if sorted_frames.is_empty() {
         return FrameTimeStats {
+            work_ms_avg,
+            work_ms_p95,
             startup_load_ms,
+            sim_step_avg_ms,
+            sim_step_p95_ms,
             ..Default::default()
         };
     }
@@ -136,22 +157,9 @@ pub fn compute_frame_time_stats(
     let fps_1pct_low = if p99_ms > 0.0 { 1000.0 / p99_ms } else { 0.0 };
     let dropped_count = sorted_frames
         .iter()
-        .filter(|&&ms| ms > FRAME_BUDGET_60HZ_MS)
+        .filter(|&&ms| ms > DROPPED_60HZ_THRESHOLD_MS)
         .count();
-    let dropped_16ms_pct = (dropped_count as f64 / sample_count as f64) * 100.0;
-
-    let mut sorted_sim: Vec<f64> = sim_step_ms
-        .iter()
-        .copied()
-        .filter(|v| v.is_finite() && *v >= 0.0)
-        .collect();
-    sorted_sim.sort_by(f64::total_cmp);
-    let sim_step_avg_ms = if sorted_sim.is_empty() {
-        0.0
-    } else {
-        sorted_sim.iter().sum::<f64>() / sorted_sim.len() as f64
-    };
-    let sim_step_p95_ms = percentile_sorted(&sorted_sim, 0.95);
+    let dropped_20ms_pct = (dropped_count as f64 / sample_count as f64) * 100.0;
 
     FrameTimeStats {
         sample_count,
@@ -162,7 +170,9 @@ pub fn compute_frame_time_stats(
         max_ms,
         fps_avg,
         fps_1pct_low,
-        dropped_16ms_pct,
+        dropped_20ms_pct,
+        work_ms_avg,
+        work_ms_p95,
         startup_load_ms,
         sim_step_avg_ms,
         sim_step_p95_ms,
@@ -175,22 +185,23 @@ mod tests {
 
     #[test]
     fn compute_stats_handles_empty_and_non_finite_samples() {
-        let empty = compute_frame_time_stats(&[], &[], 123.0);
+        let empty = compute_frame_time_stats(&[], &[], &[], 123.0);
         assert_eq!(empty.sample_count, 0);
         assert_eq!(empty.startup_load_ms, 123.0);
         assert_eq!(empty.fps_avg, 0.0);
 
-        let non_finite = compute_frame_time_stats(&[f64::NAN, -1.0], &[], 45.0);
+        let non_finite = compute_frame_time_stats(&[f64::NAN, -1.0], &[], &[], 45.0);
         assert_eq!(non_finite.sample_count, 0);
         assert_eq!(non_finite.startup_load_ms, 45.0);
     }
 
     #[test]
-    fn compute_stats_calculates_percentiles_fps_and_dropped_pct() {
+    fn compute_stats_calculates_percentiles_fps_work_and_dropped_pct() {
         // 100 samples: 1..=100 ms (step 1.0)
         let frames: Vec<f64> = (1..=100).map(f64::from).collect();
+        let work: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0];
         let sim: Vec<f64> = vec![0.2, 0.4, 0.6, 0.8];
-        let stats = compute_frame_time_stats(&frames, &sim, 250.0);
+        let stats = compute_frame_time_stats(&frames, &work, &sim, 250.0);
 
         assert_eq!(stats.sample_count, 100);
         assert!((stats.avg_ms - 50.5).abs() < 1e-6);
@@ -200,15 +211,21 @@ mod tests {
         assert!((stats.max_ms - 100.0).abs() < 1e-6);
         assert!((stats.fps_avg - 1000.0 / 50.5).abs() < 1e-6);
         assert!((stats.fps_1pct_low - 1000.0 / 99.0).abs() < 1e-6);
-        // 17..=100 are > 16.6667ms -> 84 samples -> 84%
-        assert!((stats.dropped_16ms_pct - 84.0).abs() < 1e-6);
+        // 21..=100 are > 20.0ms -> 80 samples -> 80%
+        assert!((stats.dropped_20ms_pct - 80.0).abs() < 1e-6);
+        assert!((stats.work_ms_avg - 2.5).abs() < 1e-6);
+        assert!((stats.work_ms_p95 - 4.0).abs() < 1e-6);
         assert!((stats.startup_load_ms - 250.0).abs() < 1e-6);
         assert!((stats.sim_step_avg_ms - 0.5).abs() < 1e-6);
         assert!((stats.sim_step_p95_ms - 0.8).abs() < 1e-6);
+
+        // Vsync 16.7ms jitter should not be counted as dropped_20ms_pct.
+        let vsync_jitter = compute_frame_time_stats(&[16.6, 16.7, 16.8, 19.9], &[], &[], 0.0);
+        assert_eq!(vsync_jitter.dropped_20ms_pct, 0.0);
     }
 
     #[test]
-    fn report_json_roundtrip_preserves_fields() {
+    fn report_json_roundtrip_and_legacy_alias_work() {
         let mut tracks = BTreeMap::new();
         tracks.insert(
             "stuttgart_cup_ring".to_string(),
@@ -217,7 +234,7 @@ mod tests {
                 atmosphere: "night_rain".to_string(),
                 sim_elapsed_s: 47.5,
                 completed_laps: 1,
-                timings: compute_frame_time_stats(&[8.0, 10.0], &[0.3], 150.0),
+                timings: compute_frame_time_stats(&[8.0, 10.0], &[1.2, 1.8], &[0.3], 150.0),
                 budget: SceneBudget::default(),
                 environment: EnvironmentMeta {
                     target: "native".to_string(),
@@ -238,5 +255,11 @@ mod tests {
         let json = serde_json::to_string(&report).expect("serialize report");
         let parsed: PerfRunReport = serde_json::from_str(&json).expect("deserialize report");
         assert_eq!(parsed, report);
+
+        let legacy_json = r#"{"sample_count":1,"avg_ms":16.7,"p50_ms":16.7,"p95_ms":17.9,"p99_ms":18.4,"max_ms":19.0,"fps_avg":60.0,"fps_1pct_low":54.3,"dropped_16ms_pct":51.3,"startup_load_ms":2000.0,"sim_step_avg_ms":0.01,"sim_step_p95_ms":0.1}"#;
+        let legacy: FrameTimeStats =
+            serde_json::from_str(legacy_json).expect("deserialize legacy FrameTimeStats");
+        assert!((legacy.dropped_20ms_pct - 51.3).abs() < 1e-6);
+        assert_eq!(legacy.work_ms_avg, 0.0);
     }
 }
