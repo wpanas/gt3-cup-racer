@@ -1,4 +1,4 @@
-//! Unit tests for wet spray, dry tire smoke, and off-track dirt particles.
+//! Unit tests for batched wet spray, dry tire smoke, and off-track dirt particles.
 
 use super::*;
 use bevy::ecs::system::SystemState;
@@ -21,29 +21,48 @@ fn setup_particle_world() -> (World, Track) {
     (world, Track::stuttgart_cup_ring())
 }
 
-fn step_particles(world: &mut World, dt: f32, track: &Track, car: &CarState, params: &CarParams) {
+fn step_particles_with_profile(
+    world: &mut World,
+    dt: f32,
+    track: &Track,
+    car: &CarState,
+    params: &CarParams,
+    profile: &AtmosphereProfile,
+) {
     let mut state = SystemState::<(
         ResMut<ParticlePool>,
-        Query<(
-            &mut Transform,
-            &mut Visibility,
-            &mut SmokePuff,
-            &mut MeshMaterial3d<StandardMaterial>,
-        )>,
+        ResMut<Assets<Mesh>>,
+        Query<&mut Visibility>,
     )>::new(world);
-    let (mut pool, mut smoke_query) = state
+    let (mut pool, mut meshes, mut vis_query) = state
         .get_mut(world)
         .expect("SystemState::get_mut should succeed");
-    let profile = AtmosphereProfile::for_preset(AtmospherePreset::NightRain);
     update_particles_for_profile(
         dt,
         car,
         params,
         track,
-        &profile,
+        profile,
         &mut pool,
-        &mut smoke_query,
+        &mut meshes,
+        &mut vis_query,
     );
+}
+
+fn step_particles(world: &mut World, dt: f32, track: &Track, car: &CarState, params: &CarParams) {
+    let profile = AtmosphereProfile::for_preset(AtmospherePreset::NightRain);
+    step_particles_with_profile(world, dt, track, car, params, &profile);
+}
+
+#[test]
+fn particle_pool_uses_two_batched_meshes_and_two_materials() {
+    let (mut world, _track) = setup_particle_world();
+    assert_eq!(world.query::<&Mesh3d>().iter(&world).count(), 2);
+    assert_eq!(world.resource::<Assets<StandardMaterial>>().len(), 2);
+    let pool = world.resource::<ParticlePool>();
+    assert!(pool.color_for(ParticleKind::Spray, 0)[3] > 0.0);
+    assert!(!pool.vapor_batch.has_geometry());
+    assert!(!pool.dirt_batch.has_geometry());
 }
 
 #[test]
@@ -58,22 +77,21 @@ fn wet_drift_emits_drift_mist_alongside_high_speed_spray() {
 
     step_particles(&mut world, 1.0 / 60.0, &track, &car, &params);
 
-    let mut spray_count = 0usize;
-    let mut mist_count = 0usize;
-    for (vis, puff) in world.query::<(&Visibility, &SmokePuff)>().iter(&world) {
-        if *vis != Visibility::Hidden {
-            match puff.kind {
-                ParticleKind::Spray => spray_count += 1,
-                ParticleKind::DriftMist | ParticleKind::DriftMistBrake => mist_count += 1,
-                _ => {}
-            }
-        }
-    }
+    let pool = world.resource::<ParticlePool>();
+    let spray_count = pool.count_active_matching(|p| p.kind == ParticleKind::Spray);
+    let mist_count = pool.count_active_matching(|p| {
+        matches!(
+            p.kind,
+            ParticleKind::DriftMist | ParticleKind::DriftMistBrake
+        )
+    });
     assert!(
         spray_count >= 1,
         "Expected high-speed Spray alongside drift"
     );
     assert!(mist_count >= 1, "Expected DriftMist during drift");
+    assert!(pool.vapor_batch.has_geometry());
+    assert!(!pool.dirt_batch.has_geometry());
 }
 
 #[test]
@@ -90,12 +108,8 @@ fn braking_drift_emits_taillight_lit_mist() {
     step_particles(&mut world, 1.0 / 60.0, &track, &car, &params);
 
     let lit_count = world
-        .query::<(&Visibility, &SmokePuff)>()
-        .iter(&world)
-        .filter(|(vis, puff)| {
-            **vis != Visibility::Hidden && puff.kind == ParticleKind::DriftMistBrake
-        })
-        .count();
+        .resource::<ParticlePool>()
+        .count_active_matching(|p| p.kind == ParticleKind::DriftMistBrake);
     assert!(
         lit_count >= 1,
         "Expected DriftMistBrake when braking while drifting"
@@ -115,10 +129,8 @@ fn front_lockup_emits_front_spray() {
     step_particles(&mut world, 1.0 / 60.0, &track, &car, &params);
 
     let front_count = world
-        .query::<(&Visibility, &SmokePuff)>()
-        .iter(&world)
-        .filter(|(vis, puff)| **vis != Visibility::Hidden && puff.kind == ParticleKind::FrontSpray)
-        .count();
+        .resource::<ParticlePool>()
+        .count_active_matching(|p| p.kind == ParticleKind::FrontSpray);
     assert!(front_count >= 1, "Expected FrontSpray on heavy front slip");
 }
 
@@ -133,21 +145,17 @@ fn off_track_emits_dirt_and_clear_hides_active_puffs() {
 
     step_particles(&mut world, 1.0 / 60.0, &track, &car, &params);
 
-    let dirt_count = world
-        .query::<(&Visibility, &SmokePuff)>()
-        .iter(&world)
-        .filter(|(vis, puff)| **vis != Visibility::Hidden && puff.kind == ParticleKind::Dirt)
-        .count();
+    let pool = world.resource::<ParticlePool>();
+    let dirt_count = pool.count_active_matching(|p| p.kind == ParticleKind::Dirt);
     assert!(dirt_count >= 1, "Expected Dirt particles off-track");
+    assert!(pool.dirt_batch.has_geometry());
 
     world.trigger(ClearEffects);
     world.flush();
-    let visible_after = world
-        .query::<(&Visibility, &SmokePuff)>()
-        .iter(&world)
-        .filter(|(vis, _)| **vis != Visibility::Hidden)
-        .count();
-    assert_eq!(visible_after, 0);
+    let pool = world.resource::<ParticlePool>();
+    assert_eq!(pool.active_count(), 0);
+    assert!(!pool.vapor_batch.has_geometry());
+    assert!(!pool.dirt_batch.has_geometry());
 }
 
 #[test]
@@ -166,12 +174,9 @@ fn particles_animate_fade_and_hide_on_expiry() {
         step_particles(&mut world, 1.0 / 30.0, &track, &car, &params);
     }
 
-    let visible_after = world
-        .query::<(&Visibility, &SmokePuff)>()
-        .iter(&world)
-        .filter(|(vis, _)| **vis != Visibility::Hidden)
-        .count();
-    assert_eq!(visible_after, 0);
+    let pool = world.resource::<ParticlePool>();
+    assert_eq!(pool.active_count(), 0);
+    assert!(!pool.vapor_batch.has_geometry());
 }
 
 #[test]
@@ -197,43 +202,27 @@ fn golden_morning_emits_dry_smoke_and_night_rain_emits_wet_spray() {
         car.rear_slip_angle = 0.28;
         car.front_slip = 0.8;
         let profile = AtmosphereProfile::for_preset(preset);
-        let mut state = SystemState::<(
-            ResMut<ParticlePool>,
-            Query<(
-                &mut Transform,
-                &mut Visibility,
-                &mut SmokePuff,
-                &mut MeshMaterial3d<StandardMaterial>,
-            )>,
-        )>::new(&mut world);
-        let (mut pool, mut q) = state.get_mut(&mut world).expect("SystemState");
         for _ in 0..12 {
-            update_particles_for_profile(
-                1.0 / 60.0,
-                &car,
-                &params,
-                &track,
-                &profile,
-                &mut pool,
-                &mut q,
-            );
+            step_particles_with_profile(&mut world, 1.0 / 60.0, &track, &car, &params, &profile);
         }
-        let (mut dry, mut wet) = (0usize, 0usize);
-        for (v, p) in world.query::<(&Visibility, &SmokePuff)>().iter(&world) {
-            if *v == Visibility::Hidden {
-                continue;
-            }
-            match p.kind {
+        let pool = world.resource::<ParticlePool>();
+        let dry = pool.count_active_matching(|p| {
+            matches!(
+                p.kind,
                 ParticleKind::DrySmokeCore
-                | ParticleKind::DrySmokePlume
-                | ParticleKind::DrySmokeWisp => dry += 1,
+                    | ParticleKind::DrySmokePlume
+                    | ParticleKind::DrySmokeWisp
+            )
+        });
+        let wet = pool.count_active_matching(|p| {
+            matches!(
+                p.kind,
                 ParticleKind::Spray
-                | ParticleKind::DriftMist
-                | ParticleKind::DriftMistBrake
-                | ParticleKind::FrontSpray => wet += 1,
-                ParticleKind::Dirt => {}
-            }
-        }
+                    | ParticleKind::DriftMist
+                    | ParticleKind::DriftMistBrake
+                    | ParticleKind::FrontSpray
+            )
+        });
         assert_eq!(dry > 0, expect_dry, "dry mismatch for {preset:?}");
         assert_eq!(wet > 0, !expect_dry, "wet mismatch for {preset:?}");
     }
@@ -250,46 +239,15 @@ fn golden_morning_ignores_brief_steering_taps_and_short_spikes() {
     car.rear_slip_angle = 0.08;
     car.front_slip = 1.05;
     let profile = AtmosphereProfile::for_preset(AtmospherePreset::GoldenMorning);
-    let mut state = SystemState::<(
-        ResMut<ParticlePool>,
-        Query<(
-            &mut Transform,
-            &mut Visibility,
-            &mut SmokePuff,
-            &mut MeshMaterial3d<StandardMaterial>,
-        )>,
-    )>::new(&mut world);
-    let (mut pool, mut q) = state.get_mut(&mut world).expect("SystemState");
     for _ in 0..10 {
-        update_particles_for_profile(
-            1.0 / 60.0,
-            &car,
-            &params,
-            &track,
-            &profile,
-            &mut pool,
-            &mut q,
-        );
+        step_particles_with_profile(&mut world, 1.0 / 60.0, &track, &car, &params, &profile);
     }
     car.rear_slip = 1.5;
     car.rear_slip_angle = 0.30;
     for _ in 0..2 {
-        update_particles_for_profile(
-            1.0 / 60.0,
-            &car,
-            &params,
-            &track,
-            &profile,
-            &mut pool,
-            &mut q,
-        );
+        step_particles_with_profile(&mut world, 1.0 / 60.0, &track, &car, &params, &profile);
     }
-    let visible_count = world
-        .query::<(&Visibility, &SmokePuff)>()
-        .iter(&world)
-        .filter(|(v, _)| **v != Visibility::Hidden)
-        .count();
-    assert_eq!(visible_count, 0);
+    assert_eq!(world.resource::<ParticlePool>().active_count(), 0);
 }
 
 #[test]
@@ -300,21 +258,14 @@ fn wet_rooster_tail_emits_twin_wheels_and_center_wake_above_55_kmh() {
     car.speed_kmh = 45.0;
     car.vel = car.forward() * 12.5;
     step_particles(&mut world, 1.0 / 60.0, &track, &car, &params);
-    let below_threshold = world
-        .query::<(&Visibility, &SmokePuff)>()
-        .iter(&world)
-        .filter(|(v, _)| **v != Visibility::Hidden)
-        .count();
-    assert_eq!(below_threshold, 0);
+    assert_eq!(world.resource::<ParticlePool>().active_count(), 0);
 
     car.speed_kmh = 115.0;
     car.vel = car.forward() * 31.9;
     step_particles(&mut world, 1.0 / 60.0, &track, &car, &params);
     let spray_count = world
-        .query::<(&Visibility, &SmokePuff)>()
-        .iter(&world)
-        .filter(|(v, p)| **v != Visibility::Hidden && p.kind == ParticleKind::Spray)
-        .count();
+        .resource::<ParticlePool>()
+        .count_active_matching(|p| p.kind == ParticleKind::Spray);
     assert_eq!(
         spray_count, 3,
         "expected twin rear wheel spray plus center diffuser wake"

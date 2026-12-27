@@ -98,18 +98,10 @@ mod tests {
         world.trigger(ClearEffects);
         world.flush();
 
-        let visible_sparks = world
-            .query::<(&Visibility, &ImpactSpark)>()
-            .iter(world)
-            .filter(|(vis, _)| **vis != Visibility::Hidden)
-            .count();
-        assert_eq!(visible_sparks, 0);
-
-        let visible_puffs = world
-            .query::<(&Visibility, &SmokePuff)>()
-            .iter(world)
-            .filter(|(vis, _)| **vis != Visibility::Hidden)
-            .count();
-        assert_eq!(visible_puffs, 0);
+        let mesh_count = world.query::<&Mesh3d>().iter(world).count();
+        assert_eq!(mesh_count, 7, "expected 7 batched effects Mesh3d entities");
+        assert_eq!(world.resource::<SparkPool>().active_count(), 0);
+        assert_eq!(world.resource::<ParticlePool>().active_count(), 0);
+        assert_eq!(world.resource::<RainPool>().visible_count(), 0);
     }
 }
