@@ -6,8 +6,8 @@ Pipeline:
   2. Import `elena_meshy_textured.glb` (1M-tri High-Poly source) and align 1:1.
   3. Merge non-wheel, non-wing split parts into `body_shell`, keep `wing_carbon` (`part5`)
      and 4 clean round wheels (`front_wheel_l/r`, `rear_wheel_l/r`) with small-island cleanup.
-  4. Decimate cleanly (`body_shell` 6800 tris, `wing_carbon` 700 tris, wheels 500 tris each,
-     plus `ghost_body` 1100 tris & `ghost_wing` 200 tris; scene_tris <= 11,500).
+  4. Decimate cleanly (`body_shell` ~23k tris, `wing_carbon` 2500 tris, wheels 2000 tris each,
+     side glass 1200 tris each, plus `ghost_body` 2500 tris & `ghost_wing` 400 tris; scene_tris <= 45,000).
   5. Cut crease + centerline seams on `body_shell`, unwrap with ANGLE_BASED, unwrap wing/wheels,
      and `pack_islands` across all 6 textured parts into one non-overlapping [0, 1]^2 atlas.
   6. Bake `elena_albedo.jpg` (1024x1024) and `elena_mr.jpg` (512x512) from High-Poly `tex_obj`.
@@ -285,9 +285,9 @@ def bake_texture_selected_to_active(
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
-    scene.cycles.samples = 8 if size >= 2048 else 4
+    scene.cycles.samples = 8 if size >= 1024 else 4
     scene.render.bake.use_selected_to_active = True
-    scene.render.bake.margin = 24 if size >= 2048 else 16
+    scene.render.bake.margin = 16 if size >= 1024 else 12
     scene.render.bake.margin_type = "EXTEND"
 
     for idx, lp_obj in enumerate(all_lp):
@@ -516,17 +516,17 @@ def main() -> None:
             key=lambda o: len(o.data.polygons),
             reverse=True,
         )
-        # Largest: main body (~32k); second: roof+windshield (~8k); smallest 2: side windows (~1.5k each)
-        decimate_object(body_parts[0], 32000)
+        # Largest: main body (~18k); second: roof+windshield (~5k); smallest 2: side windows (~1.2k each)
+        decimate_object(body_parts[0], 18000)
         apply_edge_split(body_parts[0], 42.0)
-        decimate_object(body_parts[1], 8000)
+        decimate_object(body_parts[1], 5000)
         apply_edge_split(body_parts[1], 28.0)
         nudge_outward(body_parts[1], 0.0015)
         body_shell = join_objects([body_parts[0], body_parts[1]], "body_shell")
 
         glass_parts = body_parts[2:]
         for gp in glass_parts:
-            decimate_object(gp, 1500)
+            decimate_object(gp, 1200)
             apply_edge_split(gp, 28.0)
             nudge_outward(gp, 0.0015)
         greenhouse_glass = join_objects(glass_parts, "greenhouse_glass")
@@ -552,13 +552,13 @@ def main() -> None:
         # Create ultra-low-poly ghost meshes
         parts["ghost_body"] = duplicate_object(parts["body_shell"], "ghost_body")
         parts["ghost_wing"] = duplicate_object(parts["wing_carbon"], "ghost_wing")
-        decimate_object(parts["ghost_body"], 3000)
-        decimate_object(parts["ghost_wing"], 500)
+        decimate_object(parts["ghost_body"], 2500)
+        decimate_object(parts["ghost_wing"], 400)
 
         # Decimate wing & wheels
-        decimate_object(parts["wing_carbon"], 3500)
+        decimate_object(parts["wing_carbon"], 2500)
         for wname in wheel_objs:
-            decimate_object(parts[wname], 3000)
+            decimate_object(parts[wname], 2000)
 
         # Seam-based unwrap + pack_islands across all 6 textured player meshes
         wheel_list = [parts[n] for n in ("front_wheel_l", "front_wheel_r", "rear_wheel_l", "rear_wheel_r")]
@@ -571,7 +571,7 @@ def main() -> None:
             wheel_list,
             raw_albedo,
             MODELS_DIR / "elena_albedo.jpg",
-            2048,
+            1024,
             "sRGB",
             tmp_dir,
         )
@@ -581,7 +581,7 @@ def main() -> None:
             wheel_list,
             raw_mr,
             MODELS_DIR / "elena_mr.jpg",
-            1024,
+            512,
             "Non-Color",
             tmp_dir,
         )
@@ -608,8 +608,8 @@ def main() -> None:
         player_tris = sum(v for k, v in tri_counts.items() if not k.startswith("ghost_"))
         scene_tris = sum(tri_counts.values())
         print("Triangle counts:", tri_counts)
-        print(f"Player tris: {player_tris}, Scene (player + ghost) tris: {scene_tris} / 65000")
-        assert scene_tris <= 65000, f"Scene tris {scene_tris} exceeds 65000!"
+        print(f"Player tris: {player_tris}, Scene (player + ghost) tris: {scene_tris} / 45000")
+        assert scene_tris <= 45000, f"Scene tris {scene_tris} exceeds 45000!"
 
         bpy.ops.wm.save_as_mainfile(filepath=str(OUT_BLEND))
         bpy.ops.export_scene.gltf(

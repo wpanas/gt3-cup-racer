@@ -1,64 +1,32 @@
-//! Procedural and GLB-backed geometry assembly for `CarModelId::ElenaGt3Cup`.
-
-use std::collections::HashMap;
+//! GLB-backed geometry assembly for `CarModelId::ElenaGt3Cup`.
 
 use bevy::prelude::*;
 
+use super::super::super::assets::CarGlbAsset;
 use super::super::super::design::CarDesign;
-use super::super::glb_loader::{load_glb_meshes, merge_bevy_meshes};
+use super::super::glb_loader::merge_bevy_meshes;
 use super::{CarBodyMeshes, CarModelBundle, CarModelLayout, CarWheelMeshes};
 
-const EMBEDDED_ELENA_GLB: &[u8] =
-    include_bytes!("../../../../../../assets/models/elena_gt3_cup.glb");
-#[cfg(not(target_arch = "wasm32"))]
-const NATIVE_ELENA_GLB_PATH: &str = "assets/models/elena_gt3_cup.glb";
-
-fn load_elena_glb_bytes() -> Vec<u8> {
-    #[cfg(not(target_arch = "wasm32"))]
-    if let Ok(disk_bytes) = std::fs::read(NATIVE_ELENA_GLB_PATH) {
-        return disk_bytes;
-    }
-    EMBEDDED_ELENA_GLB.to_vec()
-}
-
-/// Builds the complete `ElenaGt3Cup` mesh bundle and layout metadata.
-pub fn build_elena_gt3_cup_model(
-    _front_x: f32,
-    _rear_x: f32,
-    design: &CarDesign,
-) -> CarModelBundle {
-    let bytes = load_elena_glb_bytes();
-    build_elena_gt3_cup_from_glb_bytes(&bytes, design)
-        .expect("assets/models/elena_gt3_cup.glb must parse and contain all required meshes")
-}
-
-/// Builds the outer hologram meshes for the `ElenaGt3Cup` ghost car.
-pub fn build_elena_gt3_cup_ghost(
-    _front_x: f32,
-    _rear_x: f32,
-    _design: &CarDesign,
-) -> (Mesh, Option<Mesh>, Option<Mesh>) {
-    let bytes = load_elena_glb_bytes();
-    build_elena_gt3_cup_ghost_from_glb_bytes(&bytes)
-        .expect("assets/models/elena_gt3_cup.glb must parse and contain ghost meshes")
-}
-
-fn take_required_mesh(meshes: &mut HashMap<String, Mesh>, name: &str) -> Result<Mesh, String> {
-    meshes
-        .remove(name)
+fn take_required_mesh(asset: &CarGlbAsset, name: &str) -> Result<Handle<Mesh>, String> {
+    asset
+        .meshes
+        .get(name)
+        .cloned()
         .ok_or_else(|| format!("GLB missing required mesh '{name}'"))
 }
 
-/// Builds the complete `ElenaGt3Cup` mesh bundle and layout metadata from GLB bytes.
+fn opt_mesh(asset: &CarGlbAsset, name: &str) -> Option<Handle<Mesh>> {
+    asset.meshes.get(name).cloned()
+}
+
+/// Builds the complete `ElenaGt3Cup` mesh bundle and layout metadata from a loaded `CarGlbAsset`.
 ///
 /// # Errors
-/// Returns an error if the GLB fails to parse or any required car mesh is missing.
-pub fn build_elena_gt3_cup_from_glb_bytes(
-    glb_bytes: &[u8],
+/// Returns an error if any required car mesh is missing from `asset`.
+pub fn build_elena_gt3_cup_from_asset(
+    asset: &CarGlbAsset,
     design: &CarDesign,
 ) -> Result<CarModelBundle, String> {
-    let mut meshes = load_glb_meshes(glb_bytes)?;
-
     let layout = CarModelLayout {
         wheel_radius: 0.34,
         wheel_center_y: 0.342,
@@ -76,51 +44,51 @@ pub fn build_elena_gt3_cup_from_glb_bytes(
     };
 
     let body_meshes = CarBodyMeshes {
-        body_shell: take_required_mesh(&mut meshes, "body_shell")?,
-        underbody: meshes.remove("underbody"),
-        arch_lips: meshes.remove("arch_lips"),
-        greenhouse_glass: meshes.remove("greenhouse_glass"),
+        body_shell: take_required_mesh(asset, "body_shell")?,
+        underbody: opt_mesh(asset, "underbody"),
+        arch_lips: opt_mesh(asset, "arch_lips"),
+        greenhouse_glass: opt_mesh(asset, "greenhouse_glass"),
         roof_and_pillars: None,
         roof_stripe: None,
-        window_trim: meshes.remove("window_trim"),
-        aero_carbon_kit: meshes.remove("aero_carbon_kit"),
-        mirror_caps: meshes.remove("mirror_caps"),
-        exhaust_tips: meshes.remove("exhaust_tips"),
-        wing_carbon: meshes.remove("wing_carbon"),
-        wing_endplates: meshes.remove("wing_endplates"),
+        window_trim: opt_mesh(asset, "window_trim"),
+        aero_carbon_kit: opt_mesh(asset, "aero_carbon_kit"),
+        mirror_caps: opt_mesh(asset, "mirror_caps"),
+        exhaust_tips: opt_mesh(asset, "exhaust_tips"),
+        wing_carbon: opt_mesh(asset, "wing_carbon"),
+        wing_endplates: opt_mesh(asset, "wing_endplates"),
         headlight_housings: design
             .lights
             .headlights_enabled
-            .then(|| meshes.remove("headlight_housings"))
+            .then(|| opt_mesh(asset, "headlight_housings"))
             .flatten(),
         headlight_lenses: design
             .lights
             .headlights_enabled
-            .then(|| meshes.remove("headlight_lenses"))
+            .then(|| opt_mesh(asset, "headlight_lenses"))
             .flatten(),
-        rear_light_panel: meshes.remove("rear_light_panel"),
-        brake_lights: take_required_mesh(&mut meshes, "brake_lights")?,
+        rear_light_panel: opt_mesh(asset, "rear_light_panel"),
+        brake_lights: take_required_mesh(asset, "brake_lights")?,
     };
 
     let wheel_meshes = CarWheelMeshes {
-        front_wheel_l: Some(take_required_mesh(&mut meshes, "front_wheel_l")?),
-        front_wheel_r: Some(take_required_mesh(&mut meshes, "front_wheel_r")?),
-        rear_wheel_l: Some(take_required_mesh(&mut meshes, "rear_wheel_l")?),
-        rear_wheel_r: Some(take_required_mesh(&mut meshes, "rear_wheel_r")?),
-        front_tire: meshes.remove("front_tire"),
-        rear_tire: meshes.remove("rear_tire"),
-        front_rim_l: meshes.remove("front_rim_l"),
-        front_rim_r: meshes.remove("front_rim_r"),
-        rear_rim_l: meshes.remove("rear_rim_l"),
-        rear_rim_r: meshes.remove("rear_rim_r"),
-        front_lock_l: meshes.remove("front_lock_l"),
-        front_lock_r: meshes.remove("front_lock_r"),
-        rear_lock_l: meshes.remove("rear_lock_l"),
-        rear_lock_r: meshes.remove("rear_lock_r"),
-        rotor_l: meshes.remove("rotor_l"),
-        rotor_r: meshes.remove("rotor_r"),
-        caliper_l: meshes.remove("caliper_l"),
-        caliper_r: meshes.remove("caliper_r"),
+        front_wheel_l: Some(take_required_mesh(asset, "front_wheel_l")?),
+        front_wheel_r: Some(take_required_mesh(asset, "front_wheel_r")?),
+        rear_wheel_l: Some(take_required_mesh(asset, "rear_wheel_l")?),
+        rear_wheel_r: Some(take_required_mesh(asset, "rear_wheel_r")?),
+        front_tire: opt_mesh(asset, "front_tire"),
+        rear_tire: opt_mesh(asset, "rear_tire"),
+        front_rim_l: opt_mesh(asset, "front_rim_l"),
+        front_rim_r: opt_mesh(asset, "front_rim_r"),
+        rear_rim_l: opt_mesh(asset, "rear_rim_l"),
+        rear_rim_r: opt_mesh(asset, "rear_rim_r"),
+        front_lock_l: opt_mesh(asset, "front_lock_l"),
+        front_lock_r: opt_mesh(asset, "front_lock_r"),
+        rear_lock_l: opt_mesh(asset, "rear_lock_l"),
+        rear_lock_r: opt_mesh(asset, "rear_lock_r"),
+        rotor_l: opt_mesh(asset, "rotor_l"),
+        rotor_r: opt_mesh(asset, "rotor_r"),
+        caliper_l: opt_mesh(asset, "caliper_l"),
+        caliper_r: opt_mesh(asset, "caliper_r"),
     };
 
     Ok(CarModelBundle {
@@ -130,27 +98,31 @@ pub fn build_elena_gt3_cup_from_glb_bytes(
     })
 }
 
-/// Builds the outer hologram meshes for the `ElenaGt3Cup` ghost car from GLB bytes.
+/// Builds the outer hologram mesh handles for the `ElenaGt3Cup` ghost car from `CarGlbAsset`.
 ///
 /// # Errors
-/// Returns an error if the GLB fails to parse or required ghost meshes are missing.
-pub fn build_elena_gt3_cup_ghost_from_glb_bytes(
-    glb_bytes: &[u8],
-) -> Result<(Mesh, Option<Mesh>, Option<Mesh>), String> {
-    let mut meshes = load_glb_meshes(glb_bytes)?;
-    let body_mesh = match meshes.remove("ghost_body") {
+/// Returns an error if required ghost meshes are missing.
+pub fn build_elena_gt3_cup_ghost_from_asset(
+    asset: &CarGlbAsset,
+    meshes: &mut Assets<Mesh>,
+) -> Result<(Handle<Mesh>, Option<Handle<Mesh>>, Option<Handle<Mesh>>), String> {
+    let body_mesh = match opt_mesh(asset, "ghost_body") {
         Some(gb) => gb,
-        None => take_required_mesh(&mut meshes, "body_shell")?,
+        None => take_required_mesh(asset, "body_shell")?,
     };
-    let glass = meshes.remove("greenhouse_glass");
-    let wing = if let Some(gw) = meshes.remove("ghost_wing") {
+    let glass = opt_mesh(asset, "greenhouse_glass");
+    let wing = if let Some(gw) = opt_mesh(asset, "ghost_wing") {
         Some(gw)
     } else {
-        match (meshes.get("wing_carbon"), meshes.get("wing_endplates")) {
-            (Some(wc), Some(we)) => Some(merge_bevy_meshes(&[wc, we])),
-            (Some(wc), None) => Some(wc.clone()),
-            (None, Some(we)) => Some(we.clone()),
-            (None, None) => None,
+        match (
+            asset.meshes.get("wing_carbon").and_then(|h| meshes.get(h)),
+            asset
+                .meshes
+                .get("wing_endplates")
+                .and_then(|h| meshes.get(h)),
+        ) {
+            (Some(wc), Some(we)) => Some(meshes.add(merge_bevy_meshes(&[wc, we]))),
+            _ => opt_mesh(asset, "wing_carbon").or_else(|| opt_mesh(asset, "wing_endplates")),
         }
     };
     Ok((body_mesh, glass, wing))
@@ -211,26 +183,24 @@ mod tests {
     #[test]
     fn builds_elena_bundle_and_ghost_from_synthetic_glb() {
         let glb = synthetic_elena_glb();
+        let mut meshes = Assets::<Mesh>::default();
+        let asset = CarGlbAsset::from_glb_bytes_with(&glb, |_, m| meshes.add(m)).expect("asset");
         let mut design = CarDesign::default();
-        let bundle = build_elena_gt3_cup_from_glb_bytes(&glb, &design).expect("bundle");
+        let bundle = build_elena_gt3_cup_from_asset(&asset, &design).expect("bundle");
         assert!(bundle.body.roof_and_pillars.is_none());
         assert!(bundle.body.wing_carbon.is_some());
         assert!(bundle.wheels.front_wheel_l.is_some());
         assert_eq!(bundle.layout.exhaust_flame_z_offsets, vec![-0.44, 0.44]);
 
         design.lights.headlights_enabled = false;
-        let bundle_no_lights = build_elena_gt3_cup_from_glb_bytes(&glb, &design).expect("bundle");
+        let bundle_no_lights = build_elena_gt3_cup_from_asset(&asset, &design).expect("bundle");
         assert!(bundle_no_lights.body.headlight_housings.is_none());
         assert!(bundle_no_lights.body.headlight_lenses.is_none());
 
         let (_, ghost_glass, ghost_wing) =
-            build_elena_gt3_cup_ghost_from_glb_bytes(&glb).expect("ghost");
+            build_elena_gt3_cup_ghost_from_asset(&asset, &mut meshes).expect("ghost");
         assert!(ghost_glass.is_none());
         assert!(ghost_wing.is_some());
-
-        let (g_body, _, g_wing) = build_elena_gt3_cup_ghost(1.3, -1.1, &design);
-        assert!(g_body.count_vertices() > 100);
-        assert!(g_wing.is_some());
 
         let min_glb = pack_glb(
             r#"{
@@ -244,8 +214,17 @@ mod tests {
             }"#,
             &[0u8; 36],
         );
+        let min_asset =
+            CarGlbAsset::from_glb_bytes_with(&min_glb, |_, m| meshes.add(m)).expect("min_asset");
         let (_, _, merged_wing) =
-            build_elena_gt3_cup_ghost_from_glb_bytes(&min_glb).expect("merged ghost");
-        assert_eq!(merged_wing.expect("wing").count_vertices(), 6);
+            build_elena_gt3_cup_ghost_from_asset(&min_asset, &mut meshes).expect("merged ghost");
+        let merged_handle = merged_wing.expect("wing");
+        assert_eq!(
+            meshes
+                .get(&merged_handle)
+                .expect("merged mesh")
+                .count_vertices(),
+            6
+        );
     }
 }

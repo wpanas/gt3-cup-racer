@@ -117,6 +117,7 @@ pub fn configure_scene_resources(
 /// Registers world spawning and visual/HUD synchronization systems.
 pub fn add_world_and_sync_systems(app: &mut App) {
     app.add_plugins((
+        car_mesh::CarAssetPlugin,
         wet_asphalt::WetAsphaltPlugin,
         volumetric_beam::VolumetricBeamPlugin,
         coastal_sea::CoastalSeaPlugin,
@@ -129,6 +130,7 @@ pub fn add_world_and_sync_systems(app: &mut App) {
 /// Registers staged world loading and gameplay-gated visual/HUD synchronization systems.
 pub fn add_staged_world_and_sync_systems(app: &mut App) {
     app.add_plugins((
+        car_mesh::CarAssetPlugin,
         wet_asphalt::WetAsphaltPlugin,
         volumetric_beam::VolumetricBeamPlugin,
         coastal_sea::CoastalSeaPlugin,
@@ -230,6 +232,8 @@ pub fn setup_world(
         ResMut<Assets<coastal_sea::CoastalSeaMaterial>>,
     ),
     mut images: ResMut<Assets<Image>>,
+    car_glbs: ResMut<Assets<car_mesh::CarGlbAsset>>,
+    car_assets: ResMut<car_mesh::CarModelAssets>,
     session: Res<SimSessionResource>,
     preset: Res<camera::CameraPreset>,
     active_atmosphere: Res<atmosphere::ActiveAtmosphere>,
@@ -260,23 +264,43 @@ pub fn setup_world(
         &profile,
     );
     props::spawn_track_props(&mut commands, &mut meshes, &mut materials, &session.0.props);
-    car_mesh::spawn_player_car_with_atmosphere(
-        &mut commands,
+    #[cfg(not(target_arch = "wasm32"))]
+    let (mut car_glbs, mut car_assets) = (car_glbs, car_assets);
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Err(err) = car_assets.ensure_loaded_sync(
+        car_design.design.model,
         &mut meshes,
-        &mut materials,
+        &mut car_glbs,
         &mut images,
-        &session.0.params,
-        &car_design.design,
-        profile.car_headlights_enabled,
-    );
-    car_mesh::spawn_ghost_car_with_design(
-        &mut commands,
-        &mut meshes,
-        &mut materials,
-        &mut images,
-        &session.0.params,
-        &car_design.design,
-    );
+    ) {
+        error!("[setup_world] Failed to load car assets: {err}");
+    }
+    if let Some(loaded) = car_assets.try_get(car_design.design.model, &car_glbs, &images) {
+        car_mesh::spawn_player_car_with_atmosphere(
+            &mut commands,
+            &mut meshes,
+            &mut materials,
+            &mut images,
+            &session.0.params,
+            &car_design.design,
+            &loaded,
+            profile.car_headlights_enabled,
+        );
+        car_mesh::spawn_ghost_car_with_design(
+            &mut commands,
+            &mut meshes,
+            &mut materials,
+            &mut images,
+            &session.0.params,
+            &car_design.design,
+            &loaded,
+        );
+    } else {
+        error!(
+            "[setup_world] Car assets not ready for {:?}",
+            car_design.design.model
+        );
+    }
     hud::spawn_hud(&mut commands, &session.0.track, &mut images);
     #[cfg(feature = "dev-tools")]
     dev_presets::spawn_dev_preset_hud(&mut commands, &dev_presets);

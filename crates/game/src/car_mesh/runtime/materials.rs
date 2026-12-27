@@ -2,36 +2,9 @@
 
 use bevy::{
     asset::RenderAssetUsages,
-    image::{CompressedImageFormats, ImageSampler, ImageType},
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
-
-const EMBEDDED_ALBEDO_JPG: &[u8] = include_bytes!("../../../../../assets/models/elena_albedo.jpg");
-const EMBEDDED_MR_JPG: &[u8] = include_bytes!("../../../../../assets/models/elena_mr.jpg");
-
-fn load_embedded_or_disk_jpg(disk_path: &str, embedded: &[u8], is_srgb: bool) -> Image {
-    #[cfg(not(target_arch = "wasm32"))]
-    let bytes = std::fs::read(disk_path).unwrap_or_else(|_| embedded.to_vec());
-    #[cfg(target_arch = "wasm32")]
-    let bytes = {
-        let _ = disk_path;
-        embedded
-    };
-
-    Image::from_buffer(
-        #[cfg(not(target_arch = "wasm32"))]
-        &bytes,
-        #[cfg(target_arch = "wasm32")]
-        bytes,
-        ImageType::Extension("jpg"),
-        CompressedImageFormats::NONE,
-        is_srgb,
-        ImageSampler::default(),
-        RenderAssetUsages::RENDER_WORLD,
-    )
-    .expect("embedded car PBR JPEG must decode")
-}
 
 use super::super::design::{CarDesign, MaterialDesign};
 
@@ -277,18 +250,9 @@ fn build_headlight_material(
 
 fn build_meshy_pbr_material(
     materials: &mut Assets<StandardMaterial>,
-    images: &mut Assets<Image>,
+    albedo_tex: Handle<Image>,
+    mr_tex: Handle<Image>,
 ) -> Handle<StandardMaterial> {
-    let albedo_tex = images.add(load_embedded_or_disk_jpg(
-        "assets/models/elena_albedo.jpg",
-        EMBEDDED_ALBEDO_JPG,
-        true,
-    ));
-    let mr_tex = images.add(load_embedded_or_disk_jpg(
-        "assets/models/elena_mr.jpg",
-        EMBEDDED_MR_JPG,
-        false,
-    ));
     materials.add(StandardMaterial {
         base_color: Color::WHITE,
         base_color_texture: Some(albedo_tex),
@@ -307,6 +271,8 @@ impl CarMaterialPalette {
         images: &mut Assets<Image>,
         design: &CarDesign,
         headlights_on: bool,
+        albedo_tex: Handle<Image>,
+        mr_tex: Handle<Image>,
     ) -> Self {
         let mat_cfg = &design.materials;
         let light_cfg = &design.lights;
@@ -323,7 +289,7 @@ impl CarMaterialPalette {
         let bc = light_cfg.brake_on_color;
         let hc = light_cfg.headlight_color;
 
-        let meshy_pbr = build_meshy_pbr_material(materials, images);
+        let meshy_pbr = build_meshy_pbr_material(materials, albedo_tex, mr_tex);
 
         Self {
             meshy_pbr,
@@ -486,8 +452,11 @@ mod tests {
     fn material_palette_builds_configured_paints_and_brake_lens() {
         let mut materials = Assets::<StandardMaterial>::default();
         let mut images = Assets::<Image>::default();
+        let albedo = images.add(Image::default());
+        let mr = images.add(Image::default());
         let design = CarDesign::default();
-        let palette = CarMaterialPalette::build(&mut materials, &mut images, &design, true);
+        let palette =
+            CarMaterialPalette::build(&mut materials, &mut images, &design, true, albedo, mr);
 
         let body_mat = materials
             .get(&palette.meshy_pbr)

@@ -10,6 +10,13 @@ pub use look::{LightDesign, LiveryDesign, MaterialDesign};
 pub const DEFAULT_CAR_DESIGN_PATH: &str = "assets/car_design.json";
 pub const EMBEDDED_CAR_DESIGN_JSON: &str = include_str!("../../../../../assets/car_design.json");
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CarModelAssetPaths {
+    pub glb: &'static str,
+    pub albedo: &'static str,
+    pub mr: &'static str,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CarModelId {
@@ -18,6 +25,17 @@ pub enum CarModelId {
 }
 
 impl CarModelId {
+    /// Returns the asset-relative paths for this model's GLB and PBR textures.
+    pub fn asset_paths(self) -> CarModelAssetPaths {
+        match self {
+            Self::ElenaGt3Cup => CarModelAssetPaths {
+                glb: "models/elena_gt3_cup.glb",
+                albedo: "models/elena_albedo.jpg",
+                mr: "models/elena_mr.jpg",
+            },
+        }
+    }
+
     /// Returns the stable `snake_case` identifier used in JSON specs.
     pub fn id_str(self) -> &'static str {
         match self {
