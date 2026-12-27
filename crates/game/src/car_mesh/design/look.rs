@@ -39,11 +39,11 @@ impl Default for LightDesign {
             rear_light_bar_thickness: 0.028,
             rear_corner_clusters_enabled: true,
             wing_brake_light_enabled: true,
-            brake_off_color: [0.16, 0.015, 0.015],
-            brake_off_emissive: [0.05, 0.0, 0.0],
+            brake_off_color: [0.42, 0.03, 0.025],
+            brake_off_emissive: [1.1, 0.03, 0.02],
             brake_on_color: [1.0, 0.10, 0.08],
             brake_on_emissive: [14.0, 0.55, 0.35],
-            brake_glow_intensity: 420_000.0,
+            brake_glow_intensity: 12_000.0,
         }
     }
 }
@@ -133,7 +133,7 @@ impl Default for MaterialDesign {
             glass_roughness: 0.04,
             tire_color: [0.07, 0.07, 0.08],
             tire_roughness: 0.86,
-            rim_color: [0.32, 0.34, 0.38],
+            rim_color: [0.22, 0.24, 0.28],
             rim_metallic: 0.85,
             rim_roughness: 0.26,
             center_lock_color: [0.82, 0.84, 0.88],
@@ -212,7 +212,7 @@ impl Default for LiveryDesign {
             front_wrap_u: 0.78,
             nose_grille_tint_enabled: true,
             deck_vent_tint_enabled: true,
-            beltline_stripe_enabled: true,
+            beltline_stripe_enabled: false,
             beltline_stripe_half_w: 0.014,
             wedge_pinstripe_enabled: true,
             wedge_pinstripe_half_w: 0.012,

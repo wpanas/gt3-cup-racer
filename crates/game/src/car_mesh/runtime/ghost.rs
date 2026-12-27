@@ -93,13 +93,15 @@ pub fn spawn_ghost_car_with_design(
                         NotShadowCaster,
                         NotShadowReceiver,
                     ));
-                    body.spawn((
-                        Mesh3d(meshes.add(glass_mesh)),
-                        MeshMaterial3d(ghost_mat),
-                        Transform::default(),
-                        NotShadowCaster,
-                        NotShadowReceiver,
-                    ));
+                    if let Some(glass_mesh) = glass_mesh {
+                        body.spawn((
+                            Mesh3d(meshes.add(glass_mesh)),
+                            MeshMaterial3d(ghost_mat),
+                            Transform::default(),
+                            NotShadowCaster,
+                            NotShadowReceiver,
+                        ));
+                    }
                     if let Some(wing_mesh) = wing_mesh {
                         body.spawn((
                             Mesh3d(meshes.add(wing_mesh)),
@@ -146,6 +148,10 @@ mod tests {
         let children = tilt_children
             .single(&world)
             .expect("single GhostCarTilt entity");
-        assert_eq!(children.len(), 3, "expected body + glass + wing");
+        assert!(
+            children.len() >= 2,
+            "expected at least body + wing on GhostCarTilt, got {}",
+            children.len()
+        );
     }
 }

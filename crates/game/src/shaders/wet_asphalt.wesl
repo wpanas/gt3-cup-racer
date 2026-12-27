@@ -28,21 +28,24 @@ struct WetAsphaltUniform {
 var<uniform> wet_uniform: WetAsphaltUniform;
 
 fn headlight_puddle_streak(local_fwd: f32, local_right: f32, lane_offset: f32) -> f32 {
-    let fwd_t = clamp((local_fwd - 1.2) / 30.0, 0.0, 1.0);
-    let fwd_mask = smoothstep(0.5, 2.6, local_fwd) * pow(1.0 - fwd_t, 1.35);
+    let fwd_t = clamp((local_fwd - 2.15) / 28.0, 0.0, 1.0);
+    let fwd_mask = smoothstep(2.05, 2.95, local_fwd) * pow(1.0 - fwd_t, 1.35);
     let beam_half = 0.24 + fwd_t * 1.45;
     let lat_d = abs(local_right - lane_offset) / beam_half;
     let lat_mask = exp(-lat_d * lat_d * 2.4);
     return fwd_mask * lat_mask;
 }
 
-fn taillight_puddle_streak(local_fwd: f32, local_right: f32, lane_offset: f32) -> f32 {
+fn taillight_bar_puddle_streak(local_fwd: f32, local_right: f32, car_braking: f32) -> f32 {
     let back_d = -local_fwd;
-    let back_t = clamp((back_d - 1.2) / 18.5, 0.0, 1.0);
-    let back_mask = smoothstep(0.6, 2.0, back_d) * pow(1.0 - back_t, 1.45);
-    let beam_half = 0.30 + back_t * 1.25;
-    let lat_d = abs(local_right - lane_offset) / beam_half;
-    let lat_mask = exp(-lat_d * lat_d * 2.2);
+    let streak_len = mix(4.2, 13.5, car_braking);
+    let back_t = clamp((back_d - 2.05) / streak_len, 0.0, 1.0);
+    let falloff_exp = mix(2.2, 1.45, car_braking);
+    let back_mask = smoothstep(1.95, 2.75, back_d) * pow(1.0 - back_t, falloff_exp);
+    let bar_half = 0.68;
+    let edge_d = max(abs(local_right) - bar_half, 0.0);
+    let spread = mix(0.18, 0.24, car_braking) + back_t * mix(0.55, 1.10, car_braking);
+    let lat_mask = exp(-(edge_d / spread) * (edge_d / spread) * 2.2);
     return back_mask * lat_mask;
 }
 
@@ -177,15 +180,14 @@ fn fragment(
 
         let head_refl = headlight_puddle_streak(c_fwd, c_right, -0.64)
             + headlight_puddle_streak(c_fwd, c_right, 0.64);
-        let tail_refl = taillight_puddle_streak(c_fwd, c_right, -0.66)
-            + taillight_puddle_streak(c_fwd, c_right, 0.66);
+        let tail_refl = taillight_bar_puddle_streak(c_fwd, c_right, car_braking);
 
         let head_color = vec3<f32>(1.20, 1.38, 1.75)
             * head_refl
             * refl_surface
             * 1.15
             * headlight_refl_strength;
-        let brake_boost = mix(0.65, 2.35, car_braking);
+        let brake_boost = mix(0.14, 1.85, car_braking);
         let tail_color = vec3<f32>(1.75, 0.14, 0.10)
             * tail_refl
             * refl_surface

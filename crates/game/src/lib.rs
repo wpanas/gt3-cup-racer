@@ -386,7 +386,7 @@ pub fn sync_player_car_system(
         Query<(&mut Transform, &car_mesh::FrontWheelPivot)>,
         Query<(&mut Transform, &mut car_mesh::WheelSpin)>,
         Query<&mut PointLight, With<car_mesh::BrakeGlowLight>>,
-        Query<&mut Transform, With<car_mesh::BrakeGlowDecal>>,
+        Query<(&mut Transform, &mut Visibility), With<car_mesh::BrakeGlowDecal>>,
         Query<&mut Transform, With<car_mesh::ExhaustFlame>>,
     )>,
     mut materials: ResMut<Assets<StandardMaterial>>,

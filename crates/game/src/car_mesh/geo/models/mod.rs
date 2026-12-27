@@ -1,7 +1,6 @@
 //! Per-model car geometry builders and `CarModelId` dispatch.
 
 pub mod elena_gt3_cup;
-pub mod spec;
 
 use bevy::prelude::*;
 
@@ -26,12 +25,12 @@ pub struct CarModelLayout {
 
 pub struct CarBodyMeshes {
     pub body_shell: Mesh,
-    pub underbody: Mesh,
+    pub underbody: Option<Mesh>,
     pub arch_lips: Option<Mesh>,
-    pub greenhouse_glass: Mesh,
-    pub roof_and_pillars: Mesh,
+    pub greenhouse_glass: Option<Mesh>,
+    pub roof_and_pillars: Option<Mesh>,
     pub roof_stripe: Option<Mesh>,
-    pub window_trim: Mesh,
+    pub window_trim: Option<Mesh>,
     pub aero_carbon_kit: Option<Mesh>,
     pub mirror_caps: Option<Mesh>,
     pub exhaust_tips: Option<Mesh>,
@@ -39,25 +38,29 @@ pub struct CarBodyMeshes {
     pub wing_endplates: Option<Mesh>,
     pub headlight_housings: Option<Mesh>,
     pub headlight_lenses: Option<Mesh>,
-    pub rear_light_panel: Mesh,
+    pub rear_light_panel: Option<Mesh>,
     pub brake_lights: Mesh,
 }
 
 pub struct CarWheelMeshes {
-    pub front_tire: Mesh,
-    pub rear_tire: Mesh,
-    pub front_rim_l: Mesh,
-    pub front_rim_r: Mesh,
-    pub rear_rim_l: Mesh,
-    pub rear_rim_r: Mesh,
-    pub front_lock_l: Mesh,
-    pub front_lock_r: Mesh,
-    pub rear_lock_l: Mesh,
-    pub rear_lock_r: Mesh,
-    pub rotor_l: Mesh,
-    pub rotor_r: Mesh,
-    pub caliper_l: Mesh,
-    pub caliper_r: Mesh,
+    pub front_wheel_l: Option<Mesh>,
+    pub front_wheel_r: Option<Mesh>,
+    pub rear_wheel_l: Option<Mesh>,
+    pub rear_wheel_r: Option<Mesh>,
+    pub front_tire: Option<Mesh>,
+    pub rear_tire: Option<Mesh>,
+    pub front_rim_l: Option<Mesh>,
+    pub front_rim_r: Option<Mesh>,
+    pub rear_rim_l: Option<Mesh>,
+    pub rear_rim_r: Option<Mesh>,
+    pub front_lock_l: Option<Mesh>,
+    pub front_lock_r: Option<Mesh>,
+    pub rear_lock_l: Option<Mesh>,
+    pub rear_lock_r: Option<Mesh>,
+    pub rotor_l: Option<Mesh>,
+    pub rotor_r: Option<Mesh>,
+    pub caliper_l: Option<Mesh>,
+    pub caliper_r: Option<Mesh>,
 }
 
 pub struct CarModelBundle {
@@ -75,12 +78,12 @@ pub fn build_car_model(front_x: f32, rear_x: f32, design: &CarDesign) -> CarMode
     }
 }
 
-/// Builds the outer hologram meshes for the ghost car (`body`, `greenhouse`, `Option<wing>`).
+/// Builds the outer hologram meshes for the ghost car (`body`, `Option<greenhouse>`, `Option<wing>`).
 pub fn build_ghost_meshes_with_design(
     front_x: f32,
     rear_x: f32,
     design: &CarDesign,
-) -> (Mesh, Mesh, Option<Mesh>) {
+) -> (Mesh, Option<Mesh>, Option<Mesh>) {
     match design.model {
         CarModelId::ElenaGt3Cup => {
             elena_gt3_cup::build_elena_gt3_cup_ghost(front_x, rear_x, design)

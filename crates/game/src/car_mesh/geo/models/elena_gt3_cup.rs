@@ -1,126 +1,251 @@
-//! Procedural geometry assembly for `CarModelId::ElenaGt3Cup`.
+//! Procedural and GLB-backed geometry assembly for `CarModelId::ElenaGt3Cup`.
+
+use std::collections::HashMap;
 
 use bevy::prelude::*;
 
 use super::super::super::design::CarDesign;
-use super::super::mesh_builder::merge_meshes;
-use super::super::{aero, body, cabin, lights, wheels};
-use super::spec::CarModelSpec;
+use super::super::glb_loader::{load_glb_meshes, merge_bevy_meshes};
 use super::{CarBodyMeshes, CarModelBundle, CarModelLayout, CarWheelMeshes};
 
-/// Builds the complete `ElenaGt3Cup` mesh bundle and layout metadata.
-pub fn build_elena_gt3_cup_model(front_x: f32, rear_x: f32, design: &CarDesign) -> CarModelBundle {
-    let spec = CarModelSpec::elena_gt3_cup();
-    let b = &spec.body;
-    let c = &spec.cabin;
-    let a = &spec.aero;
-    let w = &spec.wheels;
+const EMBEDDED_ELENA_GLB: &[u8] =
+    include_bytes!("../../../../../../assets/models/elena_gt3_cup.glb");
+#[cfg(not(target_arch = "wasm32"))]
+const NATIVE_ELENA_GLB_PATH: &str = "assets/models/elena_gt3_cup.glb";
 
-    let has_aero_kit = a.splitter_enabled
-        || a.dive_planes_enabled
-        || a.side_skirts_enabled
-        || a.diffuser_enabled
-        || a.quarter_intakes_enabled
-        || a.mirrors_enabled;
-
-    let layout = CarModelLayout {
-        wheel_radius: w.radius,
-        wheel_center_y: b.wheel_center_y,
-        front_half_track: w.front_half_track,
-        rear_half_track: w.rear_half_track,
-        brake_decal_x: -2.92,
-        brake_light_x: -2.35,
-        headlight_origin_x: 1.84,
-        headlight_origin_y: 0.61,
-        headlight_z: design.lights.headlight_z,
-        exhaust_flame_x: -1.96,
-        exhaust_flame_y: 0.195,
-        exhaust_flame_z_offsets: if a.exhaust_tips_enabled {
-            vec![-a.exhaust_spacing, a.exhaust_spacing]
-        } else {
-            Vec::new()
-        },
-        calipers_enabled: w.calipers_enabled,
-    };
-
-    let body_meshes = CarBodyMeshes {
-        body_shell: body::build_body_shell_with_spec(front_x, rear_x, b),
-        underbody: body::build_underbody_and_wheel_wells_with_spec(front_x, rear_x, b),
-        arch_lips: b
-            .arch_lips_enabled
-            .then(|| body::build_fender_arch_lips_with_spec(front_x, rear_x, b)),
-        greenhouse_glass: cabin::build_greenhouse_glass_with_spec(b, c),
-        roof_and_pillars: cabin::build_roof_and_pillars_with_spec(b, c),
-        roof_stripe: c
-            .roof_stripe_enabled
-            .then(|| cabin::build_roof_center_stripe_with_spec(b, c)),
-        window_trim: cabin::build_window_trim_and_louvers_with_spec(b, c),
-        aero_carbon_kit: has_aero_kit
-            .then(|| aero::build_aero_carbon_kit_with_spec(front_x, rear_x, &spec)),
-        mirror_caps: a
-            .mirrors_enabled
-            .then(|| aero::build_side_mirror_caps_with_spec(b, c)),
-        exhaust_tips: a
-            .exhaust_tips_enabled
-            .then(|| aero::build_exhaust_tips_with_spec(b, a)),
-        wing_carbon: a
-            .wing_enabled
-            .then(|| aero::build_swan_neck_wing_carbon_with_spec(a)),
-        wing_endplates: (a.wing_enabled && a.wing_endplates_enabled)
-            .then(|| aero::build_wing_endplates_with_spec(a)),
-        headlight_housings: design
-            .lights
-            .headlights_enabled
-            .then(|| lights::build_headlight_housings_with_spec(b, &design.lights)),
-        headlight_lenses: design
-            .lights
-            .headlights_enabled
-            .then(|| lights::build_headlight_lenses_with_spec(b, &design.lights)),
-        rear_light_panel: lights::build_rear_light_panel_with_spec(b),
-        brake_lights: lights::build_brake_lights_mesh_with_spec(b, a, &design.lights),
-    };
-
-    let wheel_meshes = CarWheelMeshes {
-        front_tire: wheels::build_tire_mesh(w.radius, w.front_width),
-        rear_tire: wheels::build_tire_mesh(w.radius, w.rear_width),
-        front_rim_l: wheels::build_rim_mesh_from_spec(w.front_width, false, w),
-        front_rim_r: wheels::build_rim_mesh_from_spec(w.front_width, true, w),
-        rear_rim_l: wheels::build_rim_mesh_from_spec(w.rear_width, false, w),
-        rear_rim_r: wheels::build_rim_mesh_from_spec(w.rear_width, true, w),
-        front_lock_l: wheels::build_center_lock_mesh_from_spec(w.front_width, false, w),
-        front_lock_r: wheels::build_center_lock_mesh_from_spec(w.front_width, true, w),
-        rear_lock_l: wheels::build_center_lock_mesh_from_spec(w.rear_width, false, w),
-        rear_lock_r: wheels::build_center_lock_mesh_from_spec(w.rear_width, true, w),
-        rotor_l: wheels::build_brake_rotor_mesh_from_spec(false, w),
-        rotor_r: wheels::build_brake_rotor_mesh_from_spec(true, w),
-        caliper_l: wheels::build_brake_caliper_mesh_from_spec(false, w),
-        caliper_r: wheels::build_brake_caliper_mesh_from_spec(true, w),
-    };
-
-    CarModelBundle {
-        layout,
-        body: body_meshes,
-        wheels: wheel_meshes,
+fn load_elena_glb_bytes() -> Vec<u8> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Ok(disk_bytes) = std::fs::read(NATIVE_ELENA_GLB_PATH) {
+        return disk_bytes;
     }
+    EMBEDDED_ELENA_GLB.to_vec()
+}
+
+/// Builds the complete `ElenaGt3Cup` mesh bundle and layout metadata.
+pub fn build_elena_gt3_cup_model(
+    _front_x: f32,
+    _rear_x: f32,
+    design: &CarDesign,
+) -> CarModelBundle {
+    let bytes = load_elena_glb_bytes();
+    build_elena_gt3_cup_from_glb_bytes(&bytes, design)
+        .expect("assets/models/elena_gt3_cup.glb must parse and contain all required meshes")
 }
 
 /// Builds the outer hologram meshes for the `ElenaGt3Cup` ghost car.
 pub fn build_elena_gt3_cup_ghost(
-    front_x: f32,
-    rear_x: f32,
+    _front_x: f32,
+    _rear_x: f32,
     _design: &CarDesign,
-) -> (Mesh, Mesh, Option<Mesh>) {
-    let spec = CarModelSpec::elena_gt3_cup();
-    let body_mesh = body::build_body_shell_with_spec(front_x, rear_x, &spec.body);
-    let glass = cabin::build_greenhouse_glass_with_spec(&spec.body, &spec.cabin);
-    let wing = if spec.aero.wing_enabled {
-        let mut wing_parts = vec![aero::build_swan_neck_wing_carbon_with_spec(&spec.aero)];
-        if spec.aero.wing_endplates_enabled {
-            wing_parts.push(aero::build_wing_endplates_with_spec(&spec.aero));
-        }
-        Some(merge_meshes(&wing_parts))
-    } else {
-        None
+) -> (Mesh, Option<Mesh>, Option<Mesh>) {
+    let bytes = load_elena_glb_bytes();
+    build_elena_gt3_cup_ghost_from_glb_bytes(&bytes)
+        .expect("assets/models/elena_gt3_cup.glb must parse and contain ghost meshes")
+}
+
+fn take_required_mesh(meshes: &mut HashMap<String, Mesh>, name: &str) -> Result<Mesh, String> {
+    meshes
+        .remove(name)
+        .ok_or_else(|| format!("GLB missing required mesh '{name}'"))
+}
+
+/// Builds the complete `ElenaGt3Cup` mesh bundle and layout metadata from GLB bytes.
+///
+/// # Errors
+/// Returns an error if the GLB fails to parse or any required car mesh is missing.
+pub fn build_elena_gt3_cup_from_glb_bytes(
+    glb_bytes: &[u8],
+    design: &CarDesign,
+) -> Result<CarModelBundle, String> {
+    let mut meshes = load_glb_meshes(glb_bytes)?;
+
+    let layout = CarModelLayout {
+        wheel_radius: 0.34,
+        wheel_center_y: 0.342,
+        front_half_track: 0.786,
+        rear_half_track: 0.795,
+        brake_decal_x: -3.55,
+        brake_light_x: -2.42,
+        headlight_origin_x: 2.18,
+        headlight_origin_y: 0.57,
+        headlight_z: design.lights.headlight_z,
+        exhaust_flame_x: -2.12,
+        exhaust_flame_y: 0.21,
+        exhaust_flame_z_offsets: vec![-0.44, 0.44],
+        calipers_enabled: false,
     };
-    (body_mesh, glass, wing)
+
+    let body_meshes = CarBodyMeshes {
+        body_shell: take_required_mesh(&mut meshes, "body_shell")?,
+        underbody: meshes.remove("underbody"),
+        arch_lips: meshes.remove("arch_lips"),
+        greenhouse_glass: meshes.remove("greenhouse_glass"),
+        roof_and_pillars: None,
+        roof_stripe: None,
+        window_trim: meshes.remove("window_trim"),
+        aero_carbon_kit: meshes.remove("aero_carbon_kit"),
+        mirror_caps: meshes.remove("mirror_caps"),
+        exhaust_tips: meshes.remove("exhaust_tips"),
+        wing_carbon: meshes.remove("wing_carbon"),
+        wing_endplates: meshes.remove("wing_endplates"),
+        headlight_housings: design
+            .lights
+            .headlights_enabled
+            .then(|| meshes.remove("headlight_housings"))
+            .flatten(),
+        headlight_lenses: design
+            .lights
+            .headlights_enabled
+            .then(|| meshes.remove("headlight_lenses"))
+            .flatten(),
+        rear_light_panel: meshes.remove("rear_light_panel"),
+        brake_lights: take_required_mesh(&mut meshes, "brake_lights")?,
+    };
+
+    let wheel_meshes = CarWheelMeshes {
+        front_wheel_l: Some(take_required_mesh(&mut meshes, "front_wheel_l")?),
+        front_wheel_r: Some(take_required_mesh(&mut meshes, "front_wheel_r")?),
+        rear_wheel_l: Some(take_required_mesh(&mut meshes, "rear_wheel_l")?),
+        rear_wheel_r: Some(take_required_mesh(&mut meshes, "rear_wheel_r")?),
+        front_tire: meshes.remove("front_tire"),
+        rear_tire: meshes.remove("rear_tire"),
+        front_rim_l: meshes.remove("front_rim_l"),
+        front_rim_r: meshes.remove("front_rim_r"),
+        rear_rim_l: meshes.remove("rear_rim_l"),
+        rear_rim_r: meshes.remove("rear_rim_r"),
+        front_lock_l: meshes.remove("front_lock_l"),
+        front_lock_r: meshes.remove("front_lock_r"),
+        rear_lock_l: meshes.remove("rear_lock_l"),
+        rear_lock_r: meshes.remove("rear_lock_r"),
+        rotor_l: meshes.remove("rotor_l"),
+        rotor_r: meshes.remove("rotor_r"),
+        caliper_l: meshes.remove("caliper_l"),
+        caliper_r: meshes.remove("caliper_r"),
+    };
+
+    Ok(CarModelBundle {
+        layout,
+        body: body_meshes,
+        wheels: wheel_meshes,
+    })
+}
+
+/// Builds the outer hologram meshes for the `ElenaGt3Cup` ghost car from GLB bytes.
+///
+/// # Errors
+/// Returns an error if the GLB fails to parse or required ghost meshes are missing.
+pub fn build_elena_gt3_cup_ghost_from_glb_bytes(
+    glb_bytes: &[u8],
+) -> Result<(Mesh, Option<Mesh>, Option<Mesh>), String> {
+    let mut meshes = load_glb_meshes(glb_bytes)?;
+    let body_mesh = match meshes.remove("ghost_body") {
+        Some(gb) => gb,
+        None => take_required_mesh(&mut meshes, "body_shell")?,
+    };
+    let glass = meshes.remove("greenhouse_glass");
+    let wing = if let Some(gw) = meshes.remove("ghost_wing") {
+        Some(gw)
+    } else {
+        match (meshes.get("wing_carbon"), meshes.get("wing_endplates")) {
+            (Some(wc), Some(we)) => Some(merge_bevy_meshes(&[wc, we])),
+            (Some(wc), None) => Some(wc.clone()),
+            (None, Some(we)) => Some(we.clone()),
+            (None, None) => None,
+        }
+    };
+    Ok((body_mesh, glass, wing))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::glb_loader::tests::pack_glb;
+    use super::*;
+
+    fn synthetic_elena_glb() -> Vec<u8> {
+        let mut bin = Vec::new();
+        for v in [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0] {
+            bin.extend_from_slice(&v.to_le_bytes());
+        }
+        let pos_len = bin.len();
+        let idx_off = bin.len();
+        for i in [0u16, 1, 2] {
+            bin.extend_from_slice(&i.to_le_bytes());
+        }
+        let idx_len = bin.len() - idx_off;
+
+        let names = [
+            "body_shell",
+            "wing_carbon",
+            "brake_lights",
+            "front_wheel_l",
+            "front_wheel_r",
+            "rear_wheel_l",
+            "rear_wheel_r",
+        ];
+        let mesh_entries: Vec<String> = names
+            .iter()
+            .map(|n| {
+                format!(
+                    r#"{{"name":"{n}","primitives":[{{"attributes":{{"POSITION":0}},"indices":1}}]}}"#
+                )
+            })
+            .collect();
+
+        let json = format!(
+            r#"{{
+              "bufferViews": [
+                {{"byteOffset": 0, "byteLength": {pos_len}}},
+                {{"byteOffset": {idx_off}, "byteLength": {idx_len}}}
+              ],
+              "accessors": [
+                {{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}},
+                {{"bufferView": 1, "componentType": 5123, "count": 3, "type": "SCALAR"}}
+              ],
+              "meshes": [{}]
+            }}"#,
+            mesh_entries.join(",")
+        );
+        pack_glb(&json, &bin)
+    }
+
+    #[test]
+    fn builds_elena_bundle_and_ghost_from_synthetic_glb() {
+        let glb = synthetic_elena_glb();
+        let mut design = CarDesign::default();
+        let bundle = build_elena_gt3_cup_from_glb_bytes(&glb, &design).expect("bundle");
+        assert!(bundle.body.roof_and_pillars.is_none());
+        assert!(bundle.body.wing_carbon.is_some());
+        assert!(bundle.wheels.front_wheel_l.is_some());
+        assert_eq!(bundle.layout.exhaust_flame_z_offsets, vec![-0.44, 0.44]);
+
+        design.lights.headlights_enabled = false;
+        let bundle_no_lights = build_elena_gt3_cup_from_glb_bytes(&glb, &design).expect("bundle");
+        assert!(bundle_no_lights.body.headlight_housings.is_none());
+        assert!(bundle_no_lights.body.headlight_lenses.is_none());
+
+        let (_, ghost_glass, ghost_wing) =
+            build_elena_gt3_cup_ghost_from_glb_bytes(&glb).expect("ghost");
+        assert!(ghost_glass.is_none());
+        assert!(ghost_wing.is_some());
+
+        let (g_body, _, g_wing) = build_elena_gt3_cup_ghost(1.3, -1.1, &design);
+        assert!(g_body.count_vertices() > 100);
+        assert!(g_wing.is_some());
+
+        let min_glb = pack_glb(
+            r#"{
+              "bufferViews": [{"byteOffset": 0, "byteLength": 36}],
+              "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}],
+              "meshes": [
+                {"name": "body_shell", "primitives": [{"attributes": {"POSITION": 0}}]},
+                {"name": "wing_carbon", "primitives": [{"attributes": {"POSITION": 0}}]},
+                {"name": "wing_endplates", "primitives": [{"attributes": {"POSITION": 0}}]}
+              ]
+            }"#,
+            &[0u8; 36],
+        );
+        let (_, _, merged_wing) =
+            build_elena_gt3_cup_ghost_from_glb_bytes(&min_glb).expect("merged ghost");
+        assert_eq!(merged_wing.expect("wing").count_vertices(), 6);
+    }
 }

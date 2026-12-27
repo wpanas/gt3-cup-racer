@@ -2,21 +2,47 @@
 
 use bevy::{
     asset::RenderAssetUsages,
+    image::{CompressedImageFormats, ImageSampler, ImageType},
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
 
+const EMBEDDED_ALBEDO_JPG: &[u8] = include_bytes!("../../../../../assets/models/elena_albedo.jpg");
+const EMBEDDED_MR_JPG: &[u8] = include_bytes!("../../../../../assets/models/elena_mr.jpg");
+
+fn load_embedded_or_disk_jpg(disk_path: &str, embedded: &[u8], is_srgb: bool) -> Image {
+    #[cfg(not(target_arch = "wasm32"))]
+    let bytes = std::fs::read(disk_path).unwrap_or_else(|_| embedded.to_vec());
+    #[cfg(target_arch = "wasm32")]
+    let bytes = {
+        let _ = disk_path;
+        embedded
+    };
+
+    Image::from_buffer(
+        #[cfg(not(target_arch = "wasm32"))]
+        &bytes,
+        #[cfg(target_arch = "wasm32")]
+        bytes,
+        ImageType::Extension("jpg"),
+        CompressedImageFormats::NONE,
+        is_srgb,
+        ImageSampler::default(),
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .expect("embedded car PBR JPEG must decode")
+}
+
 use super::super::design::{CarDesign, MaterialDesign};
-use super::super::geo::livery::make_livery_texture_from_design;
 
 /// Brake lamp lens look when the brakes are released (dark smoked red).
-const BRAKE_LENS_OFF_BASE: Color = Color::srgb(0.16, 0.015, 0.015);
-const BRAKE_LENS_OFF_EMISSIVE: LinearRgba = LinearRgba::rgb(0.05, 0.0, 0.0);
+const BRAKE_LENS_OFF_BASE: Color = Color::srgb(0.42, 0.03, 0.025);
+const BRAKE_LENS_OFF_EMISSIVE: LinearRgba = LinearRgba::rgb(1.1, 0.03, 0.02);
 /// Brake lamp lens look when braking (bright glowing red LED).
 const BRAKE_LENS_ON_BASE: Color = Color::srgb(1.0, 0.10, 0.08);
 const BRAKE_LENS_ON_EMISSIVE: LinearRgba = LinearRgba::rgb(14.0, 0.55, 0.35);
 /// Luminous power (lumens) of the red road glow while braking.
-pub const BRAKE_GLOW_INTENSITY: f32 = 420_000.0;
+pub const BRAKE_GLOW_INTENSITY: f32 = 12_000.0;
 
 pub(super) fn srgb_from_array(rgb: [f32; 3]) -> Color {
     Color::srgb(rgb[0], rgb[1], rgb[2])
@@ -154,7 +180,7 @@ pub fn gt_metallic_paint_material(base_color: Color) -> StandardMaterial {
 }
 
 pub(super) struct CarMaterialPalette {
-    pub body_livery_paint: Handle<StandardMaterial>,
+    pub meshy_pbr: Handle<StandardMaterial>,
     pub body_paint: Handle<StandardMaterial>,
     pub white_paint: Handle<StandardMaterial>,
     pub carbon: Handle<StandardMaterial>,
@@ -249,6 +275,32 @@ fn build_headlight_material(
     })
 }
 
+fn build_meshy_pbr_material(
+    materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
+) -> Handle<StandardMaterial> {
+    let albedo_tex = images.add(load_embedded_or_disk_jpg(
+        "assets/models/elena_albedo.jpg",
+        EMBEDDED_ALBEDO_JPG,
+        true,
+    ));
+    let mr_tex = images.add(load_embedded_or_disk_jpg(
+        "assets/models/elena_mr.jpg",
+        EMBEDDED_MR_JPG,
+        false,
+    ));
+    materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        base_color_texture: Some(albedo_tex),
+        metallic: 1.0,
+        perceptual_roughness: 1.0,
+        metallic_roughness_texture: Some(mr_tex),
+        clearcoat: 0.45,
+        clearcoat_perceptual_roughness: 0.12,
+        ..default()
+    })
+}
+
 impl CarMaterialPalette {
     pub(super) fn build(
         materials: &mut Assets<StandardMaterial>,
@@ -258,10 +310,6 @@ impl CarMaterialPalette {
     ) -> Self {
         let mat_cfg = &design.materials;
         let light_cfg = &design.lights;
-
-        let livery_tex = images.add(make_livery_texture_from_design(&design.livery));
-        let mut body_livery_mat = gt_metallic_paint_material_from_design(Color::WHITE, mat_cfg);
-        body_livery_mat.base_color_texture = Some(livery_tex);
 
         let off_base = srgb_from_array(light_cfg.brake_off_color);
         let off_emissive = linear_from_array(light_cfg.brake_off_emissive);
@@ -275,8 +323,10 @@ impl CarMaterialPalette {
         let bc = light_cfg.brake_on_color;
         let hc = light_cfg.headlight_color;
 
+        let meshy_pbr = build_meshy_pbr_material(materials, images);
+
         Self {
-            body_livery_paint: materials.add(body_livery_mat),
+            meshy_pbr,
             body_paint: materials.add(gt_metallic_paint_material_from_design(
                 srgb_from_array(design.livery.primary_color),
                 mat_cfg,
@@ -342,7 +392,7 @@ impl CarMaterialPalette {
             brake_glow_decal: build_decal_material(
                 materials,
                 brake_glow_tex,
-                Color::srgba(bc[0], bc[1], bc[2], 0.90),
+                Color::srgba(bc[0], bc[1], bc[2], 0.55),
             ),
             headlight_beam_decal: build_decal_material(
                 materials,
@@ -440,10 +490,10 @@ mod tests {
         let palette = CarMaterialPalette::build(&mut materials, &mut images, &design, true);
 
         let body_mat = materials
-            .get(&palette.body_livery_paint)
-            .expect("body_livery_paint material");
+            .get(&palette.meshy_pbr)
+            .expect("meshy_pbr material");
         assert!(body_mat.base_color_texture.is_some());
-        assert!((body_mat.clearcoat - design.materials.clearcoat).abs() < 1e-4);
+        assert!((body_mat.clearcoat - 0.45).abs() < 1e-4);
 
         let brake_mat = materials
             .get(&palette.brake_light)
