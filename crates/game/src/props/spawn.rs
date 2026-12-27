@@ -49,6 +49,7 @@ fn spawn_brake_board(
     // Planted metal post (leans/shortens when knocked or broken).
     commands.spawn((
         crate::TrackSceneEntity,
+        crate::perf::PerfCategory::Props,
         TrackPropBaseVisual {
             prop_id: prop.id,
             kind: PropKind::BrakeBoard,
@@ -66,6 +67,7 @@ fn spawn_brake_board(
     commands
         .spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Props,
             TrackPropVisual { prop_id: prop.id },
             Mesh3d(assets.board_mesh.clone()),
             MeshMaterial3d(assets.board_mat.clone()),
@@ -94,6 +96,7 @@ fn spawn_apex_bollard(
     // Weighted rubber base stays planted on the ground.
     commands.spawn((
         crate::TrackSceneEntity,
+        crate::perf::PerfCategory::Props,
         TrackPropBaseVisual {
             prop_id: prop.id,
             kind: PropKind::ApexBollard,
@@ -110,6 +113,7 @@ fn spawn_apex_bollard(
     commands
         .spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Props,
             TrackPropVisual { prop_id: prop.id },
             Mesh3d(body_mesh),
             MeshMaterial3d(assets.bollard_orange_mat.clone()),

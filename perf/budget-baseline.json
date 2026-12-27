@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "tracks": {
+    "stuttgart_cup_ring": {
+      "by_subsystem": {
+        "atmosphere": {
+          "mesh_entities": 1,
+          "triangles": 3072,
+          "vertices": 1617
+        },
+        "car": {
+          "mesh_entities": 46,
+          "triangles": 11788,
+          "vertices": 35304
+        },
+        "effects": {
+          "mesh_entities": 940,
+          "triangles": 34400,
+          "vertices": 68800
+        },
+        "grandstands": {
+          "mesh_entities": 144,
+          "triangles": 360,
+          "vertices": 720
+        },
+        "other": {
+          "mesh_entities": 0,
+          "triangles": 0,
+          "vertices": 0
+        },
+        "props": {
+          "mesh_entities": 265,
+          "triangles": 5988,
+          "vertices": 8376
+        },
+        "track": {
+          "mesh_entities": 90,
+          "triangles": 74868,
+          "vertices": 59577
+        }
+      },
+      "directional_lights": 2,
+      "entity_count": 3350,
+      "image_count": 21,
+      "mesh_entity_count": 1486,
+      "point_lights": 20,
+      "shadow_casting_lights": 1,
+      "spot_lights": 2,
+      "texture_memory_bytes": 6498312,
+      "total_triangles": 130476,
+      "total_vertices": 174394,
+      "unique_materials": 109,
+      "unique_meshes": 248
+    },
+    "zandvoort": {
+      "by_subsystem": {
+        "atmosphere": {
+          "mesh_entities": 3,
+          "triangles": 3076,
+          "vertices": 1625
+        },
+        "car": {
+          "mesh_entities": 44,
+          "triangles": 11784,
+          "vertices": 35296
+        },
+        "effects": {
+          "mesh_entities": 940,
+          "triangles": 34400,
+          "vertices": 68800
+        },
+        "grandstands": {
+          "mesh_entities": 150,
+          "triangles": 480,
+          "vertices": 960
+        },
+        "other": {
+          "mesh_entities": 0,
+          "triangles": 0,
+          "vertices": 0
+        },
+        "props": {
+          "mesh_entities": 321,
+          "triangles": 6696,
+          "vertices": 9732
+        },
+        "track": {
+          "mesh_entities": 93,
+          "triangles": 85692,
+          "vertices": 91290
+        }
+      },
+      "directional_lights": 2,
+      "entity_count": 3440,
+      "image_count": 26,
+      "mesh_entity_count": 1551,
+      "point_lights": 2,
+      "shadow_casting_lights": 1,
+      "spot_lights": 0,
+      "texture_memory_bytes": 7170056,
+      "total_triangles": 142128,
+      "total_vertices": 207703,
+      "unique_materials": 107,
+      "unique_meshes": 233
+    }
+  },
+  "wasm_bytes": {
+    "gzip_bytes": 10076253,
+    "raw_bytes": 38215714
+  }
+}

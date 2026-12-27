@@ -313,6 +313,7 @@ pub(super) fn spawn_coastline(
     });
     commands.spawn((
         crate::TrackSceneEntity,
+        crate::perf::PerfCategory::Track,
         Mesh3d(meshes.add(build_sea_water_mesh())),
         MeshMaterial3d(water_mat),
         NotShadowCaster,
@@ -327,6 +328,7 @@ pub(super) fn spawn_coastline(
     });
     commands.spawn((
         crate::TrackSceneEntity,
+        crate::perf::PerfCategory::Track,
         Mesh3d(meshes.add(build_shoreline_foam_mesh())),
         MeshMaterial3d(foam_mat),
         NotShadowCaster,
@@ -343,6 +345,7 @@ pub(super) fn spawn_coastline(
         });
         commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Track,
             Mesh3d(meshes.add(mist_mesh)),
             MeshMaterial3d(mist_mat),
             NotShadowCaster,

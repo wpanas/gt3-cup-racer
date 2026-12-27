@@ -174,6 +174,7 @@ fn spawn_new_chunks(
         let (mesh, mat) = debris_visual_for_chunk(assets, chunk.kind, chunk.color_variant);
         let entity = commands
             .spawn((
+                crate::perf::PerfCategory::Props,
                 DebrisChunkVisual { chunk_id: chunk.id },
                 Mesh3d(mesh),
                 MeshMaterial3d(mat),

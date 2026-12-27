@@ -337,6 +337,7 @@ pub(super) fn spawn_floodlight_towers(
 
             commands.spawn((
                 crate::TrackSceneEntity,
+                crate::perf::PerfCategory::Track,
                 PointLight {
                     color: Color::srgb(1.0, 0.90, 0.72),
                     intensity: point_intensity,
@@ -349,6 +350,7 @@ pub(super) fn spawn_floodlight_towers(
             ));
             commands.spawn((
                 crate::TrackSceneEntity,
+                crate::perf::PerfCategory::Track,
                 Mesh3d(meshes.add(build_conforming_light_pool_mesh(track, light_pos))),
                 MeshMaterial3d(pool_mat.clone()),
                 NotShadowCaster,
@@ -360,33 +362,54 @@ pub(super) fn spawn_floodlight_towers(
         }
     }
 
-    if let Some(mesh) = merge_transformed_meshes(&steel_parts) {
+    spawn_floodlight_batches(
+        commands,
+        meshes,
+        mats,
+        &steel_parts,
+        &face_parts,
+        &cone_parts,
+    );
+
+    active_positions
+}
+
+fn spawn_floodlight_batches(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    mats: FloodlightMaterials,
+    steel_parts: &[(&Mesh, Transform)],
+    face_parts: &[(&Mesh, Transform)],
+    cone_parts: &[(&Mesh, Transform)],
+) {
+    if let Some(mesh) = merge_transformed_meshes(steel_parts) {
         commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Track,
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(mats.steel),
         ));
     }
-    if let Some(mesh) = merge_transformed_meshes(&face_parts) {
+    if let Some(mesh) = merge_transformed_meshes(face_parts) {
         commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Track,
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(mats.lamp_face),
             NotShadowCaster,
         ));
     }
     if let (Some(vol_mat), Some(cone_mesh)) =
-        (mats.volumetric, merge_transformed_meshes(&cone_parts))
+        (mats.volumetric, merge_transformed_meshes(cone_parts))
     {
         commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Track,
             Mesh3d(meshes.add(cone_mesh)),
             MeshMaterial3d(vol_mat),
             NotShadowCaster,
         ));
     }
-
-    active_positions
 }
 
 #[cfg(test)]

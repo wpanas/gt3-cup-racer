@@ -41,6 +41,7 @@ pub(super) fn spawn_track_markings(
     if let Some(grid_mesh) = merge_transformed_meshes(&grid_parts) {
         commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Track,
             Mesh3d(meshes.add(grid_mesh)),
             MeshMaterial3d(grid_line_mat),
             NotShadowCaster,
@@ -170,6 +171,7 @@ pub(super) fn spawn_start_gantry(
     commands
         .spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Track,
             Transform::from_xyz(s0.pos.x, s0.elevation, s0.pos.y).with_rotation(rot),
             Visibility::default(),
         ))
@@ -242,6 +244,7 @@ pub(super) fn spawn_sector_gantries(
         commands
             .spawn((
                 crate::TrackSceneEntity,
+                crate::perf::PerfCategory::Track,
                 Transform::from_xyz(s.pos.x, s.elevation, s.pos.y)
                     .with_rotation(Quat::from_rotation_y(angle)),
                 Visibility::default(),

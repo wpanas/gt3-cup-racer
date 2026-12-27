@@ -139,6 +139,7 @@ pub(super) fn spawn_sand_fences(
     if let Some(mesh) = merge_transformed_meshes(&slat_parts) {
         commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Track,
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(slat_mat),
         ));
@@ -146,6 +147,7 @@ pub(super) fn spawn_sand_fences(
     if let Some(mesh) = merge_transformed_meshes(&rail_parts) {
         commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Track,
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(rail_mat),
         ));

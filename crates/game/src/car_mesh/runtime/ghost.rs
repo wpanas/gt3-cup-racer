@@ -69,6 +69,7 @@ pub fn spawn_ghost_car_with_design(
     commands
         .spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Car,
             GhostCarRoot,
             Transform::default(),
             Visibility::Hidden,

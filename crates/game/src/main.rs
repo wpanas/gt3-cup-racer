@@ -15,14 +15,32 @@ use game::{
 use sim::{CarInput, GameSession, SessionEvent, Track};
 
 fn main() {
-    let track_id = persistence::load_last_track();
-    let track = Track::by_id(track_id);
-    let best_ghost = persistence::load_best_ghost(track_id.id());
-    let session = GameSession::new(track, best_ghost);
+    let bench_cfg = game::perf::web_bench::read_browser_bench_config();
+    let session = if let Some(ref cfg) = bench_cfg {
+        game::perf::web_bench::build_bench_session(cfg.track)
+    } else {
+        let track_id = persistence::load_last_track();
+        let track = Track::by_id(track_id);
+        let best_ghost = persistence::load_best_ghost(track_id.id());
+        GameSession::new(track, best_ghost)
+    };
 
     let mut app = App::new();
     configure_scene_resources(&mut app, session);
-    app.insert_resource(TrackPersistenceEnabled(true));
+    if let Some(ref cfg) = bench_cfg {
+        let profile = game::atmosphere::AtmosphereProfile::for_preset(cfg.atmosphere);
+        app.insert_resource(TrackPersistenceEnabled(false))
+            .insert_resource(game::atmosphere::ActiveAtmosphere(cfg.atmosphere))
+            .insert_resource(ClearColor(profile.clear_color()))
+            .insert_resource(GlobalAmbientLight {
+                color: profile.ambient_color,
+                brightness: profile.ambient_brightness(),
+                ..default()
+            });
+    } else {
+        app.insert_resource(TrackPersistenceEnabled(true));
+    }
+
     let plugins = DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
             title: "GT3 Cup Racer".to_string(),
@@ -42,10 +60,16 @@ fn main() {
         ..default()
     });
     app.add_plugins(plugins);
-    audio::add_audio_systems(&mut app);
+    if bench_cfg.is_none() {
+        audio::add_audio_systems(&mut app);
+    }
     add_staged_world_and_sync_systems(&mut app);
-    app.add_systems(Startup, configure_virtual_time_clamp)
-        .add_systems(
+    app.add_systems(Startup, configure_virtual_time_clamp);
+
+    if let Some(cfg) = bench_cfg {
+        app.add_plugins(game::perf::web_bench::WebBenchPlugin { config: cfg });
+    } else {
+        app.add_systems(
             FixedUpdate,
             step_simulation
                 .run_if(in_state(AppState::Playing))
@@ -57,13 +81,14 @@ fn main() {
                 .run_if(in_state(AppState::Playing))
                 .run_if(in_state(PauseState::Running)),
         );
-    #[cfg(feature = "dev-tools")]
-    app.add_systems(
-        Update,
-        dev_presets::handle_dev_preset_input_system
-            .run_if(in_state(AppState::Playing))
-            .run_if(in_state(PauseState::Running)),
-    );
+        #[cfg(feature = "dev-tools")]
+        app.add_systems(
+            Update,
+            dev_presets::handle_dev_preset_input_system
+                .run_if(in_state(AppState::Playing))
+                .run_if(in_state(PauseState::Running)),
+        );
+    }
     app.run();
 }
 

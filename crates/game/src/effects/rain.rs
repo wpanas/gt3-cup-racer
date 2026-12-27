@@ -132,6 +132,7 @@ pub(crate) fn spawn_rain(
         let e = commands
             .spawn((
                 crate::TrackSceneEntity,
+                crate::perf::PerfCategory::Effects,
                 RainStreak {
                     offset: Vec3::new(ox, oy, oz),
                     fall_speed,

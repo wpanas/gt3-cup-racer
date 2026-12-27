@@ -147,6 +147,7 @@ pub(super) fn spawn_stand_crowd(
         commands
             .spawn((
                 crate::TrackSceneEntity,
+                crate::perf::PerfCategory::Grandstands,
                 CrowdWaveGroup {
                     base_y: 0.0,
                     phase,
@@ -232,6 +233,7 @@ pub(super) fn spawn_stand_flags<'a>(
         batches.steel.push((&protos.flag_pole, spec.pole_tf));
         commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Grandstands,
             Mesh3d(protos.flag_pennant.clone()),
             MeshMaterial3d(mats.fans[spec.color_idx].clone()),
             spec.pennant_tf,
@@ -288,6 +290,7 @@ pub(super) fn spawn_stand_flashes(
     for spec in compute_flash_specs(stand_idx, p, base_tf, metrics) {
         commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Grandstands,
             Mesh3d(protos.flash.clone()),
             MeshMaterial3d(mats.flash.clone()),
             spec.transform,
