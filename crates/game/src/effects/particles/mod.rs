@@ -110,6 +110,7 @@ fn spawn_particle_entities(
             commands
                 .spawn((
                     crate::TrackSceneEntity,
+                    crate::perf::PerfCategory::Effects,
                     SmokePuff {
                         age: 1.0,
                         max_age: 0.65,

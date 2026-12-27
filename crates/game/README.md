@@ -19,6 +19,7 @@ Thin Bevy `0.20.1` rendering, audio, HUD, camera, and persistence shell over `cr
 | Textures & wet asphalt | `crates/game/src/textures/`, `crates/game/src/wet_asphalt.rs` | Procedural PBR surface textures, particle sprites, HDR night-stadium IBL cubemap, and wet-asphalt reflection shader uniform sync. |
 | Loading, pause & dev presets | `crates/game/src/loading.rs`, `crates/game/src/pause/`, `crates/game/src/dev_presets.rs` | Staged asset/scene loading screen, pause menu & 3-second resume countdown, and live handling-preset drawer/hot-reload for native dev builds. |
 | Persistence | `crates/game/src/persistence.rs` | Native file and browser `localStorage` persistence for best ghost lap recordings. |
+| Performance & budget | `crates/game/src/perf/`, `crates/game/src/bin/perf_bench/` | Per-track scene complexity budget collector, frame-time statistics, `?bench=1` WebGL2 runner, and headless `perf-bench` binary. |
 | Headless & binaries | `crates/game/src/headless.rs`, `crates/game/src/png.rs`, `crates/game/src/bin/car_studio/`, `crates/game/src/bin/record_proof/` | Offscreen GPU render target helpers, PNG encoder, interactive/snapshot `car_studio` tool, and headless MP4 `record_proof` recorder. |
 
 ## Where to Change X
@@ -38,4 +39,5 @@ Thin Bevy `0.20.1` rendering, audio, HUD, camera, and persistence shell over `cr
 | Procedural asphalt/curb textures or wet puddles | `crates/game/src/textures/` and `crates/game/src/wet_asphalt.rs` |
 | Loading screen stages or handling preset drawer | `crates/game/src/loading.rs` and `crates/game/src/dev_presets.rs` |
 | Best-lap ghost saving/loading | `crates/game/src/persistence.rs` |
+| Scene budget, frame-time stats, or `?bench=1` runner | `crates/game/src/perf/` and `crates/game/src/bin/perf_bench/` |
 | Car studio viewer or proof video capture | `crates/game/src/bin/car_studio/` and `crates/game/src/bin/record_proof/` |

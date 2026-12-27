@@ -386,6 +386,7 @@ pub(super) fn spawn_footbridges(
         if let Some(mesh) = merge_transformed_meshes(&parts) {
             let mut entity = commands.spawn((
                 crate::TrackSceneEntity,
+                crate::perf::PerfCategory::Track,
                 Mesh3d(meshes.add(mesh)),
                 MeshMaterial3d(mat),
             ));

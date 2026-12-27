@@ -29,6 +29,7 @@ impl QuadRingBuffer {
         let mesh = meshes.add(build_quad_ring_mesh(capacity));
         let mut entity = commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Effects,
             Mesh3d(mesh.clone()),
             MeshMaterial3d(material),
             Transform::default(),

@@ -118,6 +118,7 @@ fn spawn_asphalt_and_edge_lines(
     );
     commands.spawn((
         crate::TrackSceneEntity,
+        crate::perf::PerfCategory::Track,
         Mesh3d(meshes.add(asphalt_mesh)),
         MeshMaterial3d(asphalt_mat),
         NotShadowCaster,
@@ -140,6 +141,7 @@ fn spawn_asphalt_and_edge_lines(
     for line in [left_line, right_line] {
         commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Track,
             Mesh3d(meshes.add(line)),
             MeshMaterial3d(white_line_mat.clone()),
             NotShadowCaster,
@@ -189,6 +191,7 @@ fn spawn_gravel_and_curbs(
         ) {
             commands.spawn((
                 crate::TrackSceneEntity,
+                crate::perf::PerfCategory::Track,
                 Mesh3d(meshes.add(gravel)),
                 MeshMaterial3d(gravel_mat.clone()),
                 NotShadowCaster,
@@ -215,6 +218,7 @@ fn spawn_gravel_and_curbs(
         if let Some(mesh) = ribbon::build_curb_mesh(&track.samples, track.curb_width, want_red) {
             commands.spawn((
                 crate::TrackSceneEntity,
+                crate::perf::PerfCategory::Track,
                 Mesh3d(meshes.add(mesh)),
                 MeshMaterial3d(mat),
                 NotShadowCaster,
@@ -277,6 +281,7 @@ fn spawn_fia_runoff_aprons(
         ) {
             commands.spawn((
                 crate::TrackSceneEntity,
+                crate::perf::PerfCategory::Track,
                 Mesh3d(meshes.add(apron)),
                 MeshMaterial3d(apron_mat.clone()),
                 NotShadowCaster,
@@ -325,6 +330,7 @@ fn spawn_fia_traction_stripes(
     if let Some(mesh) = merge_transformed_meshes(&red_parts) {
         commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Track,
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(red_stripe_mat),
             NotShadowCaster,
@@ -333,6 +339,7 @@ fn spawn_fia_traction_stripes(
     if let Some(mesh) = merge_transformed_meshes(&blue_parts) {
         commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Track,
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(blue_stripe_mat),
             NotShadowCaster,

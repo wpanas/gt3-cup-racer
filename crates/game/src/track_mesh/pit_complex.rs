@@ -264,6 +264,7 @@ pub(super) fn spawn_pit_complex(
     commands
         .spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Track,
             Transform::from_xyz(pit_pos.x, pit_y, pit_pos.y).with_rotation(pit_rot),
             Visibility::default(),
         ))

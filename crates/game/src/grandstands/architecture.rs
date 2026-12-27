@@ -460,6 +460,7 @@ pub(super) fn spawn_static_batches(
         if let Some(mesh) = merge_transformed_meshes(&parts) {
             let mut entity = commands.spawn((
                 crate::TrackSceneEntity,
+                crate::perf::PerfCategory::Grandstands,
                 Mesh3d(meshes.add(mesh)),
                 MeshMaterial3d(mat),
             ));

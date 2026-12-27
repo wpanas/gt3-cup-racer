@@ -70,7 +70,9 @@ Note: `bevy` in workspace `Cargo.toml` uses `default-features = false` with an e
    - `cargo check -p game --target wasm32-unknown-unknown` (default and `dev-tools`)
    - `cargo llvm-cov` line-coverage ratchet for `sim --lib` and `game --lib` (`./scripts/check.sh coverage`)
 
-   Always run `./scripts/check.sh full` after changes outside `crates/sim` (or when adding new crates or tests) so no crate's tests, lints, or coverage floors are skipped. Other available modes: `quality`, `docs`, `native`, `wasm`, `coverage`, `web`, `web-release`, `all`.
+   Always run `./scripts/check.sh full` after changes outside `crates/sim` (or when adding new crates or tests) so no crate's tests, lints, or coverage floors are skipped. Other available modes: `quality`, `docs`, `native`, `wasm`, `coverage`, `perf`, `web`, `web-release`, `all`.
+   - `./scripts/check.sh perf` runs `./scripts/perf-bench.sh budget --check-baseline --with-wasm` (enforcing `0%` growth on `perf/budget-baseline.json` per-track scene counts and `1%` on `wasm_bytes`, also enforced in `.github/workflows/perf.yml`).
+   - Run `./scripts/perf-bench.sh run --target all` (with `BypassSandbox: true` on macOS for Metal GPU + local Chrome WebGL2) to measure `1920x1080` release frame timings against `perf/timing-baseline.json`, or `--update-baseline --record-history` to update baselines and append to `perf/history.jsonl`.
    - For concise agent-friendly output, pass `--summary` (e.g. `./scripts/check.sh --summary full`) or set `CHECK_QUIET=1` to print one line per step plus only the first error block and remediation hint on failure.
    - Run `./scripts/doctor.sh` to verify local toolchain, `cargo-llvm-cov`, `trunk`, `ffmpeg`, `wasm32-unknown-unknown`, git hooks, shared cache writability, and Metal GPU availability.
 3. **Full WASM bundle build (`dist/`)**:

@@ -424,6 +424,7 @@ fn spawn_batched_forest(
     if let Some(mesh) = merge_transformed_meshes(&trunk_parts) {
         commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Track,
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(trunk_mat),
         ));
@@ -432,6 +433,7 @@ fn spawn_batched_forest(
         if let Some(mesh) = merge_transformed_meshes(&parts) {
             commands.spawn((
                 crate::TrackSceneEntity,
+                crate::perf::PerfCategory::Track,
                 Mesh3d(meshes.add(mesh)),
                 MeshMaterial3d(mat),
             ));

@@ -1,0 +1,67 @@
+name: Performance Budget
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'crates/**'
+      - 'assets/**'
+      - 'perf/budget-baseline.json'
+      - 'scripts/perf-bench.*'
+      - 'scripts/check.sh'
+      - '.github/workflows/perf.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'crates/**'
+      - 'assets/**'
+      - 'perf/budget-baseline.json'
+      - 'scripts/perf-bench.*'
+      - 'scripts/check.sh'
+      - '.github/workflows/perf.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  perf-budget:
+    name: Scene budget & WASM size ratchet
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/wpanas/gt3-cup-racer-ci:latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Rust toolchain
+        run: rustup install
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: perf-v1
+          cache-on-failure: true
+
+      - name: Install Trunk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: trunk
+
+      - name: Cache Trunk tools
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/trunk
+          key: trunk-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'index.html') }}
+          restore-keys: |
+            trunk-${{ runner.os }}-
+
+      - name: Run scene budget & WASM size check
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
+          RUSTFLAGS: -C link-arg=-fuse-ld=mold
+        run: ./scripts/check.sh perf

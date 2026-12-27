@@ -271,6 +271,7 @@ pub(super) fn spawn_marram_grass(
         if let Some(mesh) = merge_transformed_meshes(&parts) {
             commands.spawn((
                 crate::TrackSceneEntity,
+                crate::perf::PerfCategory::Track,
                 Mesh3d(meshes.add(mesh)),
                 MeshMaterial3d(mat),
             ));

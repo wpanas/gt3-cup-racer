@@ -16,7 +16,7 @@ for arg in "$@"; do
             ;;
         *)
             if [[ -n "$mode" ]]; then
-                echo "Usage: $0 [--summary] {quality|docs|fast|native|wasm|coverage|full|web|web-release|all}" >&2
+                echo "Usage: $0 [--summary] {quality|docs|fast|native|wasm|coverage|full|perf|web|web-release|all}" >&2
                 exit 1
             fi
             mode="$arg"
@@ -215,6 +215,12 @@ run_web_release() {
     '
 }
 
+run_perf() {
+    run_step "[perf] scene budget & WASM size ratchet" \
+        "Hint: if intentional, run ./scripts/perf-bench.sh budget --update-baseline --with-wasm" \
+        "$SCRIPT_DIR/perf-bench.sh" budget --check-baseline --with-wasm
+}
+
 case "$mode" in
     quality)
         run_quality
@@ -237,6 +243,9 @@ case "$mode" in
     full)
         run_full
         ;;
+    perf)
+        run_perf
+        ;;
     web)
         run_web
         ;;
@@ -248,7 +257,7 @@ case "$mode" in
         run_web
         ;;
     *)
-        echo "Usage: $0 [--summary] {quality|docs|fast|native|wasm|coverage|full|web|web-release|all}" >&2
+        echo "Usage: $0 [--summary] {quality|docs|fast|native|wasm|coverage|full|perf|web|web-release|all}" >&2
         exit 1
         ;;
 esac

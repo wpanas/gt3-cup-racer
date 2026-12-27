@@ -217,6 +217,7 @@ fn spawn_tire_stacks(
     if let Some(red_mesh) = merge_transformed_meshes(&red_blocks) {
         commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Track,
             Mesh3d(meshes.add(red_mesh)),
             MeshMaterial3d(barrier_red),
         ));
@@ -224,6 +225,7 @@ fn spawn_tire_stacks(
     if let Some(white_mesh) = merge_transformed_meshes(&white_blocks) {
         commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Track,
             Mesh3d(meshes.add(white_mesh)),
             MeshMaterial3d(barrier_white),
         ));
@@ -254,12 +256,14 @@ pub(super) fn spawn_barriers_and_tire_stacks(
         let wall = build_barrier_wall_mesh(&track.samples, track.curb_width, side);
         commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Track,
             Mesh3d(meshes.add(wall)),
             MeshMaterial3d(barrier_silver.clone()),
         ));
         if let Some(retaining) = build_retaining_wall_mesh(track, side) {
             commands.spawn((
                 crate::TrackSceneEntity,
+                crate::perf::PerfCategory::Track,
                 Mesh3d(meshes.add(retaining)),
                 MeshMaterial3d(retaining_wall_mat.clone()),
             ));
@@ -297,6 +301,7 @@ pub(super) fn spawn_barrier_reflectors(
     if let Some(mesh) = merge_transformed_meshes(&reflector_parts) {
         commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Track,
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(reflector_mat),
             NotShadowCaster,

@@ -62,6 +62,7 @@ fn spawn_marshal_panels(
     if let Some(mesh) = merge_transformed_meshes(&post_parts) {
         commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Track,
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(post_mat),
         ));
@@ -69,6 +70,7 @@ fn spawn_marshal_panels(
     if let Some(mesh) = merge_transformed_meshes(&marshal_parts) {
         commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Track,
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(marshal_led_mat),
             NotShadowCaster,
@@ -124,6 +126,7 @@ fn spawn_corner_chevrons(
     if let Some(mesh) = merge_transformed_meshes(&chev_board_parts) {
         commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Track,
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(chevron_panel_mat),
         ));
@@ -131,6 +134,7 @@ fn spawn_corner_chevrons(
     if let Some(mesh) = merge_transformed_meshes(&chev_led_parts) {
         commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Track,
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(chevron_led_mat),
             NotShadowCaster,

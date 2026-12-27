@@ -432,6 +432,7 @@ pub(super) fn spawn_catch_fences(
         });
         commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Track,
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(post_mat),
         ));
@@ -446,6 +447,7 @@ pub(super) fn spawn_catch_fences(
         });
         commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Track,
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(cable_mat),
         ));
@@ -463,6 +465,7 @@ pub(super) fn spawn_catch_fences(
         });
         commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Track,
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(panel_mat),
             NotShadowCaster,

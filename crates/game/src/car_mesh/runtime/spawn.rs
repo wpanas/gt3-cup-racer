@@ -409,6 +409,7 @@ pub fn spawn_player_car_with_atmosphere(
     commands
         .spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Car,
             PlayerCarRoot,
             BrakeLightMaterial {
                 handle: palette.brake_light.clone(),

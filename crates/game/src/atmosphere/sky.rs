@@ -130,6 +130,7 @@ pub fn spawn_sky_dome(
 
     let mut entity = commands.spawn((
         crate::TrackSceneEntity,
+        crate::perf::PerfCategory::Atmosphere,
         SkyDome,
         Mesh3d(sky_mesh),
         MeshMaterial3d(sky_mat),

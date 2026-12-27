@@ -13,6 +13,7 @@ pub mod headless;
 pub mod hud;
 pub mod loading;
 pub mod pause;
+pub mod perf;
 pub mod persistence;
 pub mod png;
 pub mod props;

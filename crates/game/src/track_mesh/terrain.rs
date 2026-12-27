@@ -302,6 +302,7 @@ pub(super) fn spawn_terrain(
     });
     commands.spawn((
         crate::TrackSceneEntity,
+        crate::perf::PerfCategory::Track,
         Mesh3d(meshes.add(build_terrain_mesh(track))),
         MeshMaterial3d(grass_mat.clone()),
         NotShadowCaster,
@@ -309,6 +310,7 @@ pub(super) fn spawn_terrain(
     for side in [-1.0f32, 1.0f32] {
         commands.spawn((
             crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Track,
             Mesh3d(meshes.add(build_grass_shoulder_mesh(track, side))),
             MeshMaterial3d(grass_mat.clone()),
             NotShadowCaster,
