@@ -10,3 +10,5 @@ out/
 assets/models/elena_meshy_*.glb
 *.blend
 *.blend1
+__pycache__/
+*.py[cod]
