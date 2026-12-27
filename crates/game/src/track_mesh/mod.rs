@@ -19,6 +19,7 @@ use bevy::{light::NotShadowCaster, pbr::ExtendedMaterial, prelude::*};
 use sim::{Track, TrackSample};
 
 use crate::{
+    coastal_sea::CoastalSeaMaterial,
     textures::{self, TrackPbrTextures},
     volumetric_beam::VolumetricBeamMaterial,
     wet_asphalt::{WetAsphaltExtension, WetAsphaltMaterial, WetAsphaltMaterialHandle},
@@ -36,6 +37,7 @@ pub fn spawn_track_scene(
     materials: &mut Assets<StandardMaterial>,
     wet_materials: &mut Assets<WetAsphaltMaterial>,
     volumetric_materials: &mut Assets<VolumetricBeamMaterial>,
+    sea_materials: &mut Assets<CoastalSeaMaterial>,
     images: &mut Assets<Image>,
     track: &Track,
     profile: &crate::atmosphere::AtmosphereProfile,
@@ -76,7 +78,15 @@ pub fn spawn_track_scene(
             profile,
         );
         forest::spawn_pine_groves(commands, meshes, materials, track);
-        coastline::spawn_coastline(commands, meshes, materials, images, track);
+        coastline::spawn_coastline(
+            commands,
+            meshes,
+            materials,
+            sea_materials,
+            images,
+            track,
+            profile,
+        );
         scenery::spawn_marshals_and_chevrons(commands, meshes, materials, track);
         pit_complex::spawn_pit_complex(commands, meshes, materials, track);
         footbridges::spawn_footbridges(commands, meshes, materials, track);
@@ -359,6 +369,7 @@ mod tests {
         world.insert_resource(Assets::<StandardMaterial>::default());
         world.insert_resource(Assets::<WetAsphaltMaterial>::default());
         world.insert_resource(Assets::<VolumetricBeamMaterial>::default());
+        world.insert_resource(Assets::<CoastalSeaMaterial>::default());
         world.insert_resource(Assets::<Image>::default());
 
         let track = Track::stuttgart_cup_ring();
@@ -369,6 +380,7 @@ mod tests {
                       mut materials: ResMut<Assets<StandardMaterial>>,
                       mut wet_materials: ResMut<Assets<WetAsphaltMaterial>>,
                       mut volumetric_materials: ResMut<Assets<VolumetricBeamMaterial>>,
+                      mut sea_materials: ResMut<Assets<CoastalSeaMaterial>>,
                       mut images: ResMut<Assets<Image>>| {
                     let profile = crate::atmosphere::AtmosphereProfile::for_preset(
                         sim::AtmospherePreset::NightRain,
@@ -379,6 +391,7 @@ mod tests {
                         &mut materials,
                         &mut wet_materials,
                         &mut volumetric_materials,
+                        &mut sea_materials,
                         &mut images,
                         &track,
                         &profile,
@@ -431,6 +444,7 @@ mod tests {
         world.insert_resource(Assets::<StandardMaterial>::default());
         world.insert_resource(Assets::<WetAsphaltMaterial>::default());
         world.insert_resource(Assets::<VolumetricBeamMaterial>::default());
+        world.insert_resource(Assets::<CoastalSeaMaterial>::default());
         world.insert_resource(Assets::<Image>::default());
 
         let track = Track::proving_ground();
@@ -441,6 +455,7 @@ mod tests {
                       mut materials: ResMut<Assets<StandardMaterial>>,
                       mut wet_materials: ResMut<Assets<WetAsphaltMaterial>>,
                       mut volumetric_materials: ResMut<Assets<VolumetricBeamMaterial>>,
+                      mut sea_materials: ResMut<Assets<CoastalSeaMaterial>>,
                       mut images: ResMut<Assets<Image>>| {
                     let profile = crate::atmosphere::AtmosphereProfile::for_preset(
                         sim::AtmospherePreset::TestNeutral,
@@ -451,6 +466,7 @@ mod tests {
                         &mut materials,
                         &mut wet_materials,
                         &mut volumetric_materials,
+                        &mut sea_materials,
                         &mut images,
                         &track,
                         &profile,

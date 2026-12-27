@@ -40,7 +40,7 @@
         }
       },
       "directional_lights": 2,
-      "entity_count": 706,
+      "entity_count": 712,
       "image_count": 21,
       "mesh_entity_count": 184,
       "point_lights": 20,
@@ -85,27 +85,27 @@
           "vertices": 9732
         },
         "track": {
-          "mesh_entities": 93,
-          "triangles": 85692,
-          "vertices": 91290
+          "mesh_entities": 92,
+          "triangles": 85452,
+          "vertices": 91048
         }
       },
       "directional_lights": 2,
-      "entity_count": 668,
-      "image_count": 26,
-      "mesh_entity_count": 185,
+      "entity_count": 672,
+      "image_count": 24,
+      "mesh_entity_count": 184,
       "point_lights": 2,
       "shadow_casting_lights": 1,
       "spot_lights": 0,
-      "texture_memory_bytes": 7170056,
-      "total_triangles": 141485,
-      "total_vertices": 206422,
-      "unique_materials": 101,
-      "unique_meshes": 151
+      "texture_memory_bytes": 6645768,
+      "total_triangles": 141245,
+      "total_vertices": 206180,
+      "unique_materials": 100,
+      "unique_meshes": 150
     }
   },
   "wasm_bytes": {
-    "gzip_bytes": 10081192,
-    "raw_bytes": 38208587
+    "gzip_bytes": 10096328,
+    "raw_bytes": 38439002
   }
 }

@@ -4,7 +4,10 @@ use std::collections::{BTreeMap, HashSet};
 
 use bevy::{asset::RenderAssetUsages, mesh::PrimitiveTopology, prelude::*};
 
-use crate::{volumetric_beam::VolumetricBeamMaterial, wet_asphalt::WetAsphaltMaterial};
+use crate::{
+    coastal_sea::CoastalSeaMaterial, volumetric_beam::VolumetricBeamMaterial,
+    wet_asphalt::WetAsphaltMaterial,
+};
 
 use super::{
     PerfCategory,
@@ -53,6 +56,7 @@ pub fn collect_scene_budget(world: &mut World) -> SceneBudget {
     let mut unique_std_mats: HashSet<AssetId<StandardMaterial>> = HashSet::new();
     let mut unique_wet_mats: HashSet<AssetId<WetAsphaltMaterial>> = HashSet::new();
     let mut unique_beam_mats: HashSet<AssetId<VolumetricBeamMaterial>> = HashSet::new();
+    let mut unique_sea_mats: HashSet<AssetId<CoastalSeaMaterial>> = HashSet::new();
 
     let mut mesh_entities_data: Vec<(
         Entity,
@@ -60,6 +64,7 @@ pub fn collect_scene_budget(world: &mut World) -> SceneBudget {
         Option<AssetId<StandardMaterial>>,
         Option<AssetId<WetAsphaltMaterial>>,
         Option<AssetId<VolumetricBeamMaterial>>,
+        Option<AssetId<CoastalSeaMaterial>>,
     )> = Vec::new();
 
     {
@@ -69,14 +74,16 @@ pub fn collect_scene_budget(world: &mut World) -> SceneBudget {
             Option<&MeshMaterial3d<StandardMaterial>>,
             Option<&MeshMaterial3d<WetAsphaltMaterial>>,
             Option<&MeshMaterial3d<VolumetricBeamMaterial>>,
+            Option<&MeshMaterial3d<CoastalSeaMaterial>>,
         )>();
-        for (entity, mesh, std_mat, wet_mat, beam_mat) in q.iter(world) {
+        for (entity, mesh, std_mat, wet_mat, beam_mat, sea_mat) in q.iter(world) {
             mesh_entities_data.push((
                 entity,
                 mesh.0.id(),
                 std_mat.map(|m| m.0.id()),
                 wet_mat.map(|m| m.0.id()),
                 beam_mat.map(|m| m.0.id()),
+                sea_mat.map(|m| m.0.id()),
             ));
         }
     }
@@ -87,7 +94,7 @@ pub fn collect_scene_budget(world: &mut World) -> SceneBudget {
 
     {
         let meshes = world.get_resource::<Assets<Mesh>>();
-        for (entity, mesh_id, std_mat, wet_mat, beam_mat) in &mesh_entities_data {
+        for (entity, mesh_id, std_mat, wet_mat, beam_mat, sea_mat) in &mesh_entities_data {
             mesh_entity_count += 1;
             unique_mesh_ids.insert(*mesh_id);
             if let Some(id) = std_mat {
@@ -98,6 +105,9 @@ pub fn collect_scene_budget(world: &mut World) -> SceneBudget {
             }
             if let Some(id) = beam_mat {
                 unique_beam_mats.insert(*id);
+            }
+            if let Some(id) = sea_mat {
+                unique_sea_mats.insert(*id);
             }
 
             let (tris, verts) = meshes
@@ -124,7 +134,10 @@ pub fn collect_scene_budget(world: &mut World) -> SceneBudget {
         entity_count,
         mesh_entity_count,
         unique_meshes: unique_mesh_ids.len(),
-        unique_materials: unique_std_mats.len() + unique_wet_mats.len() + unique_beam_mats.len(),
+        unique_materials: unique_std_mats.len()
+            + unique_wet_mats.len()
+            + unique_beam_mats.len()
+            + unique_sea_mats.len(),
         total_triangles,
         total_vertices,
         directional_lights,
@@ -254,6 +267,7 @@ mod tests {
         world.insert_resource(std_mats);
         world.insert_resource(Assets::<WetAsphaltMaterial>::default());
         world.insert_resource(Assets::<VolumetricBeamMaterial>::default());
+        world.insert_resource(Assets::<CoastalSeaMaterial>::default());
         world.insert_resource(images);
 
         // Parent tagged as Car, child inherits PerfCategory::Car

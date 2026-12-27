@@ -6,8 +6,8 @@ use bevy::prelude::*;
 use crate::dev_presets;
 use crate::{
     OffscreenRenderTarget, PendingTrackSwitch, SimSessionResource, TrackPersistenceEnabled,
-    TrackSceneEntity, VisualSyncState, camera, car_mesh, effects, hud, pause::PauseState, props,
-    spawn_lighting_and_camera, track_mesh, volumetric_beam, wet_asphalt,
+    TrackSceneEntity, VisualSyncState, camera, car_mesh, coastal_sea, effects, hud,
+    pause::PauseState, props, spawn_lighting_and_camera, track_mesh, volumetric_beam, wet_asphalt,
 };
 
 const MIN_LOADING_SECS: f32 = 0.6;
@@ -292,8 +292,11 @@ fn advance_loading_system(
     mut next_state: ResMut<NextState<AppState>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut wet_materials: ResMut<Assets<wet_asphalt::WetAsphaltMaterial>>,
-    mut volumetric_materials: ResMut<Assets<volumetric_beam::VolumetricBeamMaterial>>,
+    (mut wet_materials, mut volumetric_materials, mut sea_materials): (
+        ResMut<Assets<wet_asphalt::WetAsphaltMaterial>>,
+        ResMut<Assets<volumetric_beam::VolumetricBeamMaterial>>,
+        ResMut<Assets<coastal_sea::CoastalSeaMaterial>>,
+    ),
     mut images: ResMut<Assets<Image>>,
     session: Res<SimSessionResource>,
     preset: Res<camera::CameraPreset>,
@@ -331,6 +334,7 @@ fn advance_loading_system(
                 &mut materials,
                 &mut wet_materials,
                 &mut volumetric_materials,
+                &mut sea_materials,
                 &mut images,
                 &session.0.track,
                 &profile,
@@ -484,6 +488,7 @@ fn handle_pending_track_switch_system(
     commands.remove_resource::<crate::grandstands::GrandstandPlacements>();
     commands.remove_resource::<crate::grandstands::GrandstandAnimState>();
     commands.remove_resource::<wet_asphalt::WetAsphaltMaterialHandle>();
+    commands.remove_resource::<coastal_sea::CoastalSeaMaterialHandle>();
     commands.remove_resource::<track_mesh::FloodlightPositions>();
     commands.remove_resource::<hud::MinimapProjection>();
     commands.remove_resource::<hud::ElevationProfileImage>();
