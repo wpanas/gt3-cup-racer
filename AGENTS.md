@@ -46,7 +46,7 @@ rm -rf ~/Library/Caches/gt3-cup-racer/target
 
 Note: Native dev runs use `--features dev-fast` (`bevy/dynamic_linking`) via `./scripts/run-native.sh`. Always pass `--features dev-fast` for ad-hoc native `cargo test`/`check` commands on `game` to avoid recompiling static Bevy. Never enable `dev-fast` for `wasm32` or release builds.
 
-Note: `bevy` in workspace `Cargo.toml` uses `default-features = false` with an explicit minimal feature set (and target-scoped `webgl2` / `x11` / `wayland` in `crates/game/Cargo.toml`) to minimize dependency bloat. If you add new engine subsystems (audio, glTF, gizmos, post-processing, etc.), enable the corresponding Bevy feature in workspace `Cargo.toml`. `[profile.dev]` uses `opt-level = 0` everywhere (including `build-override` and dependencies). Interactive scripts (`scripts/run-native.sh`, `scripts/car-studio.sh`, `scripts/car-snapshot.sh`, `scripts/record-proof.sh`) use `[profile.dev-play]`, which inherits `dev` with `opt-level = 1` for workspace crates and `opt-level = 2` for runtime-hot math, ECS, rendering, UI, and audio dependencies.
+Note: `bevy` in workspace `Cargo.toml` uses `default-features = false` with an explicit minimal feature set (and target-scoped `webgl2` / `x11` / `wayland` in `crates/game/Cargo.toml`) to minimize dependency bloat. If you add new engine subsystems (audio, glTF, gizmos, post-processing, etc.), enable the corresponding Bevy feature in workspace `Cargo.toml`. `[profile.dev]` uses `opt-level = 0` everywhere (including `build-override` and dependencies). Interactive scripts (`scripts/run-native.sh`, `scripts/car-studio.sh`, `scripts/car-snapshot.sh`, `scripts/car-review.sh`, `scripts/record-proof.sh`) use `[profile.dev-play]`, which inherits `dev` with `opt-level = 1` for workspace crates and `opt-level = 2` for runtime-hot math, ECS, rendering, UI, and audio dependencies.
 
 ## Fast Agentic Feedback Loop
 1. **Physics / Track / Session iteration (`< 1-2s`)**:
@@ -134,6 +134,10 @@ Car proportions, aero kit, wheels, lights, PBR materials, and procedural livery 
   ./scripts/car-snapshot.sh --angle front34          # Single 1280x720 PNG
   ./scripts/car-snapshot.sh --spec <path.json>       # Preview a variant spec without touching assets/car_design.json
   ```
+- **One-shot car model review pack** (builds `car-studio` once, renders the neutral daylight 3x2 sheet, Stuttgart wet-dusk rear off/on, rear34, and side views in parallel, plus 3x zoomed `ffmpeg` crops of windows, headlights, rear lights, and wheels into `proofs/car_review_<ts>/`; requires `BypassSandbox: true` on macOS):
+  ```sh
+  ./scripts/car-review.sh [--spec <path.json>] [--out-dir <dir>]
+  ```
 - **Car visual quality guardrails (Mandatory)**:
   - **Always inspect new car models/edits in neutral daylight (`--track proving_ground`)**, not only in Stuttgart's rain/dusk lighting.
   - **Always inspect lights, decals, and rear views in Stuttgart wet dusk (`--track stuttgart_cup_ring`, `--angle rear`, `rear34`, `side`, `--brakes on/off`)**: verify that LED bars conform flush to the body/wing, ground decals stay outside the wheel/bumper footprint, and `BrakeGlowLight` does not blow out wet asphalt.
@@ -143,8 +147,8 @@ Car proportions, aero kit, wheels, lights, PBR materials, and procedural livery 
 ## Persistence & Local State Side Effects
 - **Native (`crates/game/src/persistence.rs`)**: When running from a source checkout (detected via `assets/car_design.json` in the working directory), `load_best_ghost` and `save_best_ghost` read and write `ghost_best.json` in the repo root (ignored by `.gitignore`). Otherwise they use OS app-data directories (`~/Library/Application Support/GT3 Cup Racer/ghost_best.json` on macOS, `%APPDATA%/GT3 Cup Racer/ghost_best.json` on Windows, `${XDG_DATA_HOME:-~/.local/share}/gt3-cup-racer/ghost_best.json` on Linux). Invalid or outdated-rules files are automatically removed on load.
 - **Web (`wasm32`)**: Uses browser `localStorage` key `gt_cup_best_ghost_v2` (and removes legacy `gt_cup_best_ghost_v1`).
-- **Which tools touch persistence**: Only the interactive `game` binary (`crates/game/src/main.rs`, launched via `./scripts/run-native.sh` or `./scripts/run-web.sh`) reads and writes ghost persistence. Headless and dev tools (`./scripts/record-proof.sh`, `./scripts/car-studio.sh`, `./scripts/car-snapshot.sh`, `./scripts/check.sh`, and `sim-bench`) do not read or write `ghost_best.json`.
-- **Avoiding local state pollution**: Prefer `./scripts/record-proof.sh`, `./scripts/car-snapshot.sh`, and `./scripts/check.sh` for verification. If you run `./scripts/run-native.sh`, remove `ghost_best.json` afterward if you do not want a local ghost carried into subsequent interactive runs.
+- **Which tools touch persistence**: Only the interactive `game` binary (`crates/game/src/main.rs`, launched via `./scripts/run-native.sh` or `./scripts/run-web.sh`) reads and writes ghost persistence. Headless and dev tools (`./scripts/record-proof.sh`, `./scripts/car-studio.sh`, `./scripts/car-snapshot.sh`, `./scripts/car-review.sh`, `./scripts/check.sh`, and `sim-bench`) do not read or write `ghost_best.json`.
+- **Avoiding local state pollution**: Prefer `./scripts/record-proof.sh`, `./scripts/car-snapshot.sh`, `./scripts/car-review.sh`, and `./scripts/check.sh` for verification. If you run `./scripts/run-native.sh`, remove `ghost_best.json` afterward if you do not want a local ghost carried into subsequent interactive runs.
 
 ## Reading `sim-bench` Telemetry
 - **Lap 1 / Lap 2 times**: Both are flying laps around Stuttgart Cup Ring (~1,316 m) because `GameSession` spawns in a flying-start run-up. Target ~40–52s.
