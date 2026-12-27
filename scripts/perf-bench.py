@@ -64,7 +64,7 @@ def build_wasm_release() -> None:
     print("==> Building WebAssembly release bundle (trunk build --release)")
     run_with_cache_lock(
         "wasm-release",
-        "trunk build --release --cargo-profile wasm-release --dist dist --public-url ./",
+        "RUSTFLAGS='' trunk build --release --cargo-profile wasm-release --dist dist --public-url ./",
     )
 
 

@@ -47,6 +47,19 @@ jobs:
           prefix-key: perf-v1
           cache-on-failure: true
 
+      - name: Install Trunk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: trunk
+
+      - name: Cache Trunk tools
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/trunk
+          key: trunk-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'index.html') }}
+          restore-keys: |
+            trunk-${{ runner.os }}-
+
       - name: Run scene budget & WASM size check
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
