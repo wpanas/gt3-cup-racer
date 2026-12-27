@@ -4,6 +4,7 @@ mod animation;
 mod architecture;
 mod arena;
 mod banner;
+mod batch;
 mod coastal;
 mod crowd;
 mod materials;
@@ -16,19 +17,21 @@ use architecture::{
     ArchitectureBatches, StandMetrics, append_stand_architecture, spawn_main_stand_light,
     spawn_static_batches,
 };
-use crowd::{CrowdPrototypes, spawn_stand_crowd, spawn_stand_flags, spawn_stand_flashes};
+use crowd::{
+    CrowdPrototypes, collect_stand_flags, collect_stand_flashes, spawn_flags_batch,
+    spawn_flashes_batch, spawn_stand_crowd,
+};
 use materials::{GrandstandMaterials, GrandstandPalette};
 
-pub use animation::{
-    CameraFlash, CrowdWaveGroup, GrandstandAnimState, GrandstandFlag, sync_grandstands_system,
-};
+pub use animation::{CrowdWaveGroup, GrandstandAnimState, sync_grandstands_system};
+pub use batch::{GrandstandFlagsBatch, GrandstandFlashesBatch};
 pub use placement::{
     GrandstandPlacement, GrandstandPlacements, GrandstandStyle, compute_grandstand_placements,
     crowd_proximity_at, crowd_proximity_in, finish_approach_hype,
     is_inside_any_grandstand_footprint, is_inside_any_grandstand_footprint_in,
 };
 
-/// Spawns all modern European GT grandstands, animated crowds, flags, flashes, and jumbotrons.
+/// Spawns all modern European GT grandstands, batched crowds, flags, flashes, and jumbotrons.
 pub fn spawn_grandstands(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -53,8 +56,10 @@ pub fn spawn_grandstands(
     });
 
     let unit_box = Mesh::from(Cuboid::new(1.0, 1.0, 1.0));
-    let protos = CrowdPrototypes::create(meshes);
+    let protos = CrowdPrototypes::create();
     let mut batches = ArchitectureBatches::default();
+    let mut flag_items = Vec::new();
+    let mut flash_items = Vec::new();
 
     for (stand_idx, p) in placements.iter().enumerate() {
         let base_y = track.terrain_height_at(p.pos);
@@ -74,9 +79,9 @@ pub fn spawn_grandstands(
         spawn_stand_crowd(
             commands, meshes, &mats, stand_idx, p, base_tf, &metrics, &protos,
         );
-        spawn_stand_flags(
-            commands,
+        collect_stand_flags(
             &mut batches,
+            &mut flag_items,
             &mats,
             stand_idx,
             p,
@@ -84,9 +89,11 @@ pub fn spawn_grandstands(
             &metrics,
             &protos,
         );
-        spawn_stand_flashes(commands, &mats, stand_idx, p, base_tf, &metrics, &protos);
+        collect_stand_flashes(&mut flash_items, stand_idx, p, base_tf, &metrics);
     }
 
+    spawn_flags_batch(commands, meshes, &mats, &protos, flag_items);
+    spawn_flashes_batch(commands, meshes, &mats, &protos, flash_items);
     spawn_static_batches(commands, meshes, batches, &mats);
 }
 

@@ -27,7 +27,7 @@ impl GrandstandPalette {
     }
 }
 
-/// Shared PBR material handles for grandstand architecture, seats, screens, crowds, and flashes.
+/// Shared PBR material handles and linear vertex colors for grandstand geometry and crowds.
 pub(super) struct GrandstandMaterials {
     pub concrete: Handle<StandardMaterial>,
     pub steel: Handle<StandardMaterial>,
@@ -38,13 +38,13 @@ pub(super) struct GrandstandMaterials {
     pub vip_glow: Handle<StandardMaterial>,
     pub trim_accent: Handle<StandardMaterial>,
     pub canopy_light: Handle<StandardMaterial>,
-    pub seat_primary: Handle<StandardMaterial>,
-    pub seat_secondary: Handle<StandardMaterial>,
-    pub seat_tertiary: Handle<StandardMaterial>,
+    pub seats_vertex: Handle<StandardMaterial>,
+    pub seat_colors: [[f32; 4]; 3],
     pub banner: Handle<StandardMaterial>,
     pub screen: Handle<StandardMaterial>,
-    pub fans: [Handle<StandardMaterial>; 4],
-    pub head: Handle<StandardMaterial>,
+    pub crowd_vertex: Handle<StandardMaterial>,
+    pub fan_colors: [[f32; 4]; 4],
+    pub head_color: [f32; 4],
     pub flash: Handle<StandardMaterial>,
 }
 
@@ -215,9 +215,12 @@ impl GrandstandMaterials {
                 emissive: spec.canopy_light.1,
                 ..default()
             }),
-            seat_primary: add_matte_material(materials, spec.seat_primary),
-            seat_secondary: add_matte_material(materials, spec.seat_secondary),
-            seat_tertiary: add_matte_material(materials, spec.seat_tertiary),
+            seats_vertex: add_matte_material(materials, (Color::WHITE, 0.60)),
+            seat_colors: [
+                super::batch::color_to_linear_rgba(spec.seat_primary.0),
+                super::batch::color_to_linear_rgba(spec.seat_secondary.0),
+                super::batch::color_to_linear_rgba(spec.seat_tertiary.0),
+            ],
             banner: materials.add(StandardMaterial {
                 base_color: Color::WHITE,
                 base_color_texture: Some(banner_tex),
@@ -234,8 +237,9 @@ impl GrandstandMaterials {
                     0.18,
                 ),
             ),
-            fans: create_fan_materials(materials, palette),
-            head: add_matte_material(materials, (Color::srgb(0.82, 0.66, 0.55), 0.75)),
+            crowd_vertex: add_matte_material(materials, (Color::WHITE, 0.72)),
+            fan_colors: fan_colors_for_palette(palette),
+            head_color: super::batch::color_to_linear_rgba(Color::srgb(0.82, 0.66, 0.55)),
             flash: materials.add(StandardMaterial {
                 base_color: Color::WHITE,
                 emissive: LinearRgba::rgb(18.0, 18.0, 20.0),
@@ -245,31 +249,22 @@ impl GrandstandMaterials {
     }
 }
 
-fn create_fan_materials(
-    materials: &mut Assets<StandardMaterial>,
-    palette: GrandstandPalette,
-) -> [Handle<StandardMaterial>; 4] {
-    let specs = match palette {
+fn fan_colors_for_palette(palette: GrandstandPalette) -> [[f32; 4]; 4] {
+    let colors = match palette {
         GrandstandPalette::Standard => [
-            (Color::srgb(0.88, 0.14, 0.16), 0.72),
-            (Color::srgb(0.14, 0.42, 0.88), 0.72),
-            (Color::srgb(0.92, 0.93, 0.95), 0.72),
-            (Color::srgb(0.94, 0.72, 0.14), 0.70),
+            Color::srgb(0.88, 0.14, 0.16),
+            Color::srgb(0.14, 0.42, 0.88),
+            Color::srgb(0.92, 0.93, 0.95),
+            Color::srgb(0.94, 0.72, 0.14),
         ],
         GrandstandPalette::Coastal => [
-            (Color::srgb(0.95, 0.44, 0.08), 0.72),
-            (Color::srgb(0.94, 0.94, 0.95), 0.72),
-            (Color::srgb(0.12, 0.30, 0.68), 0.72),
-            (Color::srgb(0.95, 0.74, 0.14), 0.70),
+            Color::srgb(0.95, 0.44, 0.08),
+            Color::srgb(0.94, 0.94, 0.95),
+            Color::srgb(0.12, 0.30, 0.68),
+            Color::srgb(0.95, 0.74, 0.14),
         ],
     };
-    specs.map(|(base_color, perceptual_roughness)| {
-        materials.add(StandardMaterial {
-            base_color,
-            perceptual_roughness,
-            ..default()
-        })
-    })
+    colors.map(super::batch::color_to_linear_rgba)
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-//! Shared procedural meshes and PBR materials for braking boards and apex bollards.
+//! Shared procedural template meshes and PBR materials for braking boards and apex bollards.
 
 use bevy::prelude::*;
 
@@ -6,16 +6,16 @@ const CYLINDER_RESOLUTION: u32 = 10;
 
 #[derive(Resource)]
 pub struct PropAssets {
-    pub(crate) board_mesh: Handle<Mesh>,
-    pub(crate) board_stripe_mesh: Handle<Mesh>,
-    pub(crate) post_mesh: Handle<Mesh>,
-    pub(crate) bollard_base_mesh: Handle<Mesh>,
-    pub(crate) bollard_body_mesh: Handle<Mesh>,
-    pub(crate) bollard_ring_mesh: Handle<Mesh>,
-    pub(crate) cone_body_mesh: Handle<Mesh>,
-    pub(crate) cone_ring_mesh: Handle<Mesh>,
-    pub(crate) board_chunk_mesh: Handle<Mesh>,
-    pub(crate) foam_shard_mesh: Handle<Mesh>,
+    pub(crate) board_mesh: Mesh,
+    pub(crate) board_stripe_mesh: Mesh,
+    pub(crate) post_mesh: Mesh,
+    pub(crate) bollard_base_mesh: Mesh,
+    pub(crate) bollard_body_mesh: Mesh,
+    pub(crate) bollard_ring_mesh: Mesh,
+    pub(crate) cone_body_mesh: Mesh,
+    pub(crate) cone_ring_mesh: Mesh,
+    pub(crate) board_chunk_mesh: Mesh,
+    pub(crate) foam_shard_mesh: Mesh,
     pub(crate) board_mat: Handle<StandardMaterial>,
     pub(crate) stripe_mat: Handle<StandardMaterial>,
     pub(crate) post_mat: Handle<StandardMaterial>,
@@ -25,39 +25,34 @@ pub struct PropAssets {
 }
 
 impl PropAssets {
-    /// Allocates and stores all shared prop and debris meshes and materials.
-    pub(crate) fn build(
-        meshes: &mut Assets<Mesh>,
-        materials: &mut Assets<StandardMaterial>,
-    ) -> Self {
+    /// Allocates and stores all template prop/debris meshes and shared PBR materials.
+    pub(crate) fn build(materials: &mut Assets<StandardMaterial>) -> Self {
         Self {
-            board_mesh: meshes.add(Cuboid::new(0.32, 0.88, 1.75)),
-            board_stripe_mesh: meshes.add(Cuboid::new(0.36, 0.14, 1.76)),
-            post_mesh: meshes.add(Cuboid::new(0.18, 1.50, 0.18)),
-            bollard_base_mesh: meshes.add(
-                Cylinder::new(0.24, 0.08)
-                    .mesh()
-                    .resolution(CYLINDER_RESOLUTION),
-            ),
-            bollard_body_mesh: meshes.add(
-                Cylinder::new(0.11, 0.72)
-                    .mesh()
-                    .resolution(CYLINDER_RESOLUTION),
-            ),
-            bollard_ring_mesh: meshes.add(
-                Cylinder::new(0.116, 0.16)
-                    .mesh()
-                    .resolution(CYLINDER_RESOLUTION),
-            ),
-            cone_body_mesh: meshes
-                .add(Cone::new(0.20, 0.72).mesh().resolution(CYLINDER_RESOLUTION)),
-            cone_ring_mesh: meshes.add(
-                Cylinder::new(0.14, 0.15)
-                    .mesh()
-                    .resolution(CYLINDER_RESOLUTION),
-            ),
-            board_chunk_mesh: meshes.add(Cuboid::new(0.32, 0.68, 0.56)),
-            foam_shard_mesh: meshes.add(Cuboid::new(0.16, 0.10, 0.16)),
+            board_mesh: Mesh::from(Cuboid::new(0.32, 0.88, 1.75)),
+            board_stripe_mesh: Mesh::from(Cuboid::new(0.36, 0.14, 1.76)),
+            post_mesh: Mesh::from(Cuboid::new(0.18, 1.50, 0.18)),
+            bollard_base_mesh: Cylinder::new(0.24, 0.08)
+                .mesh()
+                .resolution(CYLINDER_RESOLUTION)
+                .build(),
+            bollard_body_mesh: Cylinder::new(0.11, 0.72)
+                .mesh()
+                .resolution(CYLINDER_RESOLUTION)
+                .build(),
+            bollard_ring_mesh: Cylinder::new(0.116, 0.16)
+                .mesh()
+                .resolution(CYLINDER_RESOLUTION)
+                .build(),
+            cone_body_mesh: Cone::new(0.20, 0.72)
+                .mesh()
+                .resolution(CYLINDER_RESOLUTION)
+                .build(),
+            cone_ring_mesh: Cylinder::new(0.14, 0.15)
+                .mesh()
+                .resolution(CYLINDER_RESOLUTION)
+                .build(),
+            board_chunk_mesh: Mesh::from(Cuboid::new(0.32, 0.68, 0.56)),
+            foam_shard_mesh: Mesh::from(Cuboid::new(0.16, 0.10, 0.16)),
             board_mat: materials.add(StandardMaterial {
                 base_color: Color::srgb(0.95, 0.95, 0.96),
                 emissive: LinearRgba::rgb(0.35, 0.35, 0.38),
@@ -103,27 +98,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn build_populates_distinct_meshes_and_materials() {
-        let mut meshes = Assets::<Mesh>::default();
+    fn build_populates_template_meshes_and_distinct_materials() {
         let mut materials = Assets::<StandardMaterial>::default();
+        let assets = PropAssets::build(&mut materials);
 
-        let assets = PropAssets::build(&mut meshes, &mut materials);
-
-        let mesh_ids: HashSet<_> = [
-            assets.board_mesh.id(),
-            assets.board_stripe_mesh.id(),
-            assets.post_mesh.id(),
-            assets.bollard_base_mesh.id(),
-            assets.bollard_body_mesh.id(),
-            assets.bollard_ring_mesh.id(),
-            assets.cone_body_mesh.id(),
-            assets.cone_ring_mesh.id(),
-            assets.board_chunk_mesh.id(),
-            assets.foam_shard_mesh.id(),
-        ]
-        .into_iter()
-        .collect();
-        assert_eq!(mesh_ids.len(), 10);
+        assert!(assets.board_mesh.count_vertices() > 0);
+        assert!(assets.board_stripe_mesh.count_vertices() > 0);
+        assert!(assets.post_mesh.count_vertices() > 0);
+        assert!(assets.bollard_base_mesh.count_vertices() > 0);
+        assert!(assets.bollard_body_mesh.count_vertices() > 0);
+        assert!(assets.bollard_ring_mesh.count_vertices() > 0);
+        assert!(assets.cone_body_mesh.count_vertices() > 0);
+        assert!(assets.cone_ring_mesh.count_vertices() > 0);
+        assert!(assets.board_chunk_mesh.count_vertices() > 0);
+        assert!(assets.foam_shard_mesh.count_vertices() > 0);
 
         let mat_ids: HashSet<_> = [
             assets.board_mat.id(),
