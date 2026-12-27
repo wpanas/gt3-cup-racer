@@ -1,5 +1,5 @@
 {
-  "git_commit": "7f7ea4b",
+  "git_commit": "357e59c",
   "host": {
     "arch": "arm64",
     "os": "darwin"
@@ -27,9 +27,9 @@
               "vertices": 67948
             },
             "grandstands": {
-              "mesh_entities": 144,
-              "triangles": 360,
-              "vertices": 720
+              "mesh_entities": 34,
+              "triangles": 145,
+              "vertices": 291
             },
             "other": {
               "mesh_entities": 0,
@@ -37,7 +37,7 @@
               "vertices": 0
             },
             "props": {
-              "mesh_entities": 265,
+              "mesh_entities": 6,
               "triangles": 5988,
               "vertices": 8376
             },
@@ -48,17 +48,17 @@
             }
           },
           "directional_lights": 2,
-          "entity_count": 1484,
+          "entity_count": 706,
           "image_count": 21,
-          "mesh_entity_count": 553,
+          "mesh_entity_count": 184,
           "point_lights": 20,
           "shadow_casting_lights": 1,
           "spot_lights": 2,
           "texture_memory_bytes": 6498312,
-          "total_triangles": 130048,
-          "total_vertices": 173542,
-          "unique_materials": 109,
-          "unique_meshes": 248
+          "total_triangles": 129833,
+          "total_vertices": 173113,
+          "unique_materials": 103,
+          "unique_meshes": 164
         },
         "completed_laps": 1,
         "environment": {
@@ -73,18 +73,20 @@
         },
         "sim_elapsed_s": 49.93333035707474,
         "timings": {
-          "avg_ms": 7.183268410213614,
-          "dropped_16ms_pct": 0.0,
-          "fps_1pct_low": 116.05023489728048,
-          "fps_avg": 139.21239509554428,
-          "max_ms": 9.470208000000001,
-          "p50_ms": 7.030583,
-          "p95_ms": 8.262458,
-          "p99_ms": 8.616957999999999,
+          "avg_ms": 7.466765891855811,
+          "dropped_20ms_pct": 0.0,
+          "fps_1pct_low": 104.48729027049879,
+          "fps_avg": 133.92679166367398,
+          "max_ms": 10.124583,
+          "p50_ms": 7.210917,
+          "p95_ms": 8.825,
+          "p99_ms": 9.570542,
           "sample_count": 2996,
-          "sim_step_avg_ms": 0.0037951281708945785,
-          "sim_step_p95_ms": 0.008375,
-          "startup_load_ms": 256.93475
+          "sim_step_avg_ms": 0.0038765191922563794,
+          "sim_step_p95_ms": 0.008417,
+          "startup_load_ms": 278.157625,
+          "work_ms_avg": 0.7974190567423225,
+          "work_ms_p95": 0.928125
         },
         "track_id": "stuttgart_cup_ring"
       },
@@ -108,9 +110,9 @@
               "vertices": 67948
             },
             "grandstands": {
-              "mesh_entities": 150,
-              "triangles": 480,
-              "vertices": 960
+              "mesh_entities": 32,
+              "triangles": 265,
+              "vertices": 531
             },
             "other": {
               "mesh_entities": 0,
@@ -118,7 +120,7 @@
               "vertices": 0
             },
             "props": {
-              "mesh_entities": 321,
+              "mesh_entities": 6,
               "triangles": 6696,
               "vertices": 9732
             },
@@ -129,17 +131,17 @@
             }
           },
           "directional_lights": 2,
-          "entity_count": 1574,
+          "entity_count": 668,
           "image_count": 26,
-          "mesh_entity_count": 618,
+          "mesh_entity_count": 185,
           "point_lights": 2,
           "shadow_casting_lights": 1,
           "spot_lights": 0,
           "texture_memory_bytes": 7170056,
-          "total_triangles": 141700,
-          "total_vertices": 206851,
-          "unique_materials": 107,
-          "unique_meshes": 233
+          "total_triangles": 141485,
+          "total_vertices": 206422,
+          "unique_materials": 101,
+          "unique_meshes": 151
         },
         "completed_laps": 1,
         "environment": {
@@ -154,28 +156,30 @@
         },
         "sim_elapsed_s": 69.54999585449696,
         "timings": {
-          "avg_ms": 7.434289109513541,
-          "dropped_16ms_pct": 0.0,
-          "fps_1pct_low": 109.36831486175407,
-          "fps_avg": 134.5118524810013,
-          "max_ms": 9.501041,
-          "p50_ms": 7.241792,
-          "p95_ms": 8.605208,
-          "p99_ms": 9.143416,
+          "avg_ms": 7.686870542056077,
+          "dropped_20ms_pct": 0.0,
+          "fps_1pct_low": 100.57958988672223,
+          "fps_avg": 130.09195283423114,
+          "max_ms": 10.520625,
+          "p50_ms": 7.314416,
+          "p95_ms": 9.362292,
+          "p99_ms": 9.942375,
           "sample_count": 4173,
-          "sim_step_avg_ms": 0.0038393322549724776,
-          "sim_step_p95_ms": 0.008708,
-          "startup_load_ms": 417.46549999999996
+          "sim_step_avg_ms": 0.004107714713635299,
+          "sim_step_p95_ms": 0.009208000000000001,
+          "startup_load_ms": 413.667291,
+          "work_ms_avg": 0.8321182154325437,
+          "work_ms_p95": 0.9615
         },
         "track_id": "zandvoort"
       }
     }
   },
   "schema_version": 1,
-  "updated_at_utc": "2026-12-27T08:58:10Z",
+  "updated_at_utc": "2026-12-27T10:00:16Z",
   "wasm_bytes": {
-    "gzip_bytes": 10072871,
-    "raw_bytes": 38202318
+    "gzip_bytes": 10081192,
+    "raw_bytes": 38208587
   },
   "web": {
     "schema_version": 1,
@@ -196,13 +200,13 @@
             },
             "effects": {
               "mesh_entities": 7,
-              "triangles": 35870,
-              "vertices": 71742
+              "triangles": 35846,
+              "vertices": 71694
             },
             "grandstands": {
-              "mesh_entities": 144,
-              "triangles": 360,
-              "vertices": 720
+              "mesh_entities": 34,
+              "triangles": 216,
+              "vertices": 432
             },
             "other": {
               "mesh_entities": 0,
@@ -210,7 +214,7 @@
               "vertices": 0
             },
             "props": {
-              "mesh_entities": 265,
+              "mesh_entities": 6,
               "triangles": 5988,
               "vertices": 8376
             },
@@ -223,15 +227,15 @@
           "directional_lights": 2,
           "entity_count": 1024,
           "image_count": 41,
-          "mesh_entity_count": 553,
+          "mesh_entity_count": 184,
           "point_lights": 20,
           "shadow_casting_lights": 1,
           "spot_lights": 2,
           "texture_memory_bytes": 17512456,
-          "total_triangles": 131946,
-          "total_vertices": 177336,
-          "unique_materials": 109,
-          "unique_meshes": 248
+          "total_triangles": 131778,
+          "total_vertices": 177000,
+          "unique_materials": 103,
+          "unique_meshes": 164
         },
         "completed_laps": 1,
         "environment": {
@@ -244,20 +248,22 @@
           "target": "web",
           "width": 1920
         },
-        "sim_elapsed_s": 49.899997025728226,
+        "sim_elapsed_s": 50.233330339193344,
         "timings": {
-          "avg_ms": 16.666399465598857,
-          "dropped_16ms_pct": 49.39879759519038,
-          "fps_1pct_low": 54.644808752068535,
-          "fps_avg": 60.000961939265984,
-          "max_ms": 18.600000008940697,
-          "p50_ms": 16.600000008940697,
-          "p95_ms": 17.600000008940697,
-          "p99_ms": 18.299999997019768,
-          "sample_count": 2994,
-          "sim_step_avg_ms": 0.01601536408235968,
-          "sim_step_p95_ms": 0.10000000894069672,
-          "startup_load_ms": 2094.9000000059605
+          "avg_ms": 9.780782710279214,
+          "dropped_20ms_pct": 0.0778816199376947,
+          "fps_1pct_low": 61.3496932627507,
+          "fps_avg": 102.24130620436335,
+          "max_ms": 34.79999999701977,
+          "p50_ms": 9.5,
+          "p95_ms": 13.799999997019768,
+          "p99_ms": 16.299999997019768,
+          "sample_count": 5136,
+          "sim_step_avg_ms": 0.01169542130268245,
+          "sim_step_p95_ms": 0.09999999403953552,
+          "startup_load_ms": 2105.2999999970198,
+          "work_ms_avg": 0.7536214954913173,
+          "work_ms_p95": 1.0999999940395355
         },
         "track_id": "stuttgart_cup_ring"
       },
@@ -281,9 +287,9 @@
               "vertices": 67948
             },
             "grandstands": {
-              "mesh_entities": 150,
-              "triangles": 480,
-              "vertices": 960
+              "mesh_entities": 32,
+              "triangles": 300,
+              "vertices": 600
             },
             "other": {
               "mesh_entities": 0,
@@ -291,7 +297,7 @@
               "vertices": 0
             },
             "props": {
-              "mesh_entities": 321,
+              "mesh_entities": 6,
               "triangles": 6696,
               "vertices": 9732
             },
@@ -302,17 +308,17 @@
             }
           },
           "directional_lights": 2,
-          "entity_count": 2048,
+          "entity_count": 1024,
           "image_count": 45,
-          "mesh_entity_count": 618,
+          "mesh_entity_count": 185,
           "point_lights": 2,
           "shadow_casting_lights": 1,
           "spot_lights": 0,
           "texture_memory_bytes": 17512456,
-          "total_triangles": 141700,
-          "total_vertices": 206851,
-          "unique_materials": 107,
-          "unique_meshes": 233
+          "total_triangles": 141520,
+          "total_vertices": 206491,
+          "unique_materials": 101,
+          "unique_meshes": 151
         },
         "completed_laps": 1,
         "environment": {
@@ -325,20 +331,22 @@
           "target": "web",
           "width": 1920
         },
-        "sim_elapsed_s": 69.51666252315044,
+        "sim_elapsed_s": 69.85832916945219,
         "timings": {
-          "avg_ms": 16.665907456245506,
-          "dropped_16ms_pct": 49.4605610165428,
-          "fps_1pct_low": 53.475935862967,
-          "fps_avg": 60.00273328202435,
-          "max_ms": 19.100000008940697,
-          "p50_ms": 16.600000008940697,
-          "p95_ms": 18.299999997019768,
-          "p99_ms": 18.69999998807907,
-          "sample_count": 4171,
-          "sim_step_avg_ms": 0.01669863343874747,
+          "avg_ms": 9.50443537414885,
+          "dropped_20ms_pct": 0.21768707482993196,
+          "fps_1pct_low": 57.47126439734673,
+          "fps_avg": 105.2140354091842,
+          "max_ms": 33.29999999701977,
+          "p50_ms": 9.100000008940697,
+          "p95_ms": 14.5,
+          "p99_ms": 17.399999991059303,
+          "sample_count": 7350,
+          "sim_step_avg_ms": 0.0134796612049136,
           "sim_step_p95_ms": 0.10000000894069672,
-          "startup_load_ms": 2280.2000000029802
+          "startup_load_ms": 2276.7999999970198,
+          "work_ms_avg": 0.6900000000040547,
+          "work_ms_p95": 1.0
         },
         "track_id": "zandvoort"
       }

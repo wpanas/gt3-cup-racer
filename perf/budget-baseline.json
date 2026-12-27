@@ -105,7 +105,7 @@
     }
   },
   "wasm_bytes": {
-    "gzip_bytes": 10076127,
-    "raw_bytes": 38205069
+    "gzip_bytes": 10081192,
+    "raw_bytes": 38208587
   }
 }

@@ -174,8 +174,10 @@ struct WebBenchState {
     init_ms: f64,
     startup_load_ms: Option<f64>,
     last_frame_ms: Option<f64>,
+    frame_start_ms: Option<f64>,
     warmup_remaining: usize,
     frame_ms: Vec<f64>,
+    work_ms: Vec<f64>,
     sim_step_ms: Vec<f64>,
     sim_elapsed_s: f64,
     completed_laps: u32,
@@ -190,8 +192,10 @@ impl WebBenchState {
             init_ms: now_ms(),
             startup_load_ms: None,
             last_frame_ms: None,
+            frame_start_ms: None,
             warmup_remaining: WARMUP_FRAMES,
             frame_ms: Vec::with_capacity(4096),
+            work_ms: Vec::with_capacity(4096),
             sim_step_ms: Vec::with_capacity(8192),
             sim_elapsed_s: 0.0,
             completed_laps: 0,
@@ -214,6 +218,10 @@ impl Plugin for WebBenchPlugin {
         app.insert_resource(WebBenchState::new(self.config.clone()))
             .init_resource::<PendingBenchReport>()
             .add_systems(
+                First,
+                mark_bench_frame_start.run_if(in_state(AppState::Playing)),
+            )
+            .add_systems(
                 FixedUpdate,
                 step_bench_simulation
                     .run_if(in_state(AppState::Playing))
@@ -226,7 +234,26 @@ impl Plugin for WebBenchPlugin {
                     finalize_bench_report.run_if(|r: Res<PendingBenchReport>| r.0.is_some()),
                 )
                     .chain(),
+            )
+            .add_systems(
+                Last,
+                record_bench_frame_work.run_if(in_state(AppState::Playing)),
             );
+    }
+}
+
+fn mark_bench_frame_start(mut state: ResMut<WebBenchState>) {
+    if !state.finished {
+        state.frame_start_ms = Some(now_ms());
+    }
+}
+
+fn record_bench_frame_work(mut state: ResMut<WebBenchState>) {
+    if state.finished || state.warmup_remaining > 0 {
+        return;
+    }
+    if let Some(start) = state.frame_start_ms.take() {
+        state.work_ms.push((now_ms() - start).max(0.0));
     }
 }
 
@@ -293,6 +320,7 @@ fn collect_bench_frame_timing(
         state.finished = true;
         let timings = compute_frame_time_stats(
             &state.frame_ms,
+            &state.work_ms,
             &state.sim_step_ms,
             state.startup_load_ms.unwrap_or(0.0),
         );

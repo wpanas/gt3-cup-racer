@@ -118,10 +118,27 @@ mod runner {
     #[derive(Resource)]
     struct PerfDriver {
         bot: BotDriver,
+        frame_start: Option<Instant>,
+        work_ms: Vec<f64>,
         sim_step_ms: Vec<f64>,
         sim_elapsed_s: f64,
         completed_laps: u32,
         warmup: bool,
+    }
+
+    fn mark_perf_frame_start(mut driver: ResMut<PerfDriver>) {
+        if !driver.warmup {
+            driver.frame_start = Some(Instant::now());
+        }
+    }
+
+    fn record_perf_frame_work(mut driver: ResMut<PerfDriver>) {
+        if driver.warmup {
+            return;
+        }
+        if let Some(start) = driver.frame_start.take() {
+            driver.work_ms.push(start.elapsed().as_secs_f64() * 1000.0);
+        }
     }
 
     fn step_perf_sim(
@@ -201,12 +218,16 @@ mod runner {
         add_world_and_sync_systems(&mut app);
         app.insert_resource(PerfDriver {
             bot: BotDriver::default(),
+            frame_start: None,
+            work_ms: Vec::with_capacity(4096),
             sim_step_ms: Vec::with_capacity(8192),
             sim_elapsed_s: 0.0,
             completed_laps: 0,
             warmup: true,
         });
-        app.add_systems(FixedUpdate, step_perf_sim);
+        app.add_systems(First, mark_perf_frame_start)
+            .add_systems(FixedUpdate, step_perf_sim)
+            .add_systems(Last, record_perf_frame_work);
         app.finish();
         app.cleanup();
 
@@ -249,17 +270,18 @@ mod runner {
             .get_resource::<RenderAdapterInfo>()
             .map_or_else(|| "unknown".to_string(), |info| info.name.clone());
 
-        let (sim_elapsed_s, completed_laps, sim_step_ms) = {
+        let (sim_elapsed_s, completed_laps, work_ms, sim_step_ms) = {
             let world = sub_apps.main.world();
             let driver = world.resource::<PerfDriver>();
             (
                 driver.sim_elapsed_s,
                 driver.completed_laps,
+                driver.work_ms.clone(),
                 driver.sim_step_ms.clone(),
             )
         };
         let budget = collect_budget_cpu_only(track_id).budget;
-        let timings = compute_frame_time_stats(&frame_ms, &sim_step_ms, startup_load_ms);
+        let timings = compute_frame_time_stats(&frame_ms, &work_ms, &sim_step_ms, startup_load_ms);
 
         TrackPerfReport {
             track_id: track_id.id().to_string(),
