@@ -309,20 +309,51 @@ mod runner {
         }
     }
 
+    fn collect_budgets_parallel(
+        tracks: &[TrackId],
+    ) -> Result<BTreeMap<String, TrackPerfReport>, String> {
+        if tracks.len() <= 1 {
+            return Ok(tracks
+                .iter()
+                .map(|&track_id| (track_id.id().to_string(), collect_budget_cpu_only(track_id)))
+                .collect());
+        }
+
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = tracks
+                .iter()
+                .map(|&track_id| {
+                    scope.spawn(move || {
+                        (track_id.id().to_string(), collect_budget_cpu_only(track_id))
+                    })
+                })
+                .collect();
+
+            let mut results = BTreeMap::new();
+            for handle in handles {
+                let (id, report) = handle
+                    .join()
+                    .map_err(|_| "perf-bench budget worker thread panicked".to_string())?;
+                results.insert(id, report);
+            }
+            Ok(results)
+        })
+    }
+
     pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         let Some(cfg) = parse_args().map_err(|e| format!("Argument error: {e}"))? else {
             return Ok(());
         };
 
-        let mut tracks = BTreeMap::new();
-        for &track_id in &cfg.tracks {
-            let report = if cfg.budget_only {
-                collect_budget_cpu_only(track_id)
-            } else {
-                run_track_timing(track_id, &cfg)
-            };
-            tracks.insert(track_id.id().to_string(), report);
-        }
+        let tracks = if cfg.budget_only {
+            collect_budgets_parallel(&cfg.tracks)?
+        } else {
+            let mut map = BTreeMap::new();
+            for &track_id in &cfg.tracks {
+                map.insert(track_id.id().to_string(), run_track_timing(track_id, &cfg));
+            }
+            map
+        };
 
         let full_report = PerfRunReport {
             schema_version: 1,

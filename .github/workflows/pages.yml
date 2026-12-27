@@ -56,6 +56,9 @@ jobs:
           RUSTFLAGS: -D warnings
         run: trunk build --release --cargo-profile wasm-release --dist dist --public-url ./
 
+      - name: Verify WASM release size budget
+        run: ./scripts/perf-bench.sh budget --wasm-only --wasm-mode release --skip-build --check-baseline
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
         with:
