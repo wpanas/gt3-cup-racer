@@ -1,47 +1,28 @@
-//! Per-frame transform and shattered-debris synchronization from `sim` prop state.
+//! Dirty-tracked per-frame synchronization for batched props and shattered debris.
 
-use std::collections::HashMap;
-
-use bevy::{light::NotShadowCaster, prelude::*};
-use sim::{DebrisChunk, DebrisKind, PropKind, PropState, TrackProp};
+use bevy::prelude::*;
+use sim::{DebrisChunk, DebrisKind, PropKind, TrackProp};
 
 use crate::SimSessionResource;
 
 use super::{
-    DebrisChunkVisual, POST_HALF_HEIGHT, PropAssets, PropVisualState, TrackPropBaseVisual,
-    TrackPropVisual,
+    DebrisSig, PropAssets, PropVisualState,
+    batch::{PropBatchBuffers, PropMeshBatch},
+    spawn::{
+        collect_bodies_sig, collect_posts_sig, fill_board_stripes_batch, fill_boards_batch,
+        fill_bollard_bodies_batch, fill_bollard_rings_batch, fill_posts_batch,
+    },
 };
-
-const MIN_POST_LEAN: f32 = 0.01;
-const MIN_LEAN_DIR_LEN_SQ: f32 = 1e-4;
-const POST_LEAN_ANGLE_SCALE: f32 = 0.55;
-const BROKEN_POST_STUB_SCALE: f32 = 0.48;
-const KNOCKED_POST_STUB_SCALE: f32 = 0.85;
 
 const CHUNK_FADE_START_FRAC: f32 = 0.70;
 const CHUNK_FADE_SPAN_FRAC: f32 = 0.30;
 const CHUNK_MIN_SCALE: f32 = 0.05;
 
-fn brake_board_post_transform(base: &TrackPropBaseVisual, prop: &TrackProp) -> Transform {
-    let base_rot = Quat::from_rotation_y(base.spawn_yaw);
-    if prop.post_lean > MIN_POST_LEAN && prop.post_lean_dir.length_squared() > MIN_LEAN_DIR_LEN_SQ {
-        let lean_axis =
-            Vec3::new(-prop.post_lean_dir.y, 0.0, prop.post_lean_dir.x).normalize_or_zero();
-        let lean_rot = Quat::from_axis_angle(lean_axis, prop.post_lean * POST_LEAN_ANGLE_SCALE);
-        let stub_scale = if prop.state == PropState::Broken {
-            BROKEN_POST_STUB_SCALE
-        } else {
-            KNOCKED_POST_STUB_SCALE
-        };
-        let up_off = lean_rot * Vec3::new(0.0, POST_HALF_HEIGHT * stub_scale, 0.0);
-        Transform::from_translation(base.spawn_pos + up_off)
-            .with_rotation(lean_rot * base_rot)
-            .with_scale(Vec3::new(1.0, stub_scale, 1.0))
-    } else {
-        Transform::from_translation(base.spawn_pos + Vec3::new(0.0, POST_HALF_HEIGHT, 0.0))
-            .with_rotation(base_rot)
-            .with_scale(Vec3::ONE)
-    }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DebrisMaterialSlot {
+    Board,
+    Stripe,
+    Orange,
 }
 
 fn debris_chunk_scale(age: f32, max_age: Option<f32>) -> f32 {
@@ -56,32 +37,73 @@ fn debris_chunk_scale(age: f32, max_age: Option<f32>) -> f32 {
     }
 }
 
-fn debris_visual_for_chunk(
-    assets: &PropAssets,
-    kind: DebrisKind,
-    color_variant: u8,
-) -> (Handle<Mesh>, Handle<StandardMaterial>) {
+fn debris_slot_for_chunk(kind: DebrisKind, color_variant: u8) -> DebrisMaterialSlot {
     match kind {
         DebrisKind::BoardChunk => {
-            let mat = if color_variant == 1 {
-                assets.stripe_mat.clone()
+            if color_variant == 1 {
+                DebrisMaterialSlot::Stripe
             } else {
-                assets.board_mat.clone()
-            };
-            (assets.board_chunk_mesh.clone(), mat)
+                DebrisMaterialSlot::Board
+            }
         }
-        DebrisKind::FoamShard => {
-            let mat = match color_variant {
-                1 => assets.stripe_mat.clone(),
-                2 => assets.bollard_orange_mat.clone(),
-                _ => assets.board_mat.clone(),
-            };
-            (assets.foam_shard_mesh.clone(), mat)
+        DebrisKind::FoamShard => match color_variant {
+            1 => DebrisMaterialSlot::Stripe,
+            2 => DebrisMaterialSlot::Orange,
+            _ => DebrisMaterialSlot::Board,
+        },
+    }
+}
+
+fn fill_debris_batch(
+    bufs: &mut PropBatchBuffers,
+    assets: &PropAssets,
+    chunks: &[DebrisChunk],
+    slot: DebrisMaterialSlot,
+) {
+    for chunk in chunks {
+        if debris_slot_for_chunk(chunk.kind, chunk.color_variant) != slot {
+            continue;
+        }
+        let mesh = match chunk.kind {
+            DebrisKind::BoardChunk => &assets.board_chunk_mesh,
+            DebrisKind::FoamShard => &assets.foam_shard_mesh,
+        };
+        let scale = debris_chunk_scale(chunk.age, chunk.max_age);
+        bufs.append_mesh(
+            mesh,
+            Transform::from_translation(chunk.pos)
+                .with_rotation(chunk.rot)
+                .with_scale(Vec3::splat(scale)),
+        );
+    }
+}
+
+fn collect_debris_sigs(
+    chunks: &[DebrisChunk],
+    board: &mut Vec<DebrisSig>,
+    stripe: &mut Vec<DebrisSig>,
+    orange: &mut Vec<DebrisSig>,
+) {
+    board.clear();
+    stripe.clear();
+    orange.clear();
+    for chunk in chunks {
+        let sig = DebrisSig {
+            id: chunk.id,
+            kind_tag: u8::from(chunk.kind == DebrisKind::FoamShard),
+            pos_bits: chunk.pos.to_array().map(f32::to_bits),
+            rot_bits: chunk.rot.to_array().map(f32::to_bits),
+            scale_bits: debris_chunk_scale(chunk.age, chunk.max_age).to_bits(),
+        };
+        match debris_slot_for_chunk(chunk.kind, chunk.color_variant) {
+            DebrisMaterialSlot::Board => board.push(sig),
+            DebrisMaterialSlot::Stripe => stripe.push(sig),
+            DebrisMaterialSlot::Orange => orange.push(sig),
         }
     }
 }
 
-fn reset_chunks_on_generation_change(
+fn reset_debris_on_generation_change(
     commands: &mut Commands,
     vis_state: &mut PropVisualState,
     generation: u32,
@@ -89,143 +111,204 @@ fn reset_chunks_on_generation_change(
     if vis_state.last_generation == generation {
         return;
     }
-    for (_, entity) in vis_state.chunk_entities.drain() {
-        commands.entity(entity).despawn();
+    for batch in [
+        vis_state.debris_board_batch.take(),
+        vis_state.debris_stripe_batch.take(),
+        vis_state.debris_orange_batch.take(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        commands.entity(batch.entity).despawn();
     }
+    vis_state.last_debris_board_sig.clear();
+    vis_state.last_debris_stripe_sig.clear();
+    vis_state.last_debris_orange_sig.clear();
     vis_state.last_generation = generation;
 }
 
-fn sync_prop_bodies(
-    prop_by_id: &HashMap<u32, &TrackProp>,
-    prop_query: &mut Query<(&TrackPropVisual, &mut Transform, &mut Visibility)>,
-) {
-    for (visual, mut tf, mut vis) in prop_query {
-        let Some(&prop) = prop_by_id.get(&visual.prop_id) else {
-            continue;
-        };
-        tf.translation = prop.pos;
-        tf.rotation = prop.rot;
-        *vis = if prop.state == PropState::Broken {
-            Visibility::Hidden
-        } else {
-            Visibility::Visible
-        };
-    }
-}
-
-fn sync_prop_bases(
-    prop_by_id: &HashMap<u32, &TrackProp>,
-    base_query: &mut Query<(&TrackPropBaseVisual, &mut Transform), Without<TrackPropVisual>>,
-) {
-    for (base, mut tf) in base_query {
-        let Some(&prop) = prop_by_id.get(&base.prop_id) else {
-            continue;
-        };
-        if base.kind == PropKind::BrakeBoard {
-            *tf = brake_board_post_transform(base, prop);
-        }
-    }
-}
-
-fn despawn_expired_chunks(
+fn sync_debris_slot(
     commands: &mut Commands,
-    vis_state: &mut PropVisualState,
-    active_ids: &HashMap<u32, usize>,
-) {
-    vis_state.chunk_entities.retain(|chunk_id, entity| {
-        if active_ids.contains_key(chunk_id) {
-            true
-        } else {
-            commands.entity(*entity).despawn();
-            false
-        }
-    });
-}
-
-fn update_active_chunks(
+    meshes: &mut Assets<Mesh>,
+    vis_query: &mut Query<&mut Visibility>,
+    assets: &PropAssets,
+    batch_slot: &mut Option<PropMeshBatch>,
+    prev_sig: &mut Vec<DebrisSig>,
+    new_sig: &[DebrisSig],
     chunks: &[DebrisChunk],
-    active_ids: &HashMap<u32, usize>,
-    chunk_query: &mut Query<
-        (&DebrisChunkVisual, &mut Transform),
-        (Without<TrackPropVisual>, Without<TrackPropBaseVisual>),
-    >,
+    slot: DebrisMaterialSlot,
 ) {
-    for (visual, mut tf) in chunk_query {
-        let Some(&idx) = active_ids.get(&visual.chunk_id) else {
-            continue;
+    if prev_sig.as_slice() == new_sig {
+        return;
+    }
+    prev_sig.clear();
+    prev_sig.extend_from_slice(new_sig);
+
+    if new_sig.is_empty() {
+        if let Some(batch) = batch_slot.as_mut() {
+            batch.clear(meshes, vis_query);
+        }
+        return;
+    }
+
+    if let Some(batch) = batch_slot.as_mut() {
+        batch.rebuild(meshes, vis_query, |bufs| {
+            fill_debris_batch(bufs, assets, chunks, slot);
+        });
+    } else {
+        let mat = match slot {
+            DebrisMaterialSlot::Board => assets.board_mat.clone(),
+            DebrisMaterialSlot::Stripe => assets.stripe_mat.clone(),
+            DebrisMaterialSlot::Orange => assets.bollard_orange_mat.clone(),
         };
-        let chunk = &chunks[idx];
-        tf.translation = chunk.pos;
-        tf.rotation = chunk.rot;
-        tf.scale = Vec3::splat(debris_chunk_scale(chunk.age, chunk.max_age));
+        *batch_slot = Some(PropMeshBatch::spawn(commands, meshes, mat, false, |bufs| {
+            fill_debris_batch(bufs, assets, chunks, slot);
+        }));
     }
 }
 
-fn spawn_new_chunks(
-    commands: &mut Commands,
+fn sync_prop_group_batches(
+    meshes: &mut Assets<Mesh>,
+    vis_query: &mut Query<&mut Visibility>,
     assets: &PropAssets,
     vis_state: &mut PropVisualState,
-    chunks: &[DebrisChunk],
+    props: &[TrackProp],
 ) {
-    for chunk in chunks {
-        if vis_state.chunk_entities.contains_key(&chunk.id) {
-            continue;
+    collect_posts_sig(props, &mut vis_state.scratch_posts_sig);
+    if vis_state.last_posts_sig != vis_state.scratch_posts_sig {
+        std::mem::swap(
+            &mut vis_state.last_posts_sig,
+            &mut vis_state.scratch_posts_sig,
+        );
+        if let Some(batch) = vis_state.posts_batch.as_mut() {
+            batch.rebuild(meshes, vis_query, |bufs| {
+                fill_posts_batch(bufs, assets, props);
+            });
         }
-        let (mesh, mat) = debris_visual_for_chunk(assets, chunk.kind, chunk.color_variant);
-        let entity = commands
-            .spawn((
-                crate::perf::PerfCategory::Props,
-                DebrisChunkVisual { chunk_id: chunk.id },
-                Mesh3d(mesh),
-                MeshMaterial3d(mat),
-                Transform::from_translation(chunk.pos).with_rotation(chunk.rot),
-                NotShadowCaster,
-            ))
-            .id();
-        vis_state.chunk_entities.insert(chunk.id, entity);
+    }
+
+    collect_bodies_sig(
+        props,
+        PropKind::BrakeBoard,
+        &mut vis_state.scratch_boards_sig,
+    );
+    if vis_state.last_boards_sig != vis_state.scratch_boards_sig {
+        std::mem::swap(
+            &mut vis_state.last_boards_sig,
+            &mut vis_state.scratch_boards_sig,
+        );
+        if let Some(batch) = vis_state.boards_batch.as_mut() {
+            batch.rebuild(meshes, vis_query, |bufs| {
+                fill_boards_batch(bufs, assets, props);
+            });
+        }
+        if let Some(batch) = vis_state.board_stripes_batch.as_mut() {
+            batch.rebuild(meshes, vis_query, |bufs| {
+                fill_board_stripes_batch(bufs, assets, props);
+            });
+        }
+    }
+
+    collect_bodies_sig(
+        props,
+        PropKind::ApexBollard,
+        &mut vis_state.scratch_bollards_sig,
+    );
+    if vis_state.last_bollards_sig != vis_state.scratch_bollards_sig {
+        std::mem::swap(
+            &mut vis_state.last_bollards_sig,
+            &mut vis_state.scratch_bollards_sig,
+        );
+        if let Some(batch) = vis_state.bollard_bodies_batch.as_mut() {
+            batch.rebuild(meshes, vis_query, |bufs| {
+                fill_bollard_bodies_batch(bufs, assets, props);
+            });
+        }
+        if let Some(batch) = vis_state.bollard_rings_batch.as_mut() {
+            batch.rebuild(meshes, vis_query, |bufs| {
+                fill_bollard_rings_batch(bufs, assets, props);
+            });
+        }
     }
 }
 
-/// Synchronizes trackside prop transforms, post lean, visibility, and debris chunks with sim state.
+/// Synchronizes batched trackside prop transforms, post lean, visibility, and debris chunks.
 pub fn sync_track_props_system(
     mut commands: Commands,
     session: Res<SimSessionResource>,
+    mut meshes: ResMut<Assets<Mesh>>,
     assets: Option<Res<PropAssets>>,
     mut vis_state: Option<ResMut<PropVisualState>>,
-    mut prop_query: Query<(&TrackPropVisual, &mut Transform, &mut Visibility)>,
-    mut base_query: Query<(&TrackPropBaseVisual, &mut Transform), Without<TrackPropVisual>>,
-    mut chunk_query: Query<
-        (&DebrisChunkVisual, &mut Transform),
-        (Without<TrackPropVisual>, Without<TrackPropBaseVisual>),
-    >,
+    mut vis_query: Query<&mut Visibility>,
 ) {
     let (Some(assets), Some(vis_state)) = (assets, vis_state.as_deref_mut()) else {
         return;
     };
     let prop_world = &session.0.props;
 
-    // On session restart, despawn all leftover chunk entities cleanly.
-    reset_chunks_on_generation_change(&mut commands, vis_state, prop_world.generation);
+    reset_debris_on_generation_change(&mut commands, vis_state, prop_world.generation);
 
-    let prop_by_id: HashMap<u32, &TrackProp> = prop_world.props.iter().map(|p| (p.id, p)).collect();
+    sync_prop_group_batches(
+        &mut meshes,
+        &mut vis_query,
+        &assets,
+        vis_state,
+        &prop_world.props,
+    );
 
-    sync_prop_bodies(&prop_by_id, &mut prop_query);
-    sync_prop_bases(&prop_by_id, &mut base_query);
+    collect_debris_sigs(
+        &prop_world.chunks,
+        &mut vis_state.scratch_debris_board_sig,
+        &mut vis_state.scratch_debris_stripe_sig,
+        &mut vis_state.scratch_debris_orange_sig,
+    );
+    let board_sig = std::mem::take(&mut vis_state.scratch_debris_board_sig);
+    let stripe_sig = std::mem::take(&mut vis_state.scratch_debris_stripe_sig);
+    let orange_sig = std::mem::take(&mut vis_state.scratch_debris_orange_sig);
 
-    let active_ids: HashMap<u32, usize> = prop_world
-        .chunks
-        .iter()
-        .enumerate()
-        .map(|(i, c)| (c.id, i))
-        .collect();
+    sync_debris_slot(
+        &mut commands,
+        &mut meshes,
+        &mut vis_query,
+        &assets,
+        &mut vis_state.debris_board_batch,
+        &mut vis_state.last_debris_board_sig,
+        &board_sig,
+        &prop_world.chunks,
+        DebrisMaterialSlot::Board,
+    );
+    sync_debris_slot(
+        &mut commands,
+        &mut meshes,
+        &mut vis_query,
+        &assets,
+        &mut vis_state.debris_stripe_batch,
+        &mut vis_state.last_debris_stripe_sig,
+        &stripe_sig,
+        &prop_world.chunks,
+        DebrisMaterialSlot::Stripe,
+    );
+    sync_debris_slot(
+        &mut commands,
+        &mut meshes,
+        &mut vis_query,
+        &assets,
+        &mut vis_state.debris_orange_batch,
+        &mut vis_state.last_debris_orange_sig,
+        &orange_sig,
+        &prop_world.chunks,
+        DebrisMaterialSlot::Orange,
+    );
 
-    despawn_expired_chunks(&mut commands, vis_state, &active_ids);
-    update_active_chunks(&prop_world.chunks, &active_ids, &mut chunk_query);
-    spawn_new_chunks(&mut commands, &assets, vis_state, &prop_world.chunks);
+    vis_state.scratch_debris_board_sig = board_sig;
+    vis_state.scratch_debris_stripe_sig = stripe_sig;
+    vis_state.scratch_debris_orange_sig = orange_sig;
 }
 
 #[cfg(test)]
 mod tests {
+    use sim::PropState;
+
     use super::*;
 
     fn test_prop(id: u32, kind: PropKind) -> TrackProp {
@@ -279,37 +362,6 @@ mod tests {
     }
 
     #[test]
-    fn brake_board_post_transform_handles_upright_knocked_and_broken() {
-        let base = TrackPropBaseVisual {
-            prop_id: 1,
-            kind: PropKind::BrakeBoard,
-            spawn_pos: Vec3::new(4.0, 1.0, 8.0),
-            spawn_yaw: 0.25,
-        };
-        let mut prop = test_prop(1, PropKind::BrakeBoard);
-
-        let upright = brake_board_post_transform(&base, &prop);
-        assert_eq!(upright.scale, Vec3::ONE);
-        assert!(
-            (upright.translation - (base.spawn_pos + Vec3::new(0.0, POST_HALF_HEIGHT, 0.0)))
-                .length()
-                < 1e-5
-        );
-
-        prop.state = PropState::Knocked;
-        prop.post_lean = 0.8;
-        prop.post_lean_dir = Vec2::new(1.0, 0.0);
-        let knocked = brake_board_post_transform(&base, &prop);
-        assert!((knocked.scale.y - KNOCKED_POST_STUB_SCALE).abs() < 1e-5);
-        assert!(knocked.translation.y < upright.translation.y);
-
-        prop.state = PropState::Broken;
-        let broken = brake_board_post_transform(&base, &prop);
-        assert!((broken.scale.y - BROKEN_POST_STUB_SCALE).abs() < 1e-5);
-        assert!(broken.translation.y < knocked.translation.y);
-    }
-
-    #[test]
     fn debris_chunk_scale_fades_only_after_threshold() {
         assert!((debris_chunk_scale(5.0, None) - 1.0).abs() < f32::EPSILON);
         assert!((debris_chunk_scale(0.5, Some(2.0)) - 1.0).abs() < f32::EPSILON);
@@ -323,28 +375,27 @@ mod tests {
     }
 
     #[test]
-    fn debris_visual_for_chunk_maps_kinds_and_variants() {
-        let mut meshes = Assets::<Mesh>::default();
-        let mut materials = Assets::<StandardMaterial>::default();
-        let assets = PropAssets::build(&mut meshes, &mut materials);
-
-        let (m0, mat0) = debris_visual_for_chunk(&assets, DebrisKind::BoardChunk, 0);
-        assert_eq!(m0.id(), assets.board_chunk_mesh.id());
-        assert_eq!(mat0.id(), assets.board_mat.id());
-
-        let (m1, mat1) = debris_visual_for_chunk(&assets, DebrisKind::BoardChunk, 1);
-        assert_eq!(m1.id(), assets.board_chunk_mesh.id());
-        assert_eq!(mat1.id(), assets.stripe_mat.id());
-
-        let (s0, smat0) = debris_visual_for_chunk(&assets, DebrisKind::FoamShard, 0);
-        assert_eq!(s0.id(), assets.foam_shard_mesh.id());
-        assert_eq!(smat0.id(), assets.board_mat.id());
-
-        let (_, smat1) = debris_visual_for_chunk(&assets, DebrisKind::FoamShard, 1);
-        assert_eq!(smat1.id(), assets.stripe_mat.id());
-
-        let (_, smat2) = debris_visual_for_chunk(&assets, DebrisKind::FoamShard, 2);
-        assert_eq!(smat2.id(), assets.bollard_orange_mat.id());
+    fn debris_slot_maps_kinds_and_variants() {
+        assert!(matches!(
+            debris_slot_for_chunk(DebrisKind::BoardChunk, 0),
+            DebrisMaterialSlot::Board
+        ));
+        assert!(matches!(
+            debris_slot_for_chunk(DebrisKind::BoardChunk, 1),
+            DebrisMaterialSlot::Stripe
+        ));
+        assert!(matches!(
+            debris_slot_for_chunk(DebrisKind::FoamShard, 0),
+            DebrisMaterialSlot::Board
+        ));
+        assert!(matches!(
+            debris_slot_for_chunk(DebrisKind::FoamShard, 1),
+            DebrisMaterialSlot::Stripe
+        ));
+        assert!(matches!(
+            debris_slot_for_chunk(DebrisKind::FoamShard, 2),
+            DebrisMaterialSlot::Orange
+        ));
     }
 
     #[test]
@@ -354,54 +405,42 @@ mod tests {
         assert!(!app.world().contains_resource::<PropAssets>());
     }
 
-    #[test]
-    fn sync_system_updates_props_and_debris_lifecycle() {
-        let mut app = setup_sync_app();
-
-        {
-            let world = app.world_mut();
-            let mut session = world.resource_mut::<SimSessionResource>();
-            session.0.props.props = vec![
-                test_prop(1, PropKind::BrakeBoard),
-                test_prop(2, PropKind::ApexBollard),
-            ];
-            let prop_world = session.0.props.clone();
-
-            world.resource_scope(|world, mut meshes: Mut<Assets<Mesh>>| {
-                world.resource_scope(|world, mut materials: Mut<Assets<StandardMaterial>>| {
-                    let mut commands = world.commands();
-                    super::super::spawn_track_props(
-                        &mut commands,
-                        &mut meshes,
-                        &mut materials,
-                        &prop_world,
-                    );
-                });
+    fn spawn_sample_props(app: &mut App) {
+        let world = app.world_mut();
+        let mut session = world.resource_mut::<SimSessionResource>();
+        session.0.props.props = vec![
+            test_prop(1, PropKind::BrakeBoard),
+            test_prop(2, PropKind::ApexBollard),
+        ];
+        let prop_world = session.0.props.clone();
+        world.resource_scope(|world, mut meshes: Mut<Assets<Mesh>>| {
+            world.resource_scope(|world, mut materials: Mut<Assets<StandardMaterial>>| {
+                let mut commands = world.commands();
+                super::super::spawn_track_props(
+                    &mut commands,
+                    &mut meshes,
+                    &mut materials,
+                    &prop_world,
+                );
             });
-            // Spawn an orphaned visual and base to exercise missing-id guards safely.
-            world.spawn((
-                TrackPropVisual { prop_id: 999 },
-                Transform::default(),
-                Visibility::Visible,
-            ));
-            world.spawn((
-                TrackPropBaseVisual {
-                    prop_id: 999,
-                    kind: PropKind::BrakeBoard,
-                    spawn_pos: Vec3::ZERO,
-                    spawn_yaw: 0.0,
-                },
-                Transform::default(),
-            ));
-        }
-        app.update();
+        });
+    }
 
-        // Transition board to Broken with post lean, and spawn two debris chunks.
+    #[test]
+    fn sync_system_updates_batched_props_and_debris_lifecycle() {
+        let mut app = setup_sync_app();
+        spawn_sample_props(&mut app);
+        app.update();
+        assert_eq!(
+            app.world_mut().query::<&Mesh3d>().iter(app.world()).count(),
+            6
+        );
+
+        // Break the board and spawn two debris chunks (stripe + orange).
         {
             let mut session = app.world_mut().resource_mut::<SimSessionResource>();
             let board = &mut session.0.props.props[0];
             board.state = PropState::Broken;
-            board.pos = Vec3::new(10.0, 1.5, 12.0);
             board.post_lean = 0.7;
             board.post_lean_dir = Vec2::new(0.0, 1.0);
             session.0.props.chunks = vec![
@@ -410,54 +449,56 @@ mod tests {
             ];
         }
         app.update();
+        let world = app.world_mut();
+        assert_eq!(world.query::<&Mesh3d>().iter(world).count(), 8);
+        let state = world.resource::<PropVisualState>();
+        let boards = state.boards_batch.as_ref().expect("boards batch");
+        assert!(!boards.has_geometry);
+        assert!(!state.board_stripes_batch.as_ref().expect("s").has_geometry);
+        assert_eq!(
+            *world.get::<Visibility>(boards.entity).expect("v"),
+            Visibility::Hidden
+        );
+        assert!(state.debris_stripe_batch.as_ref().expect("sd").has_geometry);
+        assert!(state.debris_orange_batch.as_ref().expect("od").has_geometry);
 
-        // Verify broken board hidden + chunk entities spawned.
-        {
-            let world = app.world_mut();
-            let mut board_vis = None;
-            for (visual, _tf, vis) in world
-                .query::<(&TrackPropVisual, &Transform, &Visibility)>()
-                .iter(world)
-            {
-                if visual.prop_id == 1 {
-                    board_vis = Some(*vis);
-                }
-            }
-            assert_eq!(board_vis, Some(Visibility::Hidden));
-            let chunk_count = world.query::<&DebrisChunkVisual>().iter(world).count();
-            assert_eq!(chunk_count, 2);
-        }
-
-        // Advance chunk 10 into fade range and evict chunk 11.
+        // Advance stripe chunk into fade range and expire orange chunk.
         {
             let mut session = app.world_mut().resource_mut::<SimSessionResource>();
             let mut chunk10 = test_chunk(10, DebrisKind::BoardChunk, 1);
             chunk10.age = 1.7;
-            chunk10.pos = Vec3::new(5.0, 3.0, 6.0);
             session.0.props.chunks = vec![chunk10];
         }
         app.update();
+        let world = app.world();
+        let state = world.resource::<PropVisualState>();
+        let stripe = state.debris_stripe_batch.as_ref().expect("sd");
+        let orange = state.debris_orange_batch.as_ref().expect("od");
+        assert!(stripe.has_geometry && !orange.has_geometry);
+        let mesh = world
+            .resource::<Assets<Mesh>>()
+            .get(&stripe.mesh)
+            .expect("m");
+        let Some(bevy::mesh::VertexAttributeValues::Float32x3(pos)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("missing positions");
+        };
+        let span_y = pos.iter().map(|p| p[1]).fold(f32::NEG_INFINITY, f32::max)
+            - pos.iter().map(|p| p[1]).fold(f32::INFINITY, f32::min);
+        assert!((span_y - 0.34).abs() < 1e-4);
 
-        {
-            let world = app.world_mut();
-            let chunks: Vec<_> = world
-                .query::<(&DebrisChunkVisual, &Transform)>()
-                .iter(world)
-                .collect();
-            assert_eq!(chunks.len(), 1);
-            assert_eq!(chunks[0].0.chunk_id, 10);
-            assert!((chunks[0].1.scale.x - 0.5).abs() < 1e-5);
-        }
-
-        // Increment generation to simulate session restart; all chunks despawn.
+        // Session restart despawns debris batches and returns to 6 prop meshes.
         {
             let mut session = app.world_mut().resource_mut::<SimSessionResource>();
             session.0.props.generation += 1;
             session.0.props.chunks.clear();
         }
         app.update();
-
         let world = app.world_mut();
-        assert_eq!(world.query::<&DebrisChunkVisual>().iter(world).count(), 0);
+        assert_eq!(world.query::<&Mesh3d>().iter(world).count(), 6);
+        let state = world.resource::<PropVisualState>();
+        assert!(state.debris_stripe_batch.is_none());
+        assert!(state.debris_orange_batch.is_none());
     }
 }

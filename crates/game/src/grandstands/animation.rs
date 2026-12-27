@@ -1,8 +1,15 @@
-//! Grandstand jumbotron pulse and crowd wave/camera-flash animation systems.
+//! Grandstand jumbotron pulse and batched crowd, flag, and camera-flash animation systems.
 
 use bevy::prelude::*;
 
-use super::{hash_u32, placement::finish_approach_hype};
+use super::{
+    batch::{
+        FlashBatchItem, GrandstandFlagsBatch, GrandstandFlashesBatch, rebuild_flashes_mesh,
+        update_flags_mesh_vertices,
+    },
+    hash_u32,
+    placement::finish_approach_hype,
+};
 use crate::{SimSessionResource, VisualSyncState};
 
 /// Shared material handles for runtime grandstand screen updates.
@@ -17,23 +24,6 @@ pub struct CrowdWaveGroup {
     pub base_y: f32,
     pub phase: f32,
     pub stand_center: Vec2,
-}
-
-/// Trackside team flag that sways in the breeze and waves faster during excitement.
-#[derive(Component)]
-pub struct GrandstandFlag {
-    pub base_rot: Quat,
-    pub phase: f32,
-    pub stand_center: Vec2,
-}
-
-/// Night-time camera flash popper scattered in the grandstand tiers.
-#[derive(Component)]
-pub struct CameraFlash {
-    pub stand_center: Vec2,
-    pub rng_state: u32,
-    pub cooldown: f32,
-    pub active_left: f32,
 }
 
 pub(super) fn excitement_at(
@@ -64,10 +54,15 @@ pub(super) fn flag_sway_rotation(base_rot: Quat, phase: f32, t: f32, exc: f32) -
     base_rot * Quat::from_euler(EulerRot::YXZ, yaw_sway, 0.0, roll_sway)
 }
 
-pub(super) fn step_camera_flash(flash: &mut CameraFlash, dt: f32, exc: f32) -> Option<Vec3> {
+/// Steps a single flash item's cooldown/duration state; returns `true` if `active` toggled.
+pub(super) fn step_camera_flash_item(flash: &mut FlashBatchItem, dt: f32, exc: f32) -> bool {
     if flash.active_left > 0.0 {
         flash.active_left -= dt;
-        return (flash.active_left <= 0.0).then_some(Vec3::ZERO);
+        if flash.active_left <= 0.0 {
+            flash.active = false;
+            return true;
+        }
+        return false;
     }
 
     flash.cooldown -= dt;
@@ -77,9 +72,10 @@ pub(super) fn step_camera_flash(flash: &mut CameraFlash, dt: f32, exc: f32) -> O
         flash.active_left = 0.075;
         let base_wait = 1.6 - 1.35 * exc;
         flash.cooldown = (0.18 + rand_01 * base_wait).max(0.14);
-        return Some(Vec3::splat(1.0));
+        flash.active = true;
+        return true;
     }
-    None
+    false
 }
 
 pub(super) fn jumbotron_screen_colors(
@@ -119,25 +115,17 @@ pub(super) fn jumbotron_screen_colors(
     }
 }
 
-/// Animates crowd wave/cheering, team flags, camera flashes, and reactive jumbotron screens.
+/// Animates crowd wave/cheering, batched team flags, batched camera flashes, and jumbotron screens.
 pub fn sync_grandstands_system(
     time: Res<Time>,
     session: Res<SimSessionResource>,
     visual: Res<VisualSyncState>,
     anim_state: Option<Res<GrandstandAnimState>>,
+    mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut crowd_q: Query<
-        (&mut Transform, &CrowdWaveGroup),
-        (Without<GrandstandFlag>, Without<CameraFlash>),
-    >,
-    mut flag_q: Query<
-        (&mut Transform, &GrandstandFlag),
-        (Without<CrowdWaveGroup>, Without<CameraFlash>),
-    >,
-    mut flash_q: Query<
-        (&mut Transform, &mut CameraFlash),
-        (Without<CrowdWaveGroup>, Without<GrandstandFlag>),
-    >,
+    mut crowd_q: Query<(&mut Transform, &CrowdWaveGroup)>,
+    flags_q: Query<&GrandstandFlagsBatch>,
+    mut flashes_q: Query<(&mut GrandstandFlashesBatch, &mut Visibility)>,
 ) {
     let car = visual.display_car.as_ref().unwrap_or(&session.0.car);
     let car_pos = Vec2::new(car.pos.x, car.pos.y);
@@ -158,27 +146,50 @@ pub fn sync_grandstands_system(
         tf.translation.y = crowd_bob_y(group.base_y, group.phase, t, exc);
     }
 
-    for (mut tf, flag) in &mut flag_q {
-        let exc = excitement_at(
-            car_pos,
-            flag.stand_center,
-            speed_factor,
-            celebration,
-            finish_hype,
-        );
-        tf.rotation = flag_sway_rotation(flag.base_rot, flag.phase, t, exc);
+    for flags in &flags_q {
+        if let Some(mut mesh) = meshes.get_mut(&flags.mesh) {
+            update_flags_mesh_vertices(
+                &mut mesh,
+                &flags.template_pos,
+                &flags.template_norm,
+                &flags.items,
+                |item| {
+                    let exc = excitement_at(
+                        car_pos,
+                        item.stand_center,
+                        speed_factor,
+                        celebration,
+                        finish_hype,
+                    );
+                    flag_sway_rotation(item.base_rot, item.phase, t, exc)
+                },
+            );
+        }
     }
 
-    for (mut tf, mut flash) in &mut flash_q {
-        let exc = excitement_at(
-            car_pos,
-            flash.stand_center,
-            speed_factor,
-            celebration,
-            finish_hype,
-        );
-        if let Some(scale) = step_camera_flash(&mut flash, dt, exc) {
-            tf.scale = scale;
+    for (mut flashes, mut vis) in &mut flashes_q {
+        let mut changed = false;
+        for item in &mut flashes.items {
+            let exc = excitement_at(
+                car_pos,
+                item.stand_center,
+                speed_factor,
+                celebration,
+                finish_hype,
+            );
+            changed |= step_camera_flash_item(item, dt, exc);
+        }
+        if changed && let Some(mut mesh) = meshes.get_mut(&flashes.mesh) {
+            let has_geometry = rebuild_flashes_mesh(&mut mesh, &flashes.template, &flashes.items);
+            flashes.has_geometry = has_geometry;
+            let target = if has_geometry {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            };
+            if *vis != target {
+                *vis = target;
+            }
         }
     }
 
@@ -221,18 +232,23 @@ mod tests {
     }
 
     #[test]
-    fn camera_flash_cycles_from_cooldown_to_active_and_back_to_zero() {
-        let mut flash = CameraFlash {
+    fn camera_flash_cycles_from_cooldown_to_active_and_back_to_inactive() {
+        let mut flash = FlashBatchItem {
+            base_tf: Transform::IDENTITY,
             stand_center: Vec2::ZERO,
             rng_state: 42,
             cooldown: 0.1,
             active_left: 0.0,
+            active: false,
         };
-        assert_eq!(step_camera_flash(&mut flash, 0.05, 0.5), None);
-        assert_eq!(step_camera_flash(&mut flash, 0.06, 0.5), Some(Vec3::ONE));
-        assert!(flash.active_left > 0.0);
-        assert_eq!(step_camera_flash(&mut flash, 0.02, 0.5), None);
-        assert_eq!(step_camera_flash(&mut flash, 0.08, 0.5), Some(Vec3::ZERO));
+        assert!(!step_camera_flash_item(&mut flash, 0.05, 0.5));
+        assert!(!flash.active);
+        assert!(step_camera_flash_item(&mut flash, 0.06, 0.5));
+        assert!(flash.active);
+        assert!(!step_camera_flash_item(&mut flash, 0.02, 0.5));
+        assert!(flash.active);
+        assert!(step_camera_flash_item(&mut flash, 0.08, 0.5));
+        assert!(!flash.active);
     }
 
     #[test]
@@ -250,5 +266,63 @@ mod tests {
 
         let (_idle_col, idle_em) = jumbotron_screen_colors(0.0, 0.0, 0.0, 0.5);
         assert!(idle_em.blue > idle_em.red);
+    }
+
+    #[test]
+    fn sync_grandstands_system_updates_crowd_flags_and_flashes() {
+        let mut app = App::new();
+        app.insert_resource(Time::<()>::default());
+        app.insert_resource(SimSessionResource(sim::GameSession::new(
+            sim::Track::stuttgart_cup_ring(),
+            None,
+        )));
+        app.insert_resource(VisualSyncState::default());
+        app.insert_resource(Assets::<Mesh>::default());
+        app.insert_resource(Assets::<StandardMaterial>::default());
+        app.insert_resource(Assets::<Image>::default());
+        app.add_systems(Update, sync_grandstands_system);
+
+        {
+            let world = app.world_mut();
+            let track = sim::Track::stuttgart_cup_ring();
+            world.resource_scope(|world, mut meshes: Mut<Assets<Mesh>>| {
+                world.resource_scope(|world, mut materials: Mut<Assets<StandardMaterial>>| {
+                    world.resource_scope(|world, mut images: Mut<Assets<Image>>| {
+                        let mut commands = world.commands();
+                        super::super::spawn_grandstands(
+                            &mut commands,
+                            &mut meshes,
+                            &mut materials,
+                            &mut images,
+                            &track,
+                        );
+                    });
+                });
+            });
+        }
+        app.update();
+
+        let world = app.world_mut();
+        let flag_batches = world.query::<&GrandstandFlagsBatch>().iter(world).count();
+        let flash_batches = world.query::<&GrandstandFlashesBatch>().iter(world).count();
+        let crowd_groups = world.query::<&CrowdWaveGroup>().iter(world).count();
+        assert_eq!(flag_batches, 1);
+        assert_eq!(flash_batches, 1);
+        assert_eq!(crowd_groups, 20);
+        // Trigger flash firing on next tick.
+        for mut flashes in world.query::<&mut GrandstandFlashesBatch>().iter_mut(world) {
+            flashes.items[0].cooldown = 0.0;
+        }
+        app.world_mut()
+            .resource_mut::<Time<()>>()
+            .advance_by(std::time::Duration::from_millis(20));
+        app.update();
+
+        let world = app.world_mut();
+        let flashes = world
+            .query::<&GrandstandFlashesBatch>()
+            .single(world)
+            .expect("single flash batch");
+        assert!(flashes.has_geometry);
     }
 }

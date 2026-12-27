@@ -19,9 +19,9 @@
           "vertices": 67948
         },
         "grandstands": {
-          "mesh_entities": 144,
-          "triangles": 360,
-          "vertices": 720
+          "mesh_entities": 34,
+          "triangles": 145,
+          "vertices": 291
         },
         "other": {
           "mesh_entities": 0,
@@ -29,7 +29,7 @@
           "vertices": 0
         },
         "props": {
-          "mesh_entities": 265,
+          "mesh_entities": 6,
           "triangles": 5988,
           "vertices": 8376
         },
@@ -40,17 +40,17 @@
         }
       },
       "directional_lights": 2,
-      "entity_count": 1484,
+      "entity_count": 706,
       "image_count": 21,
-      "mesh_entity_count": 553,
+      "mesh_entity_count": 184,
       "point_lights": 20,
       "shadow_casting_lights": 1,
       "spot_lights": 2,
       "texture_memory_bytes": 6498312,
-      "total_triangles": 130048,
-      "total_vertices": 173542,
-      "unique_materials": 109,
-      "unique_meshes": 248
+      "total_triangles": 129833,
+      "total_vertices": 173113,
+      "unique_materials": 103,
+      "unique_meshes": 164
     },
     "zandvoort": {
       "by_subsystem": {
@@ -70,9 +70,9 @@
           "vertices": 67948
         },
         "grandstands": {
-          "mesh_entities": 150,
-          "triangles": 480,
-          "vertices": 960
+          "mesh_entities": 32,
+          "triangles": 265,
+          "vertices": 531
         },
         "other": {
           "mesh_entities": 0,
@@ -80,7 +80,7 @@
           "vertices": 0
         },
         "props": {
-          "mesh_entities": 321,
+          "mesh_entities": 6,
           "triangles": 6696,
           "vertices": 9732
         },
@@ -91,21 +91,21 @@
         }
       },
       "directional_lights": 2,
-      "entity_count": 1574,
+      "entity_count": 668,
       "image_count": 26,
-      "mesh_entity_count": 618,
+      "mesh_entity_count": 185,
       "point_lights": 2,
       "shadow_casting_lights": 1,
       "spot_lights": 0,
       "texture_memory_bytes": 7170056,
-      "total_triangles": 141700,
-      "total_vertices": 206851,
-      "unique_materials": 107,
-      "unique_meshes": 233
+      "total_triangles": 141485,
+      "total_vertices": 206422,
+      "unique_materials": 101,
+      "unique_meshes": 151
     }
   },
   "wasm_bytes": {
-    "gzip_bytes": 10072871,
-    "raw_bytes": 38202318
+    "gzip_bytes": 10076127,
+    "raw_bytes": 38205069
   }
 }

@@ -449,9 +449,6 @@ pub(super) fn spawn_static_batches(
         (batches.vip_glow, mats.vip_glow.clone(), false),
         (batches.trim_accent, mats.trim_accent.clone(), false),
         (batches.canopy_light, mats.canopy_light.clone(), false),
-        (batches.seat_primary, mats.seat_primary.clone(), false),
-        (batches.seat_secondary, mats.seat_secondary.clone(), false),
-        (batches.seat_tertiary, mats.seat_tertiary.clone(), false),
         (batches.banner, mats.banner.clone(), false),
         (batches.screen, mats.screen.clone(), false),
     ];
@@ -468,6 +465,23 @@ pub(super) fn spawn_static_batches(
                 entity.insert(NotShadowCaster);
             }
         }
+    }
+
+    if let Some(seat_mesh) = super::batch::merge_colored_meshes(
+        &[
+            (&batches.seat_primary, mats.seat_colors[0]),
+            (&batches.seat_secondary, mats.seat_colors[1]),
+            (&batches.seat_tertiary, mats.seat_colors[2]),
+        ],
+        bevy::asset::RenderAssetUsages::RENDER_WORLD,
+    ) {
+        commands.spawn((
+            crate::TrackSceneEntity,
+            crate::perf::PerfCategory::Grandstands,
+            Mesh3d(meshes.add(seat_mesh)),
+            MeshMaterial3d(mats.seats_vertex.clone()),
+            NotShadowCaster,
+        ));
     }
 }
 
