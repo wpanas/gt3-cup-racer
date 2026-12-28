@@ -190,6 +190,7 @@ mod tests {
         let mut glbs = Assets::<CarGlbAsset>::default();
         let empty_glb = glbs.add(CarGlbAsset {
             meshes: std::collections::HashMap::new(),
+            anchors: std::collections::HashMap::new(),
         });
         world.insert_resource(glbs);
 

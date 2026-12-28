@@ -49,6 +49,8 @@ Always start with high-detail geometry (`~55k-62k` scene triangles) and high-res
 5. **Conform `brake_lights`, `headlight_lenses`, and light/decal offsets**:
    - Call `bpy.context.view_layer.update()` and use exact `body_obj.ray_cast(...)` with `+0.004 m` surface-normal offset (skipping missed samples) for both dual rear `brake_lights` bars (`y in [-0.70, +0.70]`) and front `headlight_lenses` DRL bars so tips never float past curved corners.
    - Compute the wing trailing-edge brake light from center-span wing vertices (`|y| < 0.65`, excluding endplates) instead of raw wing bounding-box offsets.
+   - For hand-tuned or Blender-MCP-authored LED meshes and `light_*` Empty anchors (`*_lights.glb`), see the `add-car-lights` skill and `tools/blender/merge_elena_lights.py` (purge orphan `bpy.data.meshes` before renaming to avoid `.001` suffixes).
+   - Load `light_*` anchor nodes via `load_glb_anchors` in `crates/game/src/car_mesh/geo/glb_loader.rs` to drive `headlight_origin_y` / `headlight_z` while keeping `headlight_origin_x` and `brake_light_x` clamped outside the body bounds.
    - Set `headlight_origin_x`, `brake_light_x`, and `brake_decal_x` in `CarModelLayout` strictly outside the body's `min_x`/`max_x` bounds so ground decals never bleed under the wheels, and keep `BrakeGlowLight` subtle (~`12_000` lm, `radius: 0.04`, `y: 0.42`) to avoid wet-asphalt specular orbs.
    - Update `CarModelLayout` (`wheel_radius`, `wheel_center_y`, `front_half_track`, `rear_half_track`) in `crates/game/src/car_mesh/geo/models/<model>.rs` to match the printed wheel centers from Blender.
 

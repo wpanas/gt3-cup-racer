@@ -387,6 +387,7 @@ mod tests {
             .resource_mut::<Assets<CarGlbAsset>>()
             .add(CarGlbAsset {
                 meshes: std::collections::HashMap::new(),
+                anchors: std::collections::HashMap::new(),
             });
         let albedo = world.resource_mut::<Assets<Image>>().add(Image::default());
         let mr = albedo.clone();

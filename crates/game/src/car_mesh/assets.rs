@@ -10,12 +10,13 @@ use bevy::image::ImageLoaderSettings;
 use bevy::prelude::*;
 
 use super::design::CarModelId;
-use super::geo::glb_loader::load_glb_meshes;
+use super::geo::glb_loader::{load_glb_anchors, load_glb_meshes};
 
 /// Parsed car GLB asset mapping glTF mesh names to labeled `Mesh` handles.
 #[derive(Asset, TypePath)]
 pub struct CarGlbAsset {
     pub meshes: HashMap<String, Handle<Mesh>>,
+    pub anchors: HashMap<String, Vec3>,
 }
 
 impl CarGlbAsset {
@@ -25,12 +26,13 @@ impl CarGlbAsset {
         F: FnMut(String, Mesh) -> Handle<Mesh>,
     {
         let raw_meshes = load_glb_meshes(bytes)?;
+        let anchors = load_glb_anchors(bytes)?;
         let mut meshes = HashMap::with_capacity(raw_meshes.len());
         for (name, mesh) in raw_meshes {
             let handle = add_mesh(name.clone(), mesh);
             meshes.insert(name, handle);
         }
-        Ok(Self { meshes })
+        Ok(Self { meshes, anchors })
     }
 }
 
