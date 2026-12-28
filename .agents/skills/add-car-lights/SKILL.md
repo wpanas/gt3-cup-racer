@@ -10,7 +10,7 @@ description: >-
 
 Use this workflow when adding or updating 3D emissive LED headlights, rear
 tail-light bars, spoiler third brake lights, and `Empty` light anchors on a
-textured Meshy car model (such as `assets/models/elena_gt3_cup.blend`).
+textured Meshy car model (such as a local, gitignored `assets/models/<slug>.blend`).
 
 ## Contract
 
