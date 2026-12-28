@@ -216,6 +216,26 @@ mod tests {
         assert!(bundle.layout.headlight_origin_x >= 2.18);
         assert!(bundle.layout.brake_light_x <= -2.42);
 
+        let mut single = CarGlbAsset {
+            meshes: asset.meshes.clone(),
+            anchors: std::collections::HashMap::new(),
+        };
+        let no_anchor = build_elena_gt3_cup_from_asset(&single, &design).expect("no anchors");
+        assert!((no_anchor.layout.headlight_origin_y - 0.57).abs() < 1e-4);
+        assert!((no_anchor.layout.headlight_origin_x - 2.18).abs() < 1e-4);
+        assert!((no_anchor.layout.brake_light_x + 2.42).abs() < 1e-4);
+
+        single
+            .anchors
+            .insert("light_front_R".to_string(), Vec3::new(1.9, 0.7, 0.66));
+        single
+            .anchors
+            .insert("light_rear_L".to_string(), Vec3::new(-2.5, 0.7, -0.6));
+        let one_side = build_elena_gt3_cup_from_asset(&single, &design).expect("one side");
+        assert!((one_side.layout.headlight_origin_y - 0.7).abs() < 1e-4);
+        assert!((one_side.layout.headlight_z - 0.66).abs() < 1e-4);
+        assert!((one_side.layout.brake_light_x + 2.76).abs() < 1e-4);
+
         design.lights.headlights_enabled = false;
         let bundle_no_lights = build_elena_gt3_cup_from_asset(&asset, &design).expect("bundle");
         assert!(bundle_no_lights.body.headlight_housings.is_none());
