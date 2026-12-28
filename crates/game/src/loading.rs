@@ -290,6 +290,11 @@ fn advance_loading_system(
     time: Res<Time>,
     mut progress: ResMut<LoadingProgress>,
     mut next_state: ResMut<NextState<AppState>>,
+    (asset_server, mut car_assets, car_glbs): (
+        Res<AssetServer>,
+        ResMut<car_mesh::CarModelAssets>,
+        Res<Assets<car_mesh::CarGlbAsset>>,
+    ),
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     (mut wet_materials, mut volumetric_materials, mut sea_materials): (
@@ -315,6 +320,7 @@ fn advance_loading_system(
 
     match progress.stage {
         LoadingStage::LightingAndCamera => {
+            car_assets.start_loading(car_design.design.model, &asset_server);
             spawn_lighting_and_camera(
                 &mut commands,
                 &mut meshes,
@@ -343,6 +349,15 @@ fn advance_loading_system(
             progress.stage = LoadingStage::Cars;
         }
         LoadingStage::Cars => {
+            car_assets.start_loading(car_design.design.model, &asset_server);
+            if let Some(err) = car_assets.failed_error(&asset_server) {
+                error!("[loading] Car asset load failed: {err}");
+                return;
+            }
+            let Some(loaded) = car_assets.try_get(car_design.design.model, &car_glbs, &images)
+            else {
+                return;
+            };
             car_mesh::spawn_player_car_with_atmosphere(
                 &mut commands,
                 &mut meshes,
@@ -350,6 +365,7 @@ fn advance_loading_system(
                 &mut images,
                 &session.0.params,
                 &car_design.design,
+                &loaded,
                 profile.car_headlights_enabled,
             );
             car_mesh::spawn_ghost_car_with_design(
@@ -359,6 +375,7 @@ fn advance_loading_system(
                 &mut images,
                 &session.0.params,
                 &car_design.design,
+                &loaded,
             );
             progress.stage = LoadingStage::EffectsAndHud;
         }

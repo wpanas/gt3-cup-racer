@@ -10,11 +10,12 @@ pub use models::{
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use super::super::assets::{CarGlbAsset, resolve_assets_dir};
     use super::super::design::CarDesign;
     use super::*;
     use bevy::mesh::{Indices, VertexAttributeValues};
-    use bevy::prelude::{Mesh, Vec3};
-    use sim::CarParams;
+    use bevy::prelude::{Assets, Mesh, Vec3};
+    use std::path::Path;
 
     pub(crate) fn assert_valid_mesh(mesh: &Mesh, label: &str) {
         let Some(VertexAttributeValues::Float32x3(pos)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION)
@@ -105,18 +106,28 @@ pub(crate) mod tests {
     #[test]
     fn car_glb_meshes_are_valid_and_outward_wound() {
         let design = CarDesign::default();
-        let params = CarParams::default();
-        let front_x = params.wheelbase * params.rear_weight_bias;
-        let rear_x = -params.wheelbase * (1.0 - params.rear_weight_bias);
-        let bundle = build_car_model(front_x, rear_x, &design);
+        let glb_path = Path::new(&resolve_assets_dir()).join(design.model.asset_paths().glb);
+        let bytes = std::fs::read(&glb_path).expect("elena_gt3_cup.glb must exist");
+        let mut meshes = Assets::<Mesh>::default();
+        let asset = CarGlbAsset::from_glb_bytes_with(&bytes, |_, m| meshes.add(m))
+            .expect("elena_gt3_cup.glb must parse");
+        let bundle = build_car_model(&asset, &design).expect("car model bundle");
 
-        assert_valid_mesh(&bundle.body.body_shell, "body_shell");
-        assert_outward_normals(&bundle.body.body_shell, "body_shell", 0.85);
-        assert_valid_mesh(&bundle.body.brake_lights, "brake_lights");
         assert_valid_mesh(
-            bundle.body.wing_carbon.as_ref().expect("wing_carbon"),
-            "wing_carbon",
+            meshes.get(&bundle.body.body_shell).expect("body_shell"),
+            "body_shell",
         );
+        assert_outward_normals(
+            meshes.get(&bundle.body.body_shell).expect("body_shell"),
+            "body_shell",
+            0.85,
+        );
+        assert_valid_mesh(
+            meshes.get(&bundle.body.brake_lights).expect("brake_lights"),
+            "brake_lights",
+        );
+        let wing_handle = bundle.body.wing_carbon.as_ref().expect("wing_carbon");
+        assert_valid_mesh(meshes.get(wing_handle).expect("wing_carbon"), "wing_carbon");
 
         let wheel_checks = [
             ("front_wheel_l", bundle.wheels.front_wheel_l.as_ref()),
@@ -125,8 +136,8 @@ pub(crate) mod tests {
             ("rear_wheel_r", bundle.wheels.rear_wheel_r.as_ref()),
         ];
         for (name, opt_mesh) in wheel_checks {
-            let m = opt_mesh.expect(name);
-            assert_valid_mesh(m, name);
+            let h = opt_mesh.expect(name);
+            assert_valid_mesh(meshes.get(h).expect(name), name);
         }
     }
 }

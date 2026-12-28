@@ -7,6 +7,7 @@ use bevy::{
 };
 use sim::CarParams;
 
+use super::super::assets::LoadedCarAssets;
 use super::super::design::CarDesign;
 use super::super::geo::{
     CarBodyMeshes, CarModelBundle, CarModelLayout, CarWheelMeshes, build_car_model,
@@ -23,6 +24,7 @@ pub fn spawn_player_car(
     materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
     params: &CarParams,
+    loaded: &LoadedCarAssets<'_>,
 ) {
     spawn_player_car_with_design(
         commands,
@@ -31,6 +33,7 @@ pub fn spawn_player_car(
         images,
         params,
         &CarDesign::embedded(),
+        loaded,
     );
 }
 
@@ -125,7 +128,6 @@ fn spawn_axle_wheels(
 
 fn spawn_wheel_assemblies(
     root: &mut ChildSpawnerCommands,
-    meshes: &mut Assets<Mesh>,
     palette: &CarMaterialPalette,
     layout: &CarModelLayout,
     wheel_meshes: CarWheelMeshes,
@@ -133,34 +135,34 @@ fn spawn_wheel_assemblies(
 ) {
     let (front_x, rear_x) = axles;
     let brakes = SharedBrakeMeshes {
-        rotor_l: wheel_meshes.rotor_l.map(|m| meshes.add(m)),
-        rotor_r: wheel_meshes.rotor_r.map(|m| meshes.add(m)),
-        caliper_l: wheel_meshes.caliper_l.map(|m| meshes.add(m)),
-        caliper_r: wheel_meshes.caliper_r.map(|m| meshes.add(m)),
+        rotor_l: wheel_meshes.rotor_l,
+        rotor_r: wheel_meshes.rotor_r,
+        caliper_l: wheel_meshes.caliper_l,
+        caliper_r: wheel_meshes.caliper_r,
     };
     let front_handles = AxleHandles {
         is_front: true,
         x: front_x,
         half_track: layout.front_half_track,
-        wheel_l: wheel_meshes.front_wheel_l.map(|m| meshes.add(m)),
-        wheel_r: wheel_meshes.front_wheel_r.map(|m| meshes.add(m)),
-        tire: wheel_meshes.front_tire.map(|m| meshes.add(m)),
-        rim_l: wheel_meshes.front_rim_l.map(|m| meshes.add(m)),
-        rim_r: wheel_meshes.front_rim_r.map(|m| meshes.add(m)),
-        lock_l: wheel_meshes.front_lock_l.map(|m| meshes.add(m)),
-        lock_r: wheel_meshes.front_lock_r.map(|m| meshes.add(m)),
+        wheel_l: wheel_meshes.front_wheel_l,
+        wheel_r: wheel_meshes.front_wheel_r,
+        tire: wheel_meshes.front_tire,
+        rim_l: wheel_meshes.front_rim_l,
+        rim_r: wheel_meshes.front_rim_r,
+        lock_l: wheel_meshes.front_lock_l,
+        lock_r: wheel_meshes.front_lock_r,
     };
     let rear_handles = AxleHandles {
         is_front: false,
         x: rear_x,
         half_track: layout.rear_half_track,
-        wheel_l: wheel_meshes.rear_wheel_l.map(|m| meshes.add(m)),
-        wheel_r: wheel_meshes.rear_wheel_r.map(|m| meshes.add(m)),
-        tire: wheel_meshes.rear_tire.map(|m| meshes.add(m)),
-        rim_l: wheel_meshes.rear_rim_l.map(|m| meshes.add(m)),
-        rim_r: wheel_meshes.rear_rim_r.map(|m| meshes.add(m)),
-        lock_l: wheel_meshes.rear_lock_l.map(|m| meshes.add(m)),
-        lock_r: wheel_meshes.rear_lock_r.map(|m| meshes.add(m)),
+        wheel_l: wheel_meshes.rear_wheel_l,
+        wheel_r: wheel_meshes.rear_wheel_r,
+        tire: wheel_meshes.rear_tire,
+        rim_l: wheel_meshes.rear_rim_l,
+        rim_r: wheel_meshes.rear_rim_r,
+        lock_l: wheel_meshes.rear_lock_l,
+        lock_r: wheel_meshes.rear_lock_r,
     };
 
     spawn_axle_wheels(
@@ -224,21 +226,6 @@ fn spawn_ground_decals(
     }
 }
 
-fn spawn_optional_mesh(
-    parent: &mut ChildSpawnerCommands,
-    meshes: &mut Assets<Mesh>,
-    mesh: Option<Mesh>,
-    material: &Handle<StandardMaterial>,
-) {
-    if let Some(m) = mesh {
-        parent.spawn((
-            Mesh3d(meshes.add(m)),
-            MeshMaterial3d(material.clone()),
-            Transform::default(),
-        ));
-    }
-}
-
 fn spawn_body_and_aero(
     body: &mut ChildSpawnerCommands,
     meshes: &mut Assets<Mesh>,
@@ -248,25 +235,28 @@ fn spawn_body_and_aero(
     model_meshes: CarBodyMeshes,
 ) {
     body.spawn((
-        Mesh3d(meshes.add(model_meshes.body_shell)),
+        Mesh3d(model_meshes.body_shell),
         MeshMaterial3d(palette.meshy_pbr.clone()),
         Transform::default(),
     ));
-    spawn_optional_mesh(body, meshes, model_meshes.underbody, &palette.carbon);
-    spawn_optional_mesh(body, meshes, model_meshes.arch_lips, &palette.carbon);
-    spawn_optional_mesh(body, meshes, model_meshes.greenhouse_glass, &palette.glass);
-    spawn_optional_mesh(
+    spawn_opt_handle(body, model_meshes.underbody.as_ref(), &palette.carbon);
+    spawn_opt_handle(body, model_meshes.arch_lips.as_ref(), &palette.carbon);
+    spawn_opt_handle(body, model_meshes.greenhouse_glass.as_ref(), &palette.glass);
+    spawn_opt_handle(
         body,
-        meshes,
-        model_meshes.roof_and_pillars,
+        model_meshes.roof_and_pillars.as_ref(),
         &palette.body_paint,
     );
-    spawn_optional_mesh(body, meshes, model_meshes.roof_stripe, &palette.white_paint);
-    spawn_optional_mesh(body, meshes, model_meshes.window_trim, &palette.rear_panel);
+    spawn_opt_handle(
+        body,
+        model_meshes.roof_stripe.as_ref(),
+        &palette.white_paint,
+    );
+    spawn_opt_handle(body, model_meshes.window_trim.as_ref(), &palette.rear_panel);
 
-    spawn_optional_mesh(body, meshes, model_meshes.aero_carbon_kit, &palette.carbon);
-    spawn_optional_mesh(body, meshes, model_meshes.mirror_caps, &palette.carbon);
-    spawn_optional_mesh(body, meshes, model_meshes.exhaust_tips, &palette.exhaust);
+    spawn_opt_handle(body, model_meshes.aero_carbon_kit.as_ref(), &palette.carbon);
+    spawn_opt_handle(body, model_meshes.mirror_caps.as_ref(), &palette.carbon);
+    spawn_opt_handle(body, model_meshes.exhaust_tips.as_ref(), &palette.exhaust);
 
     if !layout.exhaust_flame_z_offsets.is_empty() {
         let flame_mesh = meshes.add(Cone::new(0.082, 0.52).mesh().resolution(8).build());
@@ -290,34 +280,30 @@ fn spawn_body_and_aero(
         }
     }
 
-    spawn_optional_mesh(body, meshes, model_meshes.wing_carbon, &palette.meshy_pbr);
-    spawn_optional_mesh(
+    spawn_opt_handle(body, model_meshes.wing_carbon.as_ref(), &palette.meshy_pbr);
+    spawn_opt_handle(
         body,
-        meshes,
-        model_meshes.wing_endplates,
+        model_meshes.wing_endplates.as_ref(),
         &palette.white_paint,
     );
 
-    spawn_optional_mesh(
+    spawn_opt_handle(
         body,
-        meshes,
-        model_meshes.headlight_housings,
+        model_meshes.headlight_housings.as_ref(),
         &palette.rear_panel,
     );
-    spawn_optional_mesh(
+    spawn_opt_handle(
         body,
-        meshes,
-        model_meshes.headlight_lenses,
+        model_meshes.headlight_lenses.as_ref(),
         &palette.headlight,
     );
-    spawn_optional_mesh(
+    spawn_opt_handle(
         body,
-        meshes,
-        model_meshes.rear_light_panel,
+        model_meshes.rear_light_panel.as_ref(),
         &palette.rear_panel,
     );
     body.spawn((
-        Mesh3d(meshes.add(model_meshes.brake_lights)),
+        Mesh3d(model_meshes.brake_lights),
         MeshMaterial3d(palette.brake_light.clone()),
         Transform::default(),
     ));
@@ -374,8 +360,11 @@ pub fn spawn_player_car_with_design(
     images: &mut Assets<Image>,
     params: &CarParams,
     design: &CarDesign,
+    loaded: &LoadedCarAssets<'_>,
 ) {
-    spawn_player_car_with_atmosphere(commands, meshes, materials, images, params, design, true);
+    spawn_player_car_with_atmosphere(
+        commands, meshes, materials, images, params, design, loaded, true,
+    );
 }
 
 pub fn spawn_player_car_with_atmosphere(
@@ -385,17 +374,29 @@ pub fn spawn_player_car_with_atmosphere(
     images: &mut Assets<Image>,
     params: &CarParams,
     design: &CarDesign,
+    loaded: &LoadedCarAssets<'_>,
     headlights_on: bool,
 ) {
-    let palette = CarMaterialPalette::build(materials, images, design, headlights_on);
-    let front_x = params.wheelbase * params.rear_weight_bias;
-    let rear_x = -params.wheelbase * (1.0 - params.rear_weight_bias);
-    let axles = (front_x, rear_x);
-    let CarModelBundle {
+    let Ok(CarModelBundle {
         layout,
         body: body_meshes,
         wheels: wheel_meshes,
-    } = build_car_model(front_x, rear_x, design);
+    }) = build_car_model(loaded.glb, design)
+    else {
+        error!("Failed to build car model for {:?}", design.model);
+        return;
+    };
+    let palette = CarMaterialPalette::build(
+        materials,
+        images,
+        design,
+        headlights_on,
+        loaded.albedo.clone(),
+        loaded.mr.clone(),
+    );
+    let front_x = params.wheelbase * params.rear_weight_bias;
+    let rear_x = -params.wheelbase * (1.0 - params.rear_weight_bias);
+    let axles = (front_x, rear_x);
 
     commands
         .spawn((
@@ -419,7 +420,7 @@ pub fn spawn_player_car_with_atmosphere(
             Visibility::default(),
         ))
         .with_children(|root| {
-            spawn_wheel_assemblies(root, meshes, &palette, &layout, wheel_meshes, axles);
+            spawn_wheel_assemblies(root, &palette, &layout, wheel_meshes, axles);
             spawn_ground_decals(root, meshes, &palette, design, &layout, headlights_on);
 
             root.spawn((CarBodyTilt, Transform::default(), Visibility::default()))
@@ -432,27 +433,49 @@ pub fn spawn_player_car_with_atmosphere(
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::assets::{CarGlbAsset, CarModelAssets};
+    use super::super::super::design::CarModelId;
     use super::*;
+
+    fn setup_car_world() -> World {
+        let mut world = World::new();
+        let mut meshes = Assets::<Mesh>::default();
+        let mut glbs = Assets::<CarGlbAsset>::default();
+        let mut images = Assets::<Image>::default();
+        let mut car_assets = CarModelAssets::default();
+        car_assets
+            .ensure_loaded_sync(CarModelId::ElenaGt3Cup, &mut meshes, &mut glbs, &mut images)
+            .expect("sync car assets");
+        world.insert_resource(meshes);
+        world.insert_resource(Assets::<StandardMaterial>::default());
+        world.insert_resource(images);
+        world.insert_resource(glbs);
+        world.insert_resource(car_assets);
+        world
+    }
 
     #[test]
     fn headlight_spotlights_and_beam_decals_spawn_when_enabled() {
-        let mut world = World::new();
-        world.insert_resource(Assets::<Mesh>::default());
-        world.insert_resource(Assets::<StandardMaterial>::default());
-        world.insert_resource(Assets::<Image>::default());
+        let mut world = setup_car_world();
 
         let mut spawn_schedule = Schedule::default();
         spawn_schedule.add_systems(
             |mut commands: Commands,
              mut meshes: ResMut<Assets<Mesh>>,
              mut materials: ResMut<Assets<StandardMaterial>>,
-             mut images: ResMut<Assets<Image>>| {
+             mut images: ResMut<Assets<Image>>,
+             glbs: Res<Assets<CarGlbAsset>>,
+             car_assets: Res<CarModelAssets>| {
+                let loaded = car_assets
+                    .try_get(CarModelId::ElenaGt3Cup, &glbs, &images)
+                    .expect("loaded car assets");
                 spawn_player_car(
                     &mut commands,
                     &mut meshes,
                     &mut materials,
                     &mut images,
                     &CarParams::default(),
+                    &loaded,
                 );
             },
         );
@@ -481,17 +504,19 @@ mod tests {
 
     #[test]
     fn headlight_spotlights_and_beam_decals_skipped_when_headlights_off() {
-        let mut world = World::new();
-        world.insert_resource(Assets::<Mesh>::default());
-        world.insert_resource(Assets::<StandardMaterial>::default());
-        world.insert_resource(Assets::<Image>::default());
+        let mut world = setup_car_world();
 
         let mut spawn_schedule = Schedule::default();
         spawn_schedule.add_systems(
             |mut commands: Commands,
              mut meshes: ResMut<Assets<Mesh>>,
              mut materials: ResMut<Assets<StandardMaterial>>,
-             mut images: ResMut<Assets<Image>>| {
+             mut images: ResMut<Assets<Image>>,
+             glbs: Res<Assets<CarGlbAsset>>,
+             car_assets: Res<CarModelAssets>| {
+                let loaded = car_assets
+                    .try_get(CarModelId::ElenaGt3Cup, &glbs, &images)
+                    .expect("loaded car assets");
                 spawn_player_car_with_atmosphere(
                     &mut commands,
                     &mut meshes,
@@ -499,6 +524,7 @@ mod tests {
                     &mut images,
                     &CarParams::default(),
                     &CarDesign::embedded(),
+                    &loaded,
                     false,
                 );
             },

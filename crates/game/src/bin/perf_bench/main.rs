@@ -172,8 +172,9 @@ mod runner {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
-            AssetPlugin::default(),
+            game::car_mesh::configured_asset_plugin(),
             ImagePlugin::default(),
+            game::car_mesh::CarAssetPlugin,
         ))
         .init_asset::<Mesh>()
         .init_asset::<StandardMaterial>()

@@ -6,6 +6,9 @@ use std::time::SystemTime;
 use bevy::prelude::*;
 use sim::CarParams;
 
+use super::super::assets::LoadedCarAssets;
+#[cfg(not(target_arch = "wasm32"))]
+use super::super::assets::{CarGlbAsset, CarModelAssets};
 use super::super::design::{CarDesign, DEFAULT_CAR_DESIGN_PATH};
 #[cfg(any(not(target_arch = "wasm32"), test))]
 use super::components::{GhostCarRoot, PlayerCarRoot};
@@ -115,6 +118,7 @@ pub fn respawn_cars_with_design(
     images: &mut Assets<Image>,
     params: &CarParams,
     design: &CarDesign,
+    loaded: &LoadedCarAssets<'_>,
     existing_players: &[Entity],
     existing_ghosts: &[Entity],
 ) {
@@ -125,6 +129,7 @@ pub fn respawn_cars_with_design(
         images,
         params,
         design,
+        loaded,
         existing_players,
         existing_ghosts,
         true,
@@ -139,6 +144,7 @@ pub fn respawn_cars_with_atmosphere(
     images: &mut Assets<Image>,
     params: &CarParams,
     design: &CarDesign,
+    loaded: &LoadedCarAssets<'_>,
     existing_players: &[Entity],
     existing_ghosts: &[Entity],
     headlights_on: bool,
@@ -156,9 +162,10 @@ pub fn respawn_cars_with_atmosphere(
         images,
         params,
         design,
+        loaded,
         headlights_on,
     );
-    spawn_ghost_car_with_design(commands, meshes, materials, images, params, design);
+    spawn_ghost_car_with_design(commands, meshes, materials, images, params, design, loaded);
 }
 
 /// Polls the watched `CarDesign` JSON file on native targets and hot-reloads the car meshes on save.
@@ -174,6 +181,8 @@ pub fn poll_car_design_hot_reload_system(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
+    mut car_glbs: ResMut<Assets<CarGlbAsset>>,
+    mut car_assets: ResMut<CarModelAssets>,
     session: Option<Res<crate::SimSessionResource>>,
     atmosphere: Option<Res<crate::atmosphere::ActiveAtmosphere>>,
     player_query: Query<Entity, With<PlayerCarRoot>>,
@@ -205,6 +214,19 @@ pub fn poll_car_design_hot_reload_system(
             if !forced && new_design == hot_reload.design && hot_reload.last_error.is_none() {
                 return;
             }
+            if let Err(err) = car_assets.ensure_loaded_sync(
+                new_design.model,
+                &mut meshes,
+                &mut car_glbs,
+                &mut images,
+            ) {
+                eprintln!("[car-design] Hot-reload asset error: {err}");
+                hot_reload.last_error = Some(err);
+                return;
+            }
+            let Some(loaded) = car_assets.try_get(new_design.model, &car_glbs, &images) else {
+                return;
+            };
             hot_reload.design = new_design;
             hot_reload.last_error = None;
             hot_reload.reload_count = hot_reload.reload_count.saturating_add(1);
@@ -223,6 +245,7 @@ pub fn poll_car_design_hot_reload_system(
                 &mut images,
                 &params,
                 &hot_reload.design,
+                &loaded,
                 &existing_players,
                 &existing_ghosts,
                 headlights_on,
@@ -237,23 +260,41 @@ pub fn poll_car_design_hot_reload_system(
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::design::CarModelId;
     use super::*;
+
+    fn setup_hot_reload_world() -> World {
+        let mut world = World::new();
+        let mut meshes = Assets::<Mesh>::default();
+        let mut glbs = Assets::<CarGlbAsset>::default();
+        let mut images = Assets::<Image>::default();
+        let mut car_assets = CarModelAssets::default();
+        car_assets
+            .ensure_loaded_sync(CarModelId::ElenaGt3Cup, &mut meshes, &mut glbs, &mut images)
+            .expect("sync car assets");
+        world.insert_resource(meshes);
+        world.insert_resource(Assets::<StandardMaterial>::default());
+        world.insert_resource(images);
+        world.insert_resource(glbs);
+        world.insert_resource(car_assets);
+        world
+    }
 
     #[test]
     fn hot_reload_respawns_player_car_cleanly() {
-        let mut world = World::new();
-        world.insert_resource(Assets::<Mesh>::default());
-        world.insert_resource(Assets::<StandardMaterial>::default());
-        world.insert_resource(Assets::<Image>::default());
+        let mut world = setup_hot_reload_world();
 
         let mut spawn_schedule = Schedule::default();
         spawn_schedule.add_systems(
             |mut commands: Commands,
              mut meshes: ResMut<Assets<Mesh>>,
              mut materials: ResMut<Assets<StandardMaterial>>,
-             mut images: ResMut<Assets<Image>>| {
+             mut images: ResMut<Assets<Image>>,
+             glbs: Res<Assets<CarGlbAsset>>,
+             car_assets: Res<CarModelAssets>| {
                 let d = CarDesign::default();
                 let p = CarParams::default();
+                let loaded = car_assets.try_get(d.model, &glbs, &images).expect("loaded");
                 spawn_player_car_with_design(
                     &mut commands,
                     &mut meshes,
@@ -261,6 +302,7 @@ mod tests {
                     &mut images,
                     &p,
                     &d,
+                    &loaded,
                 );
                 spawn_ghost_car_with_design(
                     &mut commands,
@@ -269,6 +311,7 @@ mod tests {
                     &mut images,
                     &p,
                     &d,
+                    &loaded,
                 );
             },
         );
@@ -295,10 +338,15 @@ mod tests {
              mut meshes: ResMut<Assets<Mesh>>,
              mut materials: ResMut<Assets<StandardMaterial>>,
              mut images: ResMut<Assets<Image>>,
+             glbs: Res<Assets<CarGlbAsset>>,
+             car_assets: Res<CarModelAssets>,
              players: Query<Entity, With<PlayerCarRoot>>,
              ghosts: Query<Entity, With<GhostCarRoot>>| {
                 let mut updated = CarDesign::default();
                 updated.livery.racing_number = "7".to_string();
+                let loaded = car_assets
+                    .try_get(updated.model, &glbs, &images)
+                    .expect("loaded");
                 let p_ids: Vec<Entity> = players.iter().collect();
                 let g_ids: Vec<Entity> = ghosts.iter().collect();
                 respawn_cars_with_design(
@@ -308,6 +356,7 @@ mod tests {
                     &mut images,
                     &CarParams::default(),
                     &updated,
+                    &loaded,
                     &p_ids,
                     &g_ids,
                 );
@@ -328,6 +377,51 @@ mod tests {
                 .iter(&world)
                 .count(),
             1
+        );
+    }
+
+    #[test]
+    fn spawn_player_car_skips_when_glb_missing_required_meshes() {
+        let mut world = setup_hot_reload_world();
+        let empty_glb = world
+            .resource_mut::<Assets<CarGlbAsset>>()
+            .add(CarGlbAsset {
+                meshes: std::collections::HashMap::new(),
+                anchors: std::collections::HashMap::new(),
+            });
+        let albedo = world.resource_mut::<Assets<Image>>().add(Image::default());
+        let mr = albedo.clone();
+
+        let mut sched = Schedule::default();
+        sched.add_systems(
+            move |mut commands: Commands,
+                  mut meshes: ResMut<Assets<Mesh>>,
+                  mut materials: ResMut<Assets<StandardMaterial>>,
+                  mut images: ResMut<Assets<Image>>,
+                  glbs: Res<Assets<CarGlbAsset>>| {
+                let loaded = LoadedCarAssets {
+                    glb: glbs.get(&empty_glb).expect("empty glb"),
+                    albedo: albedo.clone(),
+                    mr: mr.clone(),
+                };
+                spawn_player_car_with_design(
+                    &mut commands,
+                    &mut meshes,
+                    &mut materials,
+                    &mut images,
+                    &CarParams::default(),
+                    &CarDesign::default(),
+                    &loaded,
+                );
+            },
+        );
+        sched.run(&mut world);
+        assert_eq!(
+            world
+                .query_filtered::<Entity, With<PlayerCarRoot>>()
+                .iter(&world)
+                .count(),
+            0
         );
     }
 }

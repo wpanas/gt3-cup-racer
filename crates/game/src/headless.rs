@@ -93,6 +93,7 @@ pub fn create_headless_app(fps: f64) -> App {
 
     app.add_plugins(
         DefaultPlugins
+            .set(crate::car_mesh::configured_asset_plugin())
             .set(window_plugin)
             .set(render_plugin)
             .disable::<WinitPlugin>()

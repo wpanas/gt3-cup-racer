@@ -38,13 +38,17 @@ pub(crate) fn run_interactive(cfg: CliConfig, hot_reload: CarDesignHotReload) {
     app.insert_resource(StudioCameraState::from_angle(
         cfg.angle.unwrap_or(StudioAngle::Front34),
     ));
-    app.add_plugins(DefaultPlugins.set(WindowPlugin {
-        primary_window: Some(Window {
-            title: "GT3 Cup Racer — Car Design Studio".to_string(),
-            ..default()
-        }),
-        ..default()
-    }));
+    app.add_plugins(
+        DefaultPlugins
+            .set(game::car_mesh::configured_asset_plugin())
+            .set(WindowPlugin {
+                primary_window: Some(Window {
+                    title: "GT3 Cup Racer — Car Design Studio".to_string(),
+                    ..default()
+                }),
+                ..default()
+            }),
+    );
     add_world_and_sync_systems(&mut app);
     app.add_systems(
         Startup,
