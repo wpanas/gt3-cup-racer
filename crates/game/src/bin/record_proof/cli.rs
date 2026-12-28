@@ -19,6 +19,7 @@ pub(crate) enum Scenario {
     Pause,
     PauseTracks,
     Aerial,
+    AerialLive,
 }
 
 impl Scenario {
@@ -36,8 +37,9 @@ impl Scenario {
             "pause" => Ok(Self::Pause),
             "pause-tracks" => Ok(Self::PauseTracks),
             "aerial" => Ok(Self::Aerial),
+            "aerial-live" => Ok(Self::AerialLive),
             other => Err(format!(
-                "Unknown scenario '{other}'. Expected one of: race, oversteer, ghost-finish, showcase, wall-impact, off-track, curb-cut, debris, loading, pause, pause-tracks, aerial"
+                "Unknown scenario '{other}'. Expected one of: race, oversteer, ghost-finish, showcase, wall-impact, off-track, curb-cut, debris, loading, pause, pause-tracks, aerial, aerial-live"
             )),
         }
     }
@@ -56,8 +58,36 @@ impl Scenario {
             Self::Pause => "pause",
             Self::PauseTracks => "pause-tracks",
             Self::Aerial => "aerial",
+            Self::AerialLive => "aerial-live",
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum OverlayStyle {
+    #[default]
+    Center,
+    LowerThird,
+}
+
+impl OverlayStyle {
+    pub(crate) fn parse(s: &str) -> Result<Self, String> {
+        match s.to_ascii_lowercase().as_str() {
+            "center" => Ok(Self::Center),
+            "lower-third" | "lower_third" => Ok(Self::LowerThird),
+            other => Err(format!(
+                "Unknown --overlay-style '{other}'. Expected: center | lower-third"
+            )),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OverlayConfig {
+    pub(crate) title: String,
+    pub(crate) subtitle: Option<String>,
+    pub(crate) style: OverlayStyle,
+    pub(crate) icon: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -70,11 +100,14 @@ pub(crate) struct CliConfig {
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) fps: u32,
+    pub(crate) crf: u8,
     pub(crate) out: PathBuf,
     pub(crate) poster: Option<PathBuf>,
     pub(crate) poster_only: bool,
     pub(crate) no_ghost: bool,
+    pub(crate) no_hud: bool,
     pub(crate) audio: bool,
+    pub(crate) overlay: Option<OverlayConfig>,
     pub(crate) camera_preset: CameraPreset,
     #[cfg(feature = "dev-tools")]
     pub(crate) preset_id: String,
@@ -88,21 +121,27 @@ fn print_help() {
 Headless max-720p video proof recorder for GT3 Cup Racer.
 
 Options:
-  --scenario <name>   race | oversteer | ghost-finish | showcase | wall-impact | off-track | curb-cut | debris | loading | pause | pause-tracks | aerial (default: race)
+  --scenario <name>   race | oversteer | ghost-finish | showcase | wall-impact | off-track | curb-cut | debris | loading | pause | pause-tracks | aerial | aerial-live (default: race)
   --track <id>        Circuit id or name (default: stuttgart_cup_ring)
   --atmosphere <id>   night_rain | golden_morning | test_neutral (default: track default)
   --duration <secs>   Capture duration in seconds, 0.1..=180 (default: 10.0)
   --skip <secs>       Fast-forward simulation seconds before recording (default: 0.0)
-  --width <px>        Video width, clamped 320..=1280 and even (default: 1280)
-  --height <px>       Video height, clamped 180..=720 and even (default: 720)
+  --width <px>        Video width, clamped 320..=1920 and even (default: 1280)
+  --height <px>       Video height, clamped 180..=1080 and even (default: 720)
   --fps <n>           Frame rate, 10..=60 (default: 30)
+  --crf <n>           H.264 CRF quality, 0..=51 (default: 24)
   --out <path>        Output MP4 path (default: proofs/proof_<scenario>.mp4)
   --poster <path>     Optional PNG path to save midpoint frame
   --poster-only       Render and save only the --poster PNG (skip MP4 and audio)
   --camera <preset>   wide | overview | close (default: wide)
   --preset <id|name>  Handling preset id or name (default: stock)
   --no-ghost          Disable pre-seeded ghost car in 'race' scenario
+  --no-hud            Hide gameplay HUD overlays
   --no-audio          Disable offline procedural audio track in MP4
+  --overlay-title <t> Optional title card heading
+  --overlay-subtitle <t> Optional title card subtitle
+  --overlay-style <s> center | lower-third (default: center)
+  --overlay-icon <p>  Optional JPEG icon path for center title card
   -h, --help          Show this help message"
     );
 }
@@ -116,11 +155,17 @@ struct RawArgs {
     width: u32,
     height: u32,
     fps: u32,
+    crf: u8,
     out: Option<PathBuf>,
     poster: Option<PathBuf>,
     poster_only: bool,
     no_ghost: bool,
+    no_hud: bool,
     audio: bool,
+    overlay_title: Option<String>,
+    overlay_subtitle: Option<String>,
+    overlay_style: OverlayStyle,
+    overlay_icon: Option<PathBuf>,
     camera_preset: CameraPreset,
     preset_query: String,
 }
@@ -136,11 +181,17 @@ impl Default for RawArgs {
             width: 1280,
             height: 720,
             fps: 30,
+            crf: 24,
             out: None,
             poster: None,
             poster_only: false,
             no_ghost: false,
+            no_hud: false,
             audio: true,
+            overlay_title: None,
+            overlay_subtitle: None,
+            overlay_style: OverlayStyle::Center,
+            overlay_icon: None,
             camera_preset: CameraPreset::Wide,
             preset_query: "stock".to_string(),
         }
@@ -210,13 +261,16 @@ impl RawArgs {
                 self.skip = parse_f32_arg(iter, flag)?.max(0.0);
             }
             "--width" => {
-                self.width = parse_u32_arg(iter, flag)?.clamp(320, 1280) & !1;
+                self.width = parse_u32_arg(iter, flag)?.clamp(320, 1920) & !1;
             }
             "--height" => {
-                self.height = parse_u32_arg(iter, flag)?.clamp(180, 720) & !1;
+                self.height = parse_u32_arg(iter, flag)?.clamp(180, 1080) & !1;
             }
             "--fps" => {
                 self.fps = parse_u32_arg(iter, flag)?.clamp(10, 60);
+            }
+            "--crf" => {
+                self.crf = parse_u32_arg(iter, flag)?.min(51) as u8;
             }
             "--out" => {
                 self.out = Some(PathBuf::from(next_arg_value(iter, flag)?));
@@ -232,7 +286,20 @@ impl RawArgs {
                 self.preset_query = next_arg_value(iter, flag)?;
             }
             "--no-ghost" => self.no_ghost = true,
+            "--no-hud" => self.no_hud = true,
             "--no-audio" => self.audio = false,
+            "--overlay-title" => {
+                self.overlay_title = Some(next_arg_value(iter, flag)?);
+            }
+            "--overlay-subtitle" => {
+                self.overlay_subtitle = Some(next_arg_value(iter, flag)?);
+            }
+            "--overlay-style" => {
+                self.overlay_style = OverlayStyle::parse(&next_arg_value(iter, flag)?)?;
+            }
+            "--overlay-icon" => {
+                self.overlay_icon = Some(PathBuf::from(next_arg_value(iter, flag)?));
+            }
             other => {
                 return Err(format!(
                     "Unknown argument '{other}'. Pass --help for usage."
@@ -282,6 +349,13 @@ where
         .atmosphere
         .unwrap_or_else(|| raw.track_id.default_atmosphere());
 
+    let overlay = raw.overlay_title.map(|title| OverlayConfig {
+        title,
+        subtitle: raw.overlay_subtitle,
+        style: raw.overlay_style,
+        icon: raw.overlay_icon,
+    });
+
     Ok(Some(CliConfig {
         scenario: raw.scenario,
         track_id: raw.track_id,
@@ -291,11 +365,14 @@ where
         width: raw.width,
         height: raw.height,
         fps: raw.fps,
+        crf: raw.crf,
         out,
         poster: raw.poster,
         poster_only: raw.poster_only,
         no_ghost: raw.no_ghost,
+        no_hud: raw.no_hud,
         audio: raw.audio && !raw.poster_only,
+        overlay,
         camera_preset: raw.camera_preset,
         #[cfg(feature = "dev-tools")]
         preset_id: preset.id.clone(),
@@ -319,11 +396,14 @@ mod tests {
         assert_eq!(cfg.width, 1280);
         assert_eq!(cfg.height, 720);
         assert_eq!(cfg.fps, 30);
+        assert_eq!(cfg.crf, 24);
         assert_eq!(cfg.out, PathBuf::from("proofs/proof_race.mp4"));
         assert!(cfg.poster.is_none());
         assert!(!cfg.poster_only);
         assert!(!cfg.no_ghost);
+        assert!(!cfg.no_hud);
         assert!(cfg.audio);
+        assert!(cfg.overlay.is_none());
         assert_eq!(cfg.camera_preset, CameraPreset::Wide);
         Ok(())
     }
@@ -350,6 +430,7 @@ mod tests {
             "pause",
             "pause-tracks",
             "aerial",
+            "aerial-live",
         ];
         for name in names {
             let parsed = Scenario::parse(name)?;
@@ -452,6 +533,47 @@ mod tests {
         assert!(!cfg.audio);
         assert!((cfg.duration - 0.35).abs() < 1e-5);
         assert_eq!(cfg.poster, Some(PathBuf::from("proofs/loading.png")));
+        Ok(())
+    }
+
+    #[test]
+    fn showcase_flags_parse_1080p_crf_no_hud_and_overlay() -> Result<(), String> {
+        let cfg = parse_args_from([
+            "--scenario",
+            "aerial-live",
+            "--width",
+            "2560",
+            "--height",
+            "1440",
+            "--crf",
+            "16",
+            "--no-hud",
+            "--overlay-title",
+            "GT3 CUP RACER",
+            "--overlay-subtitle",
+            "STUTTGART",
+            "--overlay-style",
+            "lower-third",
+            "--overlay-icon",
+            "assets/web/icon.jpg",
+        ])?
+        .ok_or_else(|| "expected Some(CliConfig)".to_string())?;
+
+        assert_eq!(cfg.scenario, Scenario::AerialLive);
+        assert_eq!(cfg.width, 1920);
+        assert_eq!(cfg.height, 1080);
+        assert_eq!(cfg.crf, 16);
+        assert!(cfg.no_hud);
+        assert_eq!(
+            cfg.overlay,
+            Some(OverlayConfig {
+                title: "GT3 CUP RACER".to_string(),
+                subtitle: Some("STUTTGART".to_string()),
+                style: OverlayStyle::LowerThird,
+                icon: Some(PathBuf::from("assets/web/icon.jpg")),
+            })
+        );
+        assert!(parse_args_from(["--overlay-style", "top"]).is_err());
         Ok(())
     }
 }

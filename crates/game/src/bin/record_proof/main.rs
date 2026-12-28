@@ -12,6 +12,8 @@ mod encoder;
 #[cfg(not(target_arch = "wasm32"))]
 mod headless;
 #[cfg(not(target_arch = "wasm32"))]
+mod overlay;
+#[cfg(not(target_arch = "wasm32"))]
 mod scenario;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -74,8 +76,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let video_target = if cfg.audio { &tmp_video } else { &cfg.out };
-    let video_encoder =
-        encoder::VideoEncoder::spawn(cfg.width, cfg.height, cfg.fps, video_target, total_frames)?;
+    let video_encoder = encoder::VideoEncoder::spawn(
+        cfg.width,
+        cfg.height,
+        cfg.fps,
+        cfg.crf,
+        video_target,
+        total_frames,
+    )?;
 
     let final_captured = headless.capture_frames(
         &target_handle,

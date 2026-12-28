@@ -80,11 +80,13 @@ impl VideoEncoder {
         width: u32,
         height: u32,
         fps: u32,
+        crf: u8,
         video_target: &Path,
         total_frames: usize,
     ) -> Result<Self, Box<dyn Error>> {
         let video_size = format!("{width}x{height}");
         let fps_str = fps.to_string();
+        let crf_str = crf.to_string();
         let mut ffmpeg = Command::new("ffmpeg")
             .args([
                 "-y",
@@ -106,7 +108,7 @@ impl VideoEncoder {
                 "-pix_fmt",
                 "yuv420p",
                 "-crf",
-                "24",
+                &crf_str,
                 "-preset",
                 "fast",
                 "-movflags",
