@@ -10,8 +10,8 @@
         },
         "car": {
           "mesh_entities": 18,
-          "triangles": 65239,
-          "vertices": 52247
+          "triangles": 65587,
+          "vertices": 52677
         },
         "effects": {
           "mesh_entities": 7,
@@ -47,8 +47,8 @@
       "shadow_casting_lights": 1,
       "spot_lights": 2,
       "texture_memory_bytes": 23275528,
-      "total_triangles": 183284,
-      "total_vertices": 190056,
+      "total_triangles": 183632,
+      "total_vertices": 190486,
       "unique_materials": 93,
       "unique_meshes": 143
     },
@@ -61,8 +61,8 @@
         },
         "car": {
           "mesh_entities": 16,
-          "triangles": 65235,
-          "vertices": 52239
+          "triangles": 65583,
+          "vertices": 52669
         },
         "effects": {
           "mesh_entities": 7,
@@ -98,18 +98,18 @@
       "shadow_casting_lights": 1,
       "spot_lights": 0,
       "texture_memory_bytes": 23422984,
-      "total_triangles": 194696,
-      "total_vertices": 223123,
+      "total_triangles": 195044,
+      "total_vertices": 223553,
       "unique_materials": 90,
       "unique_meshes": 129
     }
   },
   "wasm_bytes": {
-    "gzip_bytes": 12776683,
-    "raw_bytes": 42237892
+    "gzip_bytes": 12838554,
+    "raw_bytes": 42269992
   },
   "wasm_dev_bytes": {
-    "gzip_bytes": 20628912,
-    "raw_bytes": 104448812
+    "gzip_bytes": 20700586,
+    "raw_bytes": 104485036
   }
 }

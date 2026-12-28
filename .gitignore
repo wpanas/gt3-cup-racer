@@ -8,5 +8,6 @@ last_track.txt
 proofs/
 out/
 assets/models/elena_meshy_*.glb
+assets/models/*_lights.glb
 *.blend
 *.blend1

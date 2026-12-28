@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 
 use super::super::super::design::CarDesign;
-use super::super::glb_loader::{load_glb_meshes, merge_bevy_meshes};
+use super::super::glb_loader::{load_glb_anchors, load_glb_meshes, merge_bevy_meshes};
 use super::{CarBodyMeshes, CarModelBundle, CarModelLayout, CarWheelMeshes};
 
 const EMBEDDED_ELENA_GLB: &[u8] =
@@ -58,6 +58,21 @@ pub fn build_elena_gt3_cup_from_glb_bytes(
     design: &CarDesign,
 ) -> Result<CarModelBundle, String> {
     let mut meshes = load_glb_meshes(glb_bytes)?;
+    let anchors = load_glb_anchors(glb_bytes)?;
+
+    let (headlight_origin_y, headlight_z) =
+        match (anchors.get("light_front_L"), anchors.get("light_front_R")) {
+            (Some(l), Some(r)) => (f32::midpoint(l.y, r.y), f32::midpoint(l.z.abs(), r.z.abs())),
+            (Some(p), None) | (None, Some(p)) => (p.y, p.z.abs()),
+            (None, None) => (0.57, design.lights.headlight_z),
+        };
+    let headlight_origin_x = anchors
+        .get("light_front_L")
+        .map_or(2.18, |p| (p.x + 0.42).max(2.18));
+    let brake_light_x = anchors
+        .get("light_rear_spoiler")
+        .or_else(|| anchors.get("light_rear_L"))
+        .map_or(-2.42, |p| (p.x - 0.26).min(-2.42));
 
     let layout = CarModelLayout {
         wheel_radius: 0.34,
@@ -65,10 +80,10 @@ pub fn build_elena_gt3_cup_from_glb_bytes(
         front_half_track: 0.786,
         rear_half_track: 0.795,
         brake_decal_x: -3.55,
-        brake_light_x: -2.42,
-        headlight_origin_x: 2.18,
-        headlight_origin_y: 0.57,
-        headlight_z: design.lights.headlight_z,
+        brake_light_x,
+        headlight_origin_x,
+        headlight_origin_y,
+        headlight_z,
         exhaust_flame_x: -2.12,
         exhaust_flame_y: 0.21,
         exhaust_flame_z_offsets: vec![-0.44, 0.44],
@@ -201,6 +216,11 @@ mod tests {
                 {{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}},
                 {{"bufferView": 1, "componentType": 5123, "count": 3, "type": "SCALAR"}}
               ],
+              "nodes": [
+                {{"name": "light_front_L", "translation": [1.76, 0.69, -0.68]}},
+                {{"name": "light_front_R", "translation": [1.76, 0.69, 0.68]}},
+                {{"name": "light_rear_spoiler", "translation": [-2.16, 1.37, 0.01]}}
+              ],
               "meshes": [{}]
             }}"#,
             mesh_entries.join(",")
@@ -217,6 +237,10 @@ mod tests {
         assert!(bundle.body.wing_carbon.is_some());
         assert!(bundle.wheels.front_wheel_l.is_some());
         assert_eq!(bundle.layout.exhaust_flame_z_offsets, vec![-0.44, 0.44]);
+        assert!((bundle.layout.headlight_origin_y - 0.69).abs() < 1e-4);
+        assert!((bundle.layout.headlight_z - 0.68).abs() < 1e-4);
+        assert!(bundle.layout.headlight_origin_x >= 2.18);
+        assert!(bundle.layout.brake_light_x <= -2.42);
 
         design.lights.headlights_enabled = false;
         let bundle_no_lights = build_elena_gt3_cup_from_glb_bytes(&glb, &design).expect("bundle");

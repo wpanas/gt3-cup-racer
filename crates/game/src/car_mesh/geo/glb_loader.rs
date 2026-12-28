@@ -22,9 +22,18 @@ const COMP_F32: u32 = 5126;
 #[serde(default)]
 struct GltfRoot {
     meshes: Vec<GltfMesh>,
+    nodes: Vec<GltfNode>,
     accessors: Vec<GltfAccessor>,
     #[serde(rename = "bufferViews")]
     buffer_views: Vec<GltfBufferView>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct GltfNode {
+    name: Option<String>,
+    mesh: Option<usize>,
+    translation: Option<[f32; 3]>,
 }
 
 #[derive(Default, Deserialize)]
@@ -360,6 +369,22 @@ pub fn load_glb_meshes(bytes: &[u8]) -> Result<HashMap<String, Mesh>, String> {
     Ok(out)
 }
 
+/// Parses a GLB 2.0 byte buffer and returns named Empty/anchor node translations.
+///
+/// # Errors
+/// Returns an error if the GLB header, chunks, or JSON schema are invalid.
+pub fn load_glb_anchors(bytes: &[u8]) -> Result<HashMap<String, Vec3>, String> {
+    let (json_bytes, _) = parse_glb_chunks(bytes)?;
+    let root: GltfRoot =
+        serde_json::from_slice(json_bytes).map_err(|e| format!("invalid glTF JSON: {e}"))?;
+    Ok(root
+        .nodes
+        .into_iter()
+        .filter(|n| n.mesh.is_none())
+        .filter_map(|n| Some((n.name?, Vec3::from_array(n.translation.unwrap_or([0.0; 3])))))
+        .collect())
+}
+
 /// Merges multiple borrowed Bevy `Mesh` references into a single `TriangleList` `Mesh`.
 #[must_use]
 pub fn merge_bevy_meshes(meshes: &[&Mesh]) -> Mesh {
@@ -481,39 +506,7 @@ pub(crate) mod tests {
         let i32_len = bin.len() - i32_off;
 
         let json = format!(
-            r#"{{
-              "bufferViews": [
-                {{"byteOffset": {p_off}, "byteLength": {p_len}}},
-                {{"byteOffset": {n_off}, "byteLength": {n_len}}},
-                {{"byteOffset": {uv_off}, "byteLength": {uv_len}}},
-                {{"byteOffset": {i16_off}, "byteLength": {i16_len}}},
-                {{"byteOffset": {i32_off}, "byteLength": {i32_len}}}
-              ],
-              "accessors": [
-                {{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}},
-                {{"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3"}},
-                {{"bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC2"}},
-                {{"bufferView": 3, "componentType": 5123, "count": 3, "type": "SCALAR"}},
-                {{"bufferView": 4, "componentType": 5125, "count": 3, "type": "SCALAR"}}
-              ],
-              "meshes": [
-                {{
-                  "name": "tri_u16",
-                  "primitives": [{{"attributes": {{"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}}, "indices": 3}}]
-                }},
-                {{
-                  "name": "tri_u32_no_uv",
-                  "primitives": [{{"attributes": {{"POSITION": 0}}, "indices": 4}}]
-                }},
-                {{
-                  "name": "multi_prim",
-                  "primitives": [
-                    {{"attributes": {{"POSITION": 0, "NORMAL": 1}}, "indices": 3}},
-                    {{"attributes": {{"POSITION": 0}}, "indices": 4}}
-                  ]
-                }}
-              ]
-            }}"#
+            r#"{{"bufferViews":[{{"byteOffset":{p_off},"byteLength":{p_len}}},{{"byteOffset":{n_off},"byteLength":{n_len}}},{{"byteOffset":{uv_off},"byteLength":{uv_len}}},{{"byteOffset":{i16_off},"byteLength":{i16_len}}},{{"byteOffset":{i32_off},"byteLength":{i32_len}}}],"accessors":[{{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}},{{"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"}},{{"bufferView":2,"componentType":5126,"count":3,"type":"VEC2"}},{{"bufferView":3,"componentType":5123,"count":3,"type":"SCALAR"}},{{"bufferView":4,"componentType":5125,"count":3,"type":"SCALAR"}}],"meshes":[{{"name":"tri_u16","primitives":[{{"attributes":{{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2}},"indices":3}}]}},{{"name":"tri_u32_no_uv","primitives":[{{"attributes":{{"POSITION":0}},"indices":4}}]}},{{"name":"multi_prim","primitives":[{{"attributes":{{"POSITION":0,"NORMAL":1}},"indices":3}},{{"attributes":{{"POSITION":0}},"indices":4}}]}}]}}"#
         );
 
         let glb = pack_glb(&json, &bin);
@@ -551,42 +544,34 @@ pub(crate) mod tests {
         no_bin.extend_from_slice(no_bin_json);
         assert!(load_glb_meshes(&no_bin).is_err());
 
-        let oob_json = r#"{
-          "bufferViews": [{"byteOffset": 0, "byteLength": 64}],
-          "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}],
-          "meshes": [{"name": "oob", "primitives": [{"attributes": {"POSITION": 0}}]}]
-        }"#;
-        let oob_glb = pack_glb(oob_json, &[0u8; 4]);
+        let oob_glb = pack_glb(
+            r#"{"bufferViews":[{"byteOffset":0,"byteLength":64}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],"meshes":[{"name":"oob","primitives":[{"attributes":{"POSITION":0}}]}]}"#,
+            &[0u8; 4],
+        );
         assert!(load_glb_meshes(&oob_glb).is_err());
 
         let bad_mode = pack_glb(
-            r#"{
-              "bufferViews": [{"byteOffset": 0, "byteLength": 36}],
-              "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}],
-              "meshes": [{"name": "lines", "primitives": [{"mode": 1, "attributes": {"POSITION": 0}}]}]
-            }"#,
+            r#"{"bufferViews":[{"byteOffset":0,"byteLength":36}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],"meshes":[{"name":"lines","primitives":[{"mode":1,"attributes":{"POSITION":0}}]}]}"#,
             &[0u8; 36],
         );
         assert!(load_glb_meshes(&bad_mode).is_err());
 
         let no_pos = pack_glb(
-            r#"{"meshes": [{"name": "empty", "primitives": [{"attributes": {}}]}]}"#,
+            r#"{"meshes":[{"name":"empty","primitives":[{"attributes":{}}]}]}"#,
             &[],
         );
         assert!(load_glb_meshes(&no_pos).is_err());
 
+        let anchor_glb = pack_glb(
+            r#"{"nodes":[{"name":"light_front_L","translation":[1.76,0.69,-0.68]},{"name":"mesh_node","mesh":0,"translation":[1.0,2.0,3.0]}]}"#,
+            &[],
+        );
+        let anchors = load_glb_anchors(&anchor_glb).expect("anchors");
+        assert_eq!(anchors.len(), 1);
+        assert_eq!(anchors["light_front_L"], Vec3::new(1.76, 0.69, -0.68));
+
         let norm_mismatch = pack_glb(
-            r#"{
-              "bufferViews": [
-                {"byteOffset": 0, "byteLength": 36},
-                {"byteOffset": 0, "byteLength": 24}
-              ],
-              "accessors": [
-                {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
-                {"bufferView": 1, "componentType": 5126, "count": 2, "type": "VEC3"}
-              ],
-              "meshes": [{"name": "mm", "primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}}]}]
-            }"#,
+            r#"{"bufferViews":[{"byteOffset":0,"byteLength":36},{"byteOffset":0,"byteLength":24}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":1,"componentType":5126,"count":2,"type":"VEC3"}],"meshes":[{"name":"mm","primitives":[{"attributes":{"POSITION":0,"NORMAL":1}}]}]}"#,
             &[0u8; 36],
         );
         assert!(load_glb_meshes(&norm_mismatch).is_err());
