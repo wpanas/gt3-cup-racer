@@ -87,5 +87,12 @@ mod tests {
         let (_, _, ghost_wing) =
             build_brenner_gt3_cup_ghost_from_asset(&asset, &mut meshes).expect("ghost");
         assert!(ghost_wing.is_some());
+
+        let mut asset_no_anchors = asset;
+        asset_no_anchors.anchors.clear();
+        let fallback_bundle =
+            build_brenner_gt3_cup_from_asset(&asset_no_anchors, &design).expect("fallback");
+        assert!((fallback_bundle.layout.headlight_origin_x - 2.34).abs() < 1e-4);
+        assert!((fallback_bundle.layout.brake_light_x + 2.46).abs() < 1e-4);
     }
 }

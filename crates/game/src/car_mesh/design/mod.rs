@@ -205,6 +205,29 @@ mod tests {
     }
 
     #[test]
+    fn car_model_id_metadata_and_parsing() {
+        assert_eq!(CarModelId::ALL.len(), 2);
+        assert_eq!(CarModelId::ElenaGt3Cup.id_str(), "elena_gt3_cup");
+        assert_eq!(CarModelId::BrennerGt3Cup.id_str(), "brenner_gt3_cup");
+        assert_eq!(CarModelId::ElenaGt3Cup.display_name(), "Elena GT3 Cup");
+        assert_eq!(CarModelId::BrennerGt3Cup.display_name(), "Brenner GT3 Cup");
+        assert_eq!(CarModelId::ElenaGt3Cup.number_badge(), "#94");
+        assert_eq!(
+            CarModelId::parse("elena_gt3_cup"),
+            Some(CarModelId::ElenaGt3Cup)
+        );
+        assert_eq!(
+            CarModelId::parse("brenner_gt3_cup"),
+            Some(CarModelId::BrennerGt3Cup)
+        );
+        assert_eq!(CarModelId::parse("unknown"), None);
+        assert_eq!(
+            CarModelId::ElenaGt3Cup.asset_paths().glb,
+            "models/elena_gt3_cup.glb"
+        );
+    }
+
+    #[test]
     fn partial_json_override_merges_with_defaults_and_sanitizes() {
         let partial = r#"{
             "model": "elena_gt3_cup",
