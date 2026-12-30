@@ -197,14 +197,18 @@ fn current_car_index(car_id: CarModelId) -> usize {
         .unwrap_or(0)
 }
 
-fn collect_track_pbs(session: &sim::GameSession, persistence_enabled: bool) -> Vec<Option<f32>> {
+fn collect_track_pbs(
+    session: &sim::GameSession,
+    car_id: CarModelId,
+    persistence_enabled: bool,
+) -> Vec<Option<f32>> {
     TrackId::ALL
         .iter()
         .map(|id| {
             if id.id() == session.track.id {
                 session.best_lap_time()
             } else if persistence_enabled {
-                persistence::load_best_ghost(id.id()).map(|g| g.lap_time)
+                persistence::load_best_ghost(id.id(), car_id).map(|g| g.lap_time)
             } else {
                 None
             }
@@ -237,7 +241,7 @@ fn enter_paused_system(
     menu_state.selected = PauseMenuItem::Resume;
     menu_state.selected_track_index = current_track_index(&session.0.track.id);
     menu_state.selected_car_index = current_car_index(active_car);
-    menu_state.track_pbs = collect_track_pbs(&session.0, persist);
+    menu_state.track_pbs = collect_track_pbs(&session.0, active_car, persist);
     menu_state.web_close_attempted = false;
     for mut vis in &mut countdown_overlay {
         *vis = Visibility::Hidden;
