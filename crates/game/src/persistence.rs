@@ -221,15 +221,31 @@ pub fn save_last_track(track_id: TrackId) {
     }
 }
 
+/// Loads the last selected car model from `path`, defaulting to [`CarModelId::ElenaGt3Cup`].
+#[cfg(not(target_arch = "wasm32"))]
+fn load_last_car_from_path(path: &std::path::Path) -> CarModelId {
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return CarModelId::ElenaGt3Cup;
+    };
+    parse_last_car(&raw)
+}
+
+/// Persists the last selected car model identifier to `path`.
+#[cfg(not(target_arch = "wasm32"))]
+fn save_last_car_to_path(path: &std::path::Path, car_id: CarModelId) {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(path, car_id.id_str());
+}
+
 /// Loads the last selected car model, defaulting to [`CarModelId::ElenaGt3Cup`].
 pub fn load_last_car() -> CarModelId {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let path = native_storage_path("last_car.txt");
-        let Ok(raw) = std::fs::read_to_string(path) else {
-            return CarModelId::ElenaGt3Cup;
-        };
-        parse_last_car(&raw)
+        load_last_car_from_path(&native_storage_path("last_car.txt"))
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -251,13 +267,7 @@ pub fn load_last_car() -> CarModelId {
 pub fn save_last_car(car_id: CarModelId) {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let path = native_storage_path("last_car.txt");
-        if let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let _ = std::fs::write(path, car_id.id_str());
+        save_last_car_to_path(&native_storage_path("last_car.txt"), car_id);
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -366,6 +376,23 @@ mod tests {
         }
         let loaded_primary = load_ghost_from_paths(&primary, Some(&legacy));
         assert_eq!(loaded_primary.as_ref().map(|g| g.lap_time), Some(46.2));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn last_car_file_roundtrip_and_fallback() {
+        let dir = std::env::temp_dir().join(format!("gt3_last_car_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("nested/last_car.txt");
+
+        assert_eq!(load_last_car_from_path(&path), CarModelId::ElenaGt3Cup);
+
+        save_last_car_to_path(&path, CarModelId::BrennerGt3Cup);
+        assert_eq!(load_last_car_from_path(&path), CarModelId::BrennerGt3Cup);
+
+        let _ = std::fs::write(&path, "invalid_model_id");
+        assert_eq!(load_last_car_from_path(&path), CarModelId::ElenaGt3Cup);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
