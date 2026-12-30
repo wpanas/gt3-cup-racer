@@ -488,6 +488,7 @@ fn handle_pending_track_switch_system(
     mut pending: ResMut<PendingTrackSwitch>,
     mut pending_car: ResMut<PendingCarSwitch>,
     persistence_enabled: Res<TrackPersistenceEnabled>,
+    car_design: Res<car_mesh::CarDesignHotReload>,
     mut session: ResMut<SimSessionResource>,
     mut active_atmosphere: ResMut<crate::atmosphere::ActiveAtmosphere>,
     mut clear_color: ResMut<ClearColor>,
@@ -532,7 +533,7 @@ fn handle_pending_track_switch_system(
     ambient_light.color = new_profile.ambient_color;
     ambient_light.brightness = new_profile.ambient_brightness();
     let best_ghost = if persistence_enabled.0 {
-        crate::persistence::load_best_ghost(track_id.id())
+        crate::persistence::load_best_ghost(track_id.id(), car_design.design.model)
     } else {
         None
     };

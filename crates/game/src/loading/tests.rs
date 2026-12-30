@@ -132,18 +132,20 @@ fn switching_cars_loads_assets_and_respawns_without_duplicates() {
         car_mesh::CarModelId::ElenaGt3Cup
     );
 
-    app.world_mut().resource_mut::<SimSessionResource>().0.step(
-        sim::CarInput {
-            throttle: 1.0,
-            brake: 0.0,
-            steer: 0.0,
-        },
-        0.5,
-    );
-    assert_eq!(
-        app.world().resource::<SimSessionResource>().0.run_state,
-        sim::RunState::RunUp
-    );
+    {
+        let mut session = app.world_mut().resource_mut::<SimSessionResource>();
+        session.0.best_ghost = Some(sim::GhostRecording::new("stuttgart_cup_ring"));
+        session.0.last_lap_time = Some(47.0);
+        session.0.step(
+            sim::CarInput {
+                throttle: 1.0,
+                brake: 0.0,
+                steer: 0.0,
+            },
+            0.5,
+        );
+        assert_eq!(session.0.run_state, sim::RunState::RunUp);
+    }
 
     app.world_mut().resource_mut::<PendingCarSwitch>().0 =
         Some(car_mesh::CarModelId::BrennerGt3Cup);
@@ -166,6 +168,8 @@ fn switching_cars_loads_assets_and_respawns_without_duplicates() {
     let session_after = &app.world().resource::<SimSessionResource>().0;
     assert_eq!(session_after.run_state, sim::RunState::Ready);
     assert!((session_after.lap_time).abs() < 1e-6);
+    assert!(session_after.best_ghost.is_none());
+    assert!(session_after.last_lap_time.is_none());
     let expected_pos = session_after.car.pos;
     let w = app.world_mut();
     assert_eq!(count_with::<car_mesh::PlayerCarRoot>(w), 1);

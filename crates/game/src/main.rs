@@ -16,12 +16,18 @@ use sim::{CarInput, GameSession, SessionEvent, Track};
 
 fn main() {
     let bench_cfg = game::perf::web_bench::read_browser_bench_config();
+    let saved_car = if bench_cfg.is_some() {
+        None
+    } else {
+        Some(persistence::load_last_car())
+    };
     let session = if let Some(ref cfg) = bench_cfg {
         game::perf::web_bench::build_bench_session(cfg.track)
     } else {
         let track_id = persistence::load_last_track();
         let track = Track::by_id(track_id);
-        let best_ghost = persistence::load_best_ghost(track_id.id());
+        let car_id = saved_car.unwrap_or_default();
+        let best_ghost = persistence::load_best_ghost(track_id.id(), car_id);
         GameSession::new(track, best_ghost)
     };
 
@@ -37,8 +43,7 @@ fn main() {
                 brightness: profile.ambient_brightness(),
                 ..default()
             });
-    } else {
-        let saved_car = persistence::load_last_car();
+    } else if let Some(saved_car) = saved_car {
         app.world_mut()
             .resource_mut::<game::car_mesh::CarDesignHotReload>()
             .design
@@ -170,6 +175,7 @@ fn step_simulation(
     time: Res<Time<Fixed>>,
     mut session: ResMut<SimSessionResource>,
     mut visual: ResMut<VisualSyncState>,
+    car_design: Res<game::car_mesh::CarDesignHotReload>,
     audio_ctrl: Res<audio::AudioControl>,
     mut shake: ResMut<ImpactShake>,
     mut sparks: ResMut<effects::SparkPool>,
@@ -197,13 +203,14 @@ fn step_simulation(
     match event {
         Some(SessionEvent::NewBestLap(_)) => {
             audio_ctrl.trigger_lap_complete(true);
+            let car_id = car_design.design.model;
             if pb_save_allowed {
                 if let Some(ref ghost) = session.0.best_ghost {
-                    persistence::save_best_ghost(ghost);
+                    persistence::save_best_ghost(ghost, car_id);
                 }
             } else {
                 // Non-stock dev preset laps must not overwrite the player's real PB ghost.
-                session.0.best_ghost = persistence::load_best_ghost(&session.0.track.id);
+                session.0.best_ghost = persistence::load_best_ghost(&session.0.track.id, car_id);
             }
             #[cfg(feature = "dev-tools")]
             dev_presets.on_lap_reset();

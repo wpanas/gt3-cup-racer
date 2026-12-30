@@ -305,6 +305,12 @@ pub fn handle_pending_car_switch_system(
     if persistence_enabled.0 {
         crate::persistence::save_last_car(target_model);
     }
+    session.0.best_ghost = if persistence_enabled.0 {
+        crate::persistence::load_best_ghost(&session.0.track.id, target_model)
+    } else {
+        None
+    };
+    session.0.last_lap_time = None;
     session.0.restart();
     if let Some(ref mut pr) = pending_restart {
         pr.0 = true;

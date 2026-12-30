@@ -13,23 +13,37 @@ const WEB_LAST_TRACK_KEY: &str = "gt_cup_last_track_v1";
 const WEB_LAST_CAR_KEY: &str = "gt_cup_last_car_v1";
 
 #[cfg(any(not(target_arch = "wasm32"), test))]
-fn ghost_filename(track_id: &str) -> String {
-    format!("ghost_best_{track_id}.json")
+fn ghost_filename(track_id: &str, car_id: CarModelId) -> String {
+    format!("ghost_best_{track_id}_{}.json", car_id.id_str())
 }
 
 #[cfg(any(not(target_arch = "wasm32"), test))]
-fn legacy_ghost_filename_for(track_id: &str) -> Option<&'static str> {
-    (track_id == TrackId::StuttgartCupRing.id()).then_some("ghost_best.json")
+fn legacy_ghost_filenames_for(track_id: &str, car_id: CarModelId) -> Vec<String> {
+    if car_id != CarModelId::ElenaGt3Cup {
+        return Vec::new();
+    }
+    let mut files = vec![format!("ghost_best_{track_id}.json")];
+    if track_id == TrackId::StuttgartCupRing.id() {
+        files.push("ghost_best.json".to_string());
+    }
+    files
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
-fn web_ghost_key(track_id: &str) -> String {
-    format!("gt_cup_best_ghost_v2_{track_id}")
+fn web_ghost_key(track_id: &str, car_id: CarModelId) -> String {
+    format!("gt_cup_best_ghost_v3_{track_id}_{}", car_id.id_str())
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
-fn legacy_web_ghost_key_for(track_id: &str) -> Option<&'static str> {
-    (track_id == TrackId::StuttgartCupRing.id()).then_some(LEGACY_WEB_STORAGE_KEY_V2)
+fn legacy_web_ghost_keys_for(track_id: &str, car_id: CarModelId) -> Vec<String> {
+    if car_id != CarModelId::ElenaGt3Cup {
+        return Vec::new();
+    }
+    let mut keys = vec![format!("gt_cup_best_ghost_v2_{track_id}")];
+    if track_id == TrackId::StuttgartCupRing.id() {
+        keys.push(LEGACY_WEB_STORAGE_KEY_V2.to_string());
+    }
+    keys
 }
 
 fn parse_last_track(raw: &str) -> TrackId {
@@ -100,12 +114,17 @@ fn load_ghost_file(path: &std::path::Path) -> Option<GhostRecording> {
 #[cfg(not(target_arch = "wasm32"))]
 fn load_ghost_from_paths(
     primary: &std::path::Path,
-    legacy: Option<&std::path::Path>,
+    fallbacks: &[std::path::PathBuf],
 ) -> Option<GhostRecording> {
     if primary.exists() {
         return load_ghost_file(primary);
     }
-    legacy.and_then(load_ghost_file)
+    for path in fallbacks {
+        if let Some(ghost) = load_ghost_file(path) {
+            return Some(ghost);
+        }
+    }
+    None
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -122,13 +141,16 @@ fn load_ghost_from_web_key(storage: &web_sys::Storage, key: &str) -> Option<Ghos
     Some(ghost)
 }
 
-/// Loads the best ghost recording for `track_id`, falling back to legacy storage for Stuttgart.
-pub fn load_best_ghost(track_id: &str) -> Option<GhostRecording> {
+/// Loads the best ghost recording for `(track_id, car_id)`, falling back to legacy storage for `ElenaGt3Cup`.
+pub fn load_best_ghost(track_id: &str, car_id: CarModelId) -> Option<GhostRecording> {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let primary = native_storage_path(&ghost_filename(track_id));
-        let legacy = legacy_ghost_filename_for(track_id).map(native_storage_path);
-        load_ghost_from_paths(&primary, legacy.as_deref())
+        let primary = native_storage_path(&ghost_filename(track_id, car_id));
+        let fallbacks: Vec<std::path::PathBuf> = legacy_ghost_filenames_for(track_id, car_id)
+            .into_iter()
+            .map(|name| native_storage_path(&name))
+            .collect();
+        load_ghost_from_paths(&primary, &fallbacks)
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -136,24 +158,28 @@ pub fn load_best_ghost(track_id: &str) -> Option<GhostRecording> {
         let window = web_sys::window()?;
         let storage = window.local_storage().ok()??;
         let _ = storage.remove_item(LEGACY_WEB_STORAGE_KEY_V1);
-        let primary_key = web_ghost_key(track_id);
+        let primary_key = web_ghost_key(track_id, car_id);
         if let Some(ghost) = load_ghost_from_web_key(&storage, &primary_key) {
             return Some(ghost);
         }
-        let legacy_key = legacy_web_ghost_key_for(track_id)?;
-        load_ghost_from_web_key(&storage, legacy_key)
+        for legacy_key in legacy_web_ghost_keys_for(track_id, car_id) {
+            if let Some(ghost) = load_ghost_from_web_key(&storage, &legacy_key) {
+                return Some(ghost);
+            }
+        }
+        None
     }
 }
 
-/// Persists the best ghost recording under its circuit-specific key/file.
-pub fn save_best_ghost(ghost: &GhostRecording) {
+/// Persists the best ghost recording under its circuit- and car-specific key/file.
+pub fn save_best_ghost(ghost: &GhostRecording, car_id: CarModelId) {
     let Ok(json) = ghost.to_json() else {
         return;
     };
 
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let path = native_storage_path(&ghost_filename(&ghost.track_id));
+        let path = native_storage_path(&ghost_filename(&ghost.track_id, car_id));
         if let Some(parent) = path.parent()
             && !parent.as_os_str().is_empty()
         {
@@ -167,7 +193,7 @@ pub fn save_best_ghost(ghost: &GhostRecording) {
         if let Some(window) = web_sys::window()
             && let Ok(Some(storage)) = window.local_storage()
         {
-            let _ = storage.set_item(&web_ghost_key(&ghost.track_id), &json);
+            let _ = storage.set_item(&web_ghost_key(&ghost.track_id, car_id), &json);
         }
     }
 }
@@ -310,26 +336,49 @@ mod tests {
     #[test]
     fn filename_and_web_key_resolution_match_spec() {
         assert_eq!(
-            ghost_filename("stuttgart_cup_ring"),
-            "ghost_best_stuttgart_cup_ring.json"
+            ghost_filename("stuttgart_cup_ring", CarModelId::ElenaGt3Cup),
+            "ghost_best_stuttgart_cup_ring_elena_gt3_cup.json"
         );
-        assert_eq!(ghost_filename("zandvoort"), "ghost_best_zandvoort.json");
         assert_eq!(
-            legacy_ghost_filename_for("stuttgart_cup_ring"),
-            Some("ghost_best.json")
+            ghost_filename("zandvoort", CarModelId::BrennerGt3Cup),
+            "ghost_best_zandvoort_brenner_gt3_cup.json"
         );
-        assert_eq!(legacy_ghost_filename_for("zandvoort"), None);
+        assert_eq!(
+            legacy_ghost_filenames_for("stuttgart_cup_ring", CarModelId::ElenaGt3Cup),
+            vec!["ghost_best_stuttgart_cup_ring.json", "ghost_best.json"]
+        );
+        assert_eq!(
+            legacy_ghost_filenames_for("zandvoort", CarModelId::ElenaGt3Cup),
+            vec!["ghost_best_zandvoort.json"]
+        );
+        assert_eq!(
+            legacy_ghost_filenames_for("stuttgart_cup_ring", CarModelId::BrennerGt3Cup),
+            Vec::<String>::new()
+        );
 
         assert_eq!(
-            web_ghost_key("stuttgart_cup_ring"),
-            "gt_cup_best_ghost_v2_stuttgart_cup_ring"
+            web_ghost_key("stuttgart_cup_ring", CarModelId::ElenaGt3Cup),
+            "gt_cup_best_ghost_v3_stuttgart_cup_ring_elena_gt3_cup"
         );
-        assert_eq!(web_ghost_key("zandvoort"), "gt_cup_best_ghost_v2_zandvoort");
         assert_eq!(
-            legacy_web_ghost_key_for("stuttgart_cup_ring"),
-            Some(LEGACY_WEB_STORAGE_KEY_V2)
+            web_ghost_key("zandvoort", CarModelId::BrennerGt3Cup),
+            "gt_cup_best_ghost_v3_zandvoort_brenner_gt3_cup"
         );
-        assert_eq!(legacy_web_ghost_key_for("zandvoort"), None);
+        assert_eq!(
+            legacy_web_ghost_keys_for("stuttgart_cup_ring", CarModelId::ElenaGt3Cup),
+            vec![
+                "gt_cup_best_ghost_v2_stuttgart_cup_ring",
+                LEGACY_WEB_STORAGE_KEY_V2
+            ]
+        );
+        assert_eq!(
+            legacy_web_ghost_keys_for("zandvoort", CarModelId::ElenaGt3Cup),
+            vec!["gt_cup_best_ghost_v2_zandvoort"]
+        );
+        assert_eq!(
+            legacy_web_ghost_keys_for("stuttgart_cup_ring", CarModelId::BrennerGt3Cup),
+            Vec::<String>::new()
+        );
         assert_eq!(LEGACY_WEB_STORAGE_KEY_V1, "gt_cup_best_ghost_v1");
         assert_eq!(WEB_LAST_TRACK_KEY, "gt_cup_last_track_v1");
         assert_eq!(WEB_LAST_CAR_KEY, "gt_cup_last_car_v1");
@@ -360,21 +409,33 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).ok();
 
-        let primary = dir.join("ghost_best_stuttgart_cup_ring.json");
-        let legacy = dir.join("ghost_best.json");
+        let primary = dir.join("ghost_best_stuttgart_cup_ring_elena_gt3_cup.json");
+        let legacy_track = dir.join("ghost_best_stuttgart_cup_ring.json");
+        let legacy_root = dir.join("ghost_best.json");
 
         let legacy_ghost = sample_ghost("stuttgart_cup_ring", 48.5);
         if let Ok(json) = legacy_ghost.to_json() {
-            let _ = std::fs::write(&legacy, json);
+            let _ = std::fs::write(&legacy_root, json);
         }
-        let loaded = load_ghost_from_paths(&primary, Some(&legacy));
+        let loaded = load_ghost_from_paths(&primary, &[legacy_track.clone(), legacy_root.clone()]);
         assert_eq!(loaded.as_ref().map(|g| g.lap_time), Some(48.5));
+
+        let brenner_primary = dir.join("ghost_best_stuttgart_cup_ring_brenner_gt3_cup.json");
+        assert!(load_ghost_from_paths(&brenner_primary, &[]).is_none());
+
+        let track_ghost = sample_ghost("stuttgart_cup_ring", 47.4);
+        if let Ok(json) = track_ghost.to_json() {
+            let _ = std::fs::write(&legacy_track, json);
+        }
+        let loaded_track =
+            load_ghost_from_paths(&primary, &[legacy_track.clone(), legacy_root.clone()]);
+        assert_eq!(loaded_track.as_ref().map(|g| g.lap_time), Some(47.4));
 
         let primary_ghost = sample_ghost("stuttgart_cup_ring", 46.2);
         if let Ok(json) = primary_ghost.to_json() {
             let _ = std::fs::write(&primary, json);
         }
-        let loaded_primary = load_ghost_from_paths(&primary, Some(&legacy));
+        let loaded_primary = load_ghost_from_paths(&primary, &[legacy_track, legacy_root]);
         assert_eq!(loaded_primary.as_ref().map(|g| g.lap_time), Some(46.2));
 
         let _ = std::fs::remove_dir_all(&dir);
