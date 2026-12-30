@@ -4,6 +4,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use std::path::PathBuf;
 
 use bevy::prelude::Vec3;
+use game::car_mesh::CarModelId;
 use sim::TrackId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,6 +125,7 @@ impl BrakeOverride {
 pub(crate) struct CliConfig {
     pub(crate) snapshot: bool,
     pub(crate) track_id: TrackId,
+    pub(crate) car_model: Option<CarModelId>,
     pub(crate) spec: Option<PathBuf>,
     pub(crate) angle: Option<StudioAngle>,
     pub(crate) brakes: BrakeOverride,
@@ -142,6 +144,7 @@ Interactive live-reloading car design studio & headless PNG contact-sheet render
 Options:
   --snapshot          Run headless PNG capture and exit (implied by --angle)
   --track <id>        Circuit id or name (default: stuttgart_cup_ring)
+  --car <id>          Car model id: elena_gt3_cup | brenner_gt3_cup
   --spec <path>       Load custom CarDesign JSON instead of assets/car_design.json
   --angle <name>      Single angle PNG: front34 | rear34 | side | front | rear | top
   --brakes <mode>     auto | on | off (default: auto; turns on for 'rear' angle)
@@ -163,6 +166,7 @@ pub(crate) fn parse_args_from(
     let mut cfg = CliConfig {
         snapshot: false,
         track_id: TrackId::StuttgartCupRing,
+        car_model: None,
         spec: None,
         angle: None,
         brakes: BrakeOverride::Auto,
@@ -187,6 +191,13 @@ pub(crate) fn parse_args_from(
                         TrackId::ALL_INCLUDING_TEST.iter().map(|t| t.id()).collect();
                     format!("Unknown --track '{v}'. Available: {}", available.join(", "))
                 })?;
+            }
+            "--car" => {
+                let v = iter.next().ok_or("Missing value for --car")?;
+                cfg.car_model = Some(CarModelId::parse(&v).ok_or_else(|| {
+                    let available: Vec<&str> = CarModelId::ALL.iter().map(|c| c.id_str()).collect();
+                    format!("Unknown --car '{v}'. Available: {}", available.join(", "))
+                })?);
             }
             "--spec" => {
                 let v = iter.next().ok_or("Missing value for --spec")?;

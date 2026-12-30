@@ -46,6 +46,10 @@ pub struct TrackPersistenceEnabled(pub bool);
 #[derive(Resource, Debug, Clone, Copy, Default)]
 pub struct PendingTrackSwitch(pub Option<sim::TrackId>);
 
+/// Pending car model switch requested by the pause menu, consumed by `LoadingPlugin`.
+#[derive(Resource, Debug, Clone, Copy, Default)]
+pub struct PendingCarSwitch(pub Option<car_mesh::CarModelId>);
+
 /// Pending session restart requested by the pause menu, consumed by the game loop.
 #[derive(Resource, Debug, Clone, Copy, Default)]
 pub struct PendingRestart(pub bool);
@@ -102,6 +106,7 @@ pub fn configure_scene_resources(
         .insert_resource(SimSessionResource(session))
         .insert_resource(TrackPersistenceEnabled::default())
         .insert_resource(PendingTrackSwitch::default())
+        .insert_resource(PendingCarSwitch::default())
         .insert_resource(PendingRestart::default())
         .insert_resource(camera::CameraPreset::default())
         .insert_resource(AutoChaseCamera(true))
@@ -210,6 +215,15 @@ fn add_sync_systems(app: &mut App, gate_on_playing: bool) {
                     .in_set(hud::HudSystems)
                     .run_if(in_state(loading::AppState::Playing)),
             ),
+        )
+        .add_systems(
+            PostUpdate,
+            (
+                car_mesh::sync_spawned_player_pose_system,
+                car_mesh::sync_spawned_ghost_pose_system,
+            )
+                .before(TransformSystems::Propagate)
+                .run_if(in_state(loading::AppState::Playing)),
         );
     } else {
         app.add_systems(

@@ -1,5 +1,6 @@
 //! Per-model car geometry builders and `CarModelId` dispatch.
 
+pub mod brenner_gt3_cup;
 pub mod elena_gt3_cup;
 
 use bevy::prelude::*;
@@ -74,6 +75,9 @@ pub struct CarModelBundle {
 pub fn build_car_model(asset: &CarGlbAsset, design: &CarDesign) -> Result<CarModelBundle, String> {
     match design.model {
         CarModelId::ElenaGt3Cup => elena_gt3_cup::build_elena_gt3_cup_from_asset(asset, design),
+        CarModelId::BrennerGt3Cup => {
+            brenner_gt3_cup::build_brenner_gt3_cup_from_asset(asset, design)
+        }
     }
 }
 
@@ -86,6 +90,9 @@ pub fn build_ghost_meshes_with_design(
     match design.model {
         CarModelId::ElenaGt3Cup => {
             elena_gt3_cup::build_elena_gt3_cup_ghost_from_asset(asset, meshes)
+        }
+        CarModelId::BrennerGt3Cup => {
+            brenner_gt3_cup::build_brenner_gt3_cup_ghost_from_asset(asset, meshes)
         }
     }
 }

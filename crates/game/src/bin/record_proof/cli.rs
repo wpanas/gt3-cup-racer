@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use game::camera::CameraPreset;
+use game::{camera::CameraPreset, car_mesh::CarModelId};
 use sim::{AtmospherePreset, CarParams, HandlingPresetCollection, TrackId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +18,7 @@ pub(crate) enum Scenario {
     Loading,
     Pause,
     PauseTracks,
+    PauseCars,
     Aerial,
 }
 
@@ -35,9 +36,10 @@ impl Scenario {
             "loading" => Ok(Self::Loading),
             "pause" => Ok(Self::Pause),
             "pause-tracks" => Ok(Self::PauseTracks),
+            "pause-cars" => Ok(Self::PauseCars),
             "aerial" => Ok(Self::Aerial),
             other => Err(format!(
-                "Unknown scenario '{other}'. Expected one of: race, oversteer, ghost-finish, showcase, wall-impact, off-track, curb-cut, debris, loading, pause, pause-tracks, aerial"
+                "Unknown scenario '{other}'. Expected one of: race, oversteer, ghost-finish, showcase, wall-impact, off-track, curb-cut, debris, loading, pause, pause-tracks, pause-cars, aerial"
             )),
         }
     }
@@ -55,6 +57,7 @@ impl Scenario {
             Self::Loading => "loading",
             Self::Pause => "pause",
             Self::PauseTracks => "pause-tracks",
+            Self::PauseCars => "pause-cars",
             Self::Aerial => "aerial",
         }
     }
@@ -64,6 +67,7 @@ impl Scenario {
 pub(crate) struct CliConfig {
     pub(crate) scenario: Scenario,
     pub(crate) track_id: TrackId,
+    pub(crate) car_model: CarModelId,
     pub(crate) atmosphere: AtmospherePreset,
     pub(crate) duration: f32,
     pub(crate) skip: f32,
@@ -88,8 +92,9 @@ fn print_help() {
 Headless max-720p video proof recorder for GT3 Cup Racer.
 
 Options:
-  --scenario <name>   race | oversteer | ghost-finish | showcase | wall-impact | off-track | curb-cut | debris | loading | pause | pause-tracks | aerial (default: race)
+  --scenario <name>   race | oversteer | ghost-finish | showcase | wall-impact | off-track | curb-cut | debris | loading | pause | pause-tracks | pause-cars | aerial (default: race)
   --track <id>        Circuit id or name (default: stuttgart_cup_ring)
+  --car <id>          Car model id: elena_gt3_cup | brenner_gt3_cup (default: elena_gt3_cup)
   --atmosphere <id>   night_rain | golden_morning | test_neutral (default: track default)
   --duration <secs>   Capture duration in seconds, 0.1..=180 (default: 10.0)
   --skip <secs>       Fast-forward simulation seconds before recording (default: 0.0)
@@ -110,6 +115,7 @@ Options:
 struct RawArgs {
     scenario: Scenario,
     track_id: TrackId,
+    car_model: CarModelId,
     atmosphere: Option<AtmospherePreset>,
     duration: f32,
     skip: f32,
@@ -130,6 +136,7 @@ impl Default for RawArgs {
         Self {
             scenario: Scenario::Race,
             track_id: TrackId::StuttgartCupRing,
+            car_model: CarModelId::default(),
             atmosphere: None,
             duration: 10.0,
             skip: 0.0,
@@ -187,6 +194,13 @@ impl RawArgs {
                         "Unknown --track '{val}'. Available: {}",
                         available.join(", ")
                     )
+                })?;
+            }
+            "--car" => {
+                let val = next_arg_value(iter, flag)?;
+                self.car_model = CarModelId::parse(&val).ok_or_else(|| {
+                    let available: Vec<&str> = CarModelId::ALL.iter().map(|c| c.id_str()).collect();
+                    format!("Unknown --car '{val}'. Available: {}", available.join(", "))
                 })?;
             }
             "--atmosphere" => {
@@ -285,6 +299,7 @@ where
     Ok(Some(CliConfig {
         scenario: raw.scenario,
         track_id: raw.track_id,
+        car_model: raw.car_model,
         atmosphere,
         duration: raw.duration,
         skip: raw.skip,

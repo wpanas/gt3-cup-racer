@@ -136,6 +136,42 @@ pub fn sync_ghost_car(
     }
 }
 
+/// Aligns a newly spawned player car to the current car pose while paused or in countdown.
+pub fn sync_spawned_player_pose_system(
+    session: Res<crate::SimSessionResource>,
+    visual: Res<crate::VisualSyncState>,
+    added_player: Query<(), Added<PlayerCarRoot>>,
+    player_queries: ParamSet<(
+        Query<(&mut Transform, &mut BrakeLightMaterial), With<PlayerCarRoot>>,
+        Query<&mut Transform, With<CarBodyTilt>>,
+        Query<(&mut Transform, &FrontWheelPivot)>,
+        Query<(&mut Transform, &mut WheelSpin)>,
+        Query<&mut PointLight, With<BrakeGlowLight>>,
+        Query<(&mut Transform, &mut Visibility), With<BrakeGlowDecal>>,
+        Query<&mut Transform, With<ExhaustFlame>>,
+    )>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    if !added_player.is_empty() {
+        let car = visual.display_car.as_ref().unwrap_or(&session.0.car);
+        sync_player_car(car, 0.0, player_queries, &mut materials);
+    }
+}
+
+/// Aligns a newly spawned ghost car to the current ghost pose while paused or in countdown.
+pub fn sync_spawned_ghost_pose_system(
+    session: Res<crate::SimSessionResource>,
+    added_ghost: Query<(), Added<GhostCarRoot>>,
+    ghost_queries: ParamSet<(
+        Query<(&mut Transform, &mut Visibility), With<GhostCarRoot>>,
+        Query<&mut Transform, With<GhostCarTilt>>,
+    )>,
+) {
+    if !added_ghost.is_empty() {
+        sync_ghost_car(session.0.ghost_pose(), ghost_queries);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::ghost::spawn_ghost_car;

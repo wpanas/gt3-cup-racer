@@ -19,45 +19,20 @@ fn opt_mesh(asset: &CarGlbAsset, name: &str) -> Option<Handle<Mesh>> {
     asset.meshes.get(name).cloned()
 }
 
-/// Builds the complete `ElenaGt3Cup` mesh bundle and layout metadata from a loaded `CarGlbAsset`.
-///
-/// # Errors
-/// Returns an error if any required car mesh is missing from `asset`.
-pub fn build_elena_gt3_cup_from_asset(
+pub(super) fn resolve_headlight_anchor(asset: &CarGlbAsset, design: &CarDesign) -> (f32, f32) {
+    let anchors = &asset.anchors;
+    match (anchors.get("light_front_L"), anchors.get("light_front_R")) {
+        (Some(l), Some(r)) => (f32::midpoint(l.y, r.y), f32::midpoint(l.z.abs(), r.z.abs())),
+        (Some(p), None) | (None, Some(p)) => (p.y, p.z.abs()),
+        (None, None) => (0.57, design.lights.headlight_z),
+    }
+}
+
+pub(super) fn assemble_glb_car_bundle(
     asset: &CarGlbAsset,
     design: &CarDesign,
+    layout: CarModelLayout,
 ) -> Result<CarModelBundle, String> {
-    let anchors = &asset.anchors;
-
-    let (headlight_origin_y, headlight_z) =
-        match (anchors.get("light_front_L"), anchors.get("light_front_R")) {
-            (Some(l), Some(r)) => (f32::midpoint(l.y, r.y), f32::midpoint(l.z.abs(), r.z.abs())),
-            (Some(p), None) | (None, Some(p)) => (p.y, p.z.abs()),
-            (None, None) => (0.57, design.lights.headlight_z),
-        };
-    let headlight_origin_x = anchors
-        .get("light_front_L")
-        .map_or(2.18, |p| (p.x + 0.42).max(2.18));
-    let brake_light_x = anchors
-        .get("light_rear_spoiler")
-        .or_else(|| anchors.get("light_rear_L"))
-        .map_or(-2.42, |p| (p.x - 0.26).min(-2.42));
-    let layout = CarModelLayout {
-        wheel_radius: 0.34,
-        wheel_center_y: 0.342,
-        front_half_track: 0.786,
-        rear_half_track: 0.795,
-        brake_decal_x: -3.55,
-        brake_light_x,
-        headlight_origin_x,
-        headlight_origin_y,
-        headlight_z,
-        exhaust_flame_x: -2.12,
-        exhaust_flame_y: 0.21,
-        exhaust_flame_z_offsets: vec![-0.44, 0.44],
-        calipers_enabled: false,
-    };
-
     let body_meshes = CarBodyMeshes {
         body_shell: take_required_mesh(asset, "body_shell")?,
         underbody: opt_mesh(asset, "underbody"),
@@ -111,6 +86,42 @@ pub fn build_elena_gt3_cup_from_asset(
         body: body_meshes,
         wheels: wheel_meshes,
     })
+}
+
+/// Builds the complete `ElenaGt3Cup` mesh bundle and layout metadata from a loaded `CarGlbAsset`.
+///
+/// # Errors
+/// Returns an error if any required car mesh is missing from `asset`.
+pub fn build_elena_gt3_cup_from_asset(
+    asset: &CarGlbAsset,
+    design: &CarDesign,
+) -> Result<CarModelBundle, String> {
+    let anchors = &asset.anchors;
+    let (headlight_origin_y, headlight_z) = resolve_headlight_anchor(asset, design);
+    let headlight_origin_x = anchors
+        .get("light_front_L")
+        .map_or(2.18, |p| (p.x + 0.42).max(2.18));
+    let brake_light_x = anchors
+        .get("light_rear_spoiler")
+        .or_else(|| anchors.get("light_rear_L"))
+        .map_or(-2.42, |p| (p.x - 0.26).min(-2.42));
+    let layout = CarModelLayout {
+        wheel_radius: 0.34,
+        wheel_center_y: 0.342,
+        front_half_track: 0.786,
+        rear_half_track: 0.795,
+        brake_decal_x: -3.55,
+        brake_light_x,
+        headlight_origin_x,
+        headlight_origin_y,
+        headlight_z,
+        exhaust_flame_x: -2.12,
+        exhaust_flame_y: 0.21,
+        exhaust_flame_z_offsets: vec![-0.44, 0.44],
+        calipers_enabled: false,
+    };
+
+    assemble_glb_car_bundle(asset, design, layout)
 }
 
 /// Builds the outer hologram mesh handles for the `ElenaGt3Cup` ghost car from `CarGlbAsset`.

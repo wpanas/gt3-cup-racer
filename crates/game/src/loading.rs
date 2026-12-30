@@ -5,9 +5,10 @@ use bevy::prelude::*;
 #[cfg(feature = "dev-tools")]
 use crate::dev_presets;
 use crate::{
-    OffscreenRenderTarget, PendingTrackSwitch, SimSessionResource, TrackPersistenceEnabled,
-    TrackSceneEntity, VisualSyncState, camera, car_mesh, coastal_sea, effects, hud,
-    pause::PauseState, props, spawn_lighting_and_camera, track_mesh, volumetric_beam, wet_asphalt,
+    OffscreenRenderTarget, PendingCarSwitch, PendingTrackSwitch, SimSessionResource,
+    TrackPersistenceEnabled, TrackSceneEntity, VisualSyncState, camera, car_mesh, coastal_sea,
+    effects, hud, pause::PauseState, props, spawn_lighting_and_camera, track_mesh, volumetric_beam,
+    wet_asphalt,
 };
 
 const MIN_LOADING_SECS: f32 = 0.6;
@@ -100,6 +101,9 @@ impl Plugin for LoadingPlugin {
                 (
                     handle_pending_track_switch_system
                         .run_if(|pending: Res<PendingTrackSwitch>| pending.0.is_some()),
+                    car_mesh::handle_pending_car_switch_system
+                        .run_if(in_state(AppState::Playing))
+                        .run_if(|pending: Res<PendingCarSwitch>| pending.0.is_some()),
                     fade_out_loading_screen.run_if(resource_exists::<LoadingFadeOut>),
                 ),
             );
@@ -482,6 +486,7 @@ fn dismiss_web_loading_overlay() {}
 fn handle_pending_track_switch_system(
     mut commands: Commands,
     mut pending: ResMut<PendingTrackSwitch>,
+    mut pending_car: ResMut<PendingCarSwitch>,
     persistence_enabled: Res<TrackPersistenceEnabled>,
     mut session: ResMut<SimSessionResource>,
     mut active_atmosphere: ResMut<crate::atmosphere::ActiveAtmosphere>,
@@ -497,6 +502,7 @@ fn handle_pending_track_switch_system(
     let Some(track_id) = pending.0.take() else {
         return;
     };
+    pending_car.0 = None;
 
     for entity in &scene_entities {
         commands.entity(entity).despawn();

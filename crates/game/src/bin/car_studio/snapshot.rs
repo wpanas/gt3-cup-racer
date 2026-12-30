@@ -284,6 +284,7 @@ mod tests {
         CliConfig {
             snapshot: true,
             track_id: sim::TrackId::StuttgartCupRing,
+            car_model: None,
             spec: None,
             angle: None,
             brakes: BrakeOverride::Auto,

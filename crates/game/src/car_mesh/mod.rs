@@ -9,4 +9,5 @@ pub use assets::{
     CarAssetPlugin, CarGlbAsset, CarModelAssets, LoadedCarAssets, configured_asset_plugin,
     resolve_assets_dir,
 };
+pub use design::CarModelId;
 pub use runtime::*;

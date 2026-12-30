@@ -1,5 +1,6 @@
 //! Native file and browser `localStorage` persistence for best ghost laps and last track.
 
+use crate::car_mesh::CarModelId;
 use sim::{GhostRecording, TrackId};
 
 #[cfg(any(target_arch = "wasm32", test))]
@@ -8,6 +9,8 @@ const LEGACY_WEB_STORAGE_KEY_V1: &str = "gt_cup_best_ghost_v1";
 const LEGACY_WEB_STORAGE_KEY_V2: &str = "gt_cup_best_ghost_v2";
 #[cfg(any(target_arch = "wasm32", test))]
 const WEB_LAST_TRACK_KEY: &str = "gt_cup_last_track_v1";
+#[cfg(any(target_arch = "wasm32", test))]
+const WEB_LAST_CAR_KEY: &str = "gt_cup_last_car_v1";
 
 #[cfg(any(not(target_arch = "wasm32"), test))]
 fn ghost_filename(track_id: &str) -> String {
@@ -31,6 +34,10 @@ fn legacy_web_ghost_key_for(track_id: &str) -> Option<&'static str> {
 
 fn parse_last_track(raw: &str) -> TrackId {
     TrackId::parse(raw.trim()).unwrap_or(TrackId::StuttgartCupRing)
+}
+
+fn parse_last_car(raw: &str) -> CarModelId {
+    CarModelId::parse(raw.trim()).unwrap_or(CarModelId::ElenaGt3Cup)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -214,6 +221,55 @@ pub fn save_last_track(track_id: TrackId) {
     }
 }
 
+/// Loads the last selected car model, defaulting to [`CarModelId::ElenaGt3Cup`].
+pub fn load_last_car() -> CarModelId {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let path = native_storage_path("last_car.txt");
+        let Ok(raw) = std::fs::read_to_string(path) else {
+            return CarModelId::ElenaGt3Cup;
+        };
+        parse_last_car(&raw)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        let Some(window) = web_sys::window() else {
+            return CarModelId::ElenaGt3Cup;
+        };
+        let Ok(Some(storage)) = window.local_storage() else {
+            return CarModelId::ElenaGt3Cup;
+        };
+        let Ok(Some(raw)) = storage.get_item(WEB_LAST_CAR_KEY) else {
+            return CarModelId::ElenaGt3Cup;
+        };
+        parse_last_car(&raw)
+    }
+}
+
+/// Persists the last selected car model identifier.
+pub fn save_last_car(car_id: CarModelId) {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let path = native_storage_path("last_car.txt");
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(path, car_id.id_str());
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        if let Some(window) = web_sys::window()
+            && let Ok(Some(storage)) = window.local_storage()
+        {
+            let _ = storage.set_item(WEB_LAST_CAR_KEY, car_id.id_str());
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -266,10 +322,11 @@ mod tests {
         assert_eq!(legacy_web_ghost_key_for("zandvoort"), None);
         assert_eq!(LEGACY_WEB_STORAGE_KEY_V1, "gt_cup_best_ghost_v1");
         assert_eq!(WEB_LAST_TRACK_KEY, "gt_cup_last_track_v1");
+        assert_eq!(WEB_LAST_CAR_KEY, "gt_cup_last_car_v1");
     }
 
     #[test]
-    fn parse_last_track_handles_valid_and_invalid_inputs() {
+    fn parse_last_track_and_car_handle_valid_and_invalid_inputs() {
         assert_eq!(
             parse_last_track("stuttgart_cup_ring\n"),
             TrackId::StuttgartCupRing
@@ -277,6 +334,14 @@ mod tests {
         assert_eq!(parse_last_track("zandvoort "), TrackId::Zandvoort);
         assert_eq!(parse_last_track("unknown_track"), TrackId::StuttgartCupRing);
         assert_eq!(parse_last_track(""), TrackId::StuttgartCupRing);
+
+        assert_eq!(parse_last_car("elena_gt3_cup\n"), CarModelId::ElenaGt3Cup);
+        assert_eq!(
+            parse_last_car("brenner_gt3_cup "),
+            CarModelId::BrennerGt3Cup
+        );
+        assert_eq!(parse_last_car("unknown_car"), CarModelId::ElenaGt3Cup);
+        assert_eq!(parse_last_car(""), CarModelId::ElenaGt3Cup);
     }
 
     #[test]

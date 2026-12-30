@@ -37,13 +37,23 @@ fn build_loading_test_app() -> App {
     .insert_resource(GlobalAmbientLight::default())
     .insert_resource(TrackPersistenceEnabled(false))
     .insert_resource(PendingTrackSwitch::default())
+    .insert_resource(PendingCarSwitch::default())
     .insert_resource(camera::CameraPreset::default())
     .insert_resource(camera::ImpactShake::default())
     .insert_resource(VisualSyncState::default())
     .insert_resource(car_mesh::CarDesignHotReload::default_watch())
     .init_state::<AppState>()
     .init_state::<PauseState>()
-    .add_plugins((effects::EffectsPlugin, LoadingPlugin));
+    .add_plugins((effects::EffectsPlugin, LoadingPlugin))
+    .add_systems(
+        PostUpdate,
+        (
+            car_mesh::sync_spawned_player_pose_system,
+            car_mesh::sync_spawned_ghost_pose_system,
+        )
+            .before(TransformSystems::Propagate)
+            .run_if(in_state(AppState::Playing)),
+    );
     app
 }
 
@@ -107,4 +117,62 @@ fn switching_tracks_tears_down_scene_and_rebuilds_without_duplicates() {
 
     switch_track_and_run_until_playing(&mut app, TrackId::StuttgartCupRing);
     assert_active_scene(&mut app, "stuttgart_cup_ring", AtmospherePreset::NightRain);
+}
+
+#[test]
+fn switching_cars_loads_assets_and_respawns_without_duplicates() {
+    let mut app = build_loading_test_app();
+    run_until_playing(&mut app);
+    assert_eq!(
+        app.world()
+            .resource::<car_mesh::CarDesignHotReload>()
+            .design
+            .model,
+        car_mesh::CarModelId::ElenaGt3Cup
+    );
+
+    app.world_mut().resource_mut::<PendingCarSwitch>().0 =
+        Some(car_mesh::CarModelId::BrennerGt3Cup);
+    for _ in 0..1000 {
+        app.update();
+        if app.world().resource::<PendingCarSwitch>().0.is_none() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(app.world().resource::<PendingCarSwitch>().0, None);
+    assert_eq!(
+        app.world()
+            .resource::<car_mesh::CarDesignHotReload>()
+            .design
+            .model,
+        car_mesh::CarModelId::BrennerGt3Cup
+    );
+    let expected_pos = app.world().resource::<SimSessionResource>().0.car.pos;
+    let w = app.world_mut();
+    assert_eq!(count_with::<car_mesh::PlayerCarRoot>(w), 1);
+    assert_eq!(count_with::<car_mesh::GhostCarRoot>(w), 1);
+
+    // Spawned-car pose sync runs in PostUpdate on the exact spawn frame (zero (0,0,0) flicker).
+    let player_tf = w
+        .query_filtered::<&Transform, With<car_mesh::PlayerCarRoot>>()
+        .single(w)
+        .expect("player transform");
+    assert!((player_tf.translation.x - expected_pos.x).abs() < 1e-3);
+    assert!((player_tf.translation.z - expected_pos.y).abs() < 1e-3);
+}
+
+#[test]
+fn track_switch_cancels_pending_car_switch_without_duplicates() {
+    let mut app = build_loading_test_app();
+    run_until_playing(&mut app);
+
+    app.world_mut().resource_mut::<PendingCarSwitch>().0 =
+        Some(car_mesh::CarModelId::BrennerGt3Cup);
+    switch_track_and_run_until_playing(&mut app, TrackId::Zandvoort);
+
+    assert_eq!(app.world().resource::<PendingCarSwitch>().0, None);
+    let w = app.world_mut();
+    assert_eq!(count_with::<car_mesh::PlayerCarRoot>(w), 1);
+    assert_eq!(count_with::<car_mesh::GhostCarRoot>(w), 1);
 }
