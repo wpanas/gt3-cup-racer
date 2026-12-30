@@ -38,6 +38,7 @@ fn build_loading_test_app() -> App {
     .insert_resource(TrackPersistenceEnabled(false))
     .insert_resource(PendingTrackSwitch::default())
     .insert_resource(PendingCarSwitch::default())
+    .insert_resource(crate::PendingRestart::default())
     .insert_resource(camera::CameraPreset::default())
     .insert_resource(camera::ImpactShake::default())
     .insert_resource(VisualSyncState::default())
@@ -131,6 +132,19 @@ fn switching_cars_loads_assets_and_respawns_without_duplicates() {
         car_mesh::CarModelId::ElenaGt3Cup
     );
 
+    app.world_mut().resource_mut::<SimSessionResource>().0.step(
+        sim::CarInput {
+            throttle: 1.0,
+            brake: 0.0,
+            steer: 0.0,
+        },
+        0.5,
+    );
+    assert_eq!(
+        app.world().resource::<SimSessionResource>().0.run_state,
+        sim::RunState::RunUp
+    );
+
     app.world_mut().resource_mut::<PendingCarSwitch>().0 =
         Some(car_mesh::CarModelId::BrennerGt3Cup);
     for _ in 0..1000 {
@@ -141,6 +155,7 @@ fn switching_cars_loads_assets_and_respawns_without_duplicates() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(app.world().resource::<PendingCarSwitch>().0, None);
+    assert!(app.world().resource::<crate::PendingRestart>().0);
     assert_eq!(
         app.world()
             .resource::<car_mesh::CarDesignHotReload>()
@@ -148,7 +163,10 @@ fn switching_cars_loads_assets_and_respawns_without_duplicates() {
             .model,
         car_mesh::CarModelId::BrennerGt3Cup
     );
-    let expected_pos = app.world().resource::<SimSessionResource>().0.car.pos;
+    let session_after = &app.world().resource::<SimSessionResource>().0;
+    assert_eq!(session_after.run_state, sim::RunState::Ready);
+    assert!((session_after.lap_time).abs() < 1e-6);
+    let expected_pos = session_after.car.pos;
     let w = app.world_mut();
     assert_eq!(count_with::<car_mesh::PlayerCarRoot>(w), 1);
     assert_eq!(count_with::<car_mesh::GhostCarRoot>(w), 1);
