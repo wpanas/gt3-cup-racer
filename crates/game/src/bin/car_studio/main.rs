@@ -81,8 +81,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let Some(cfg) = cli::parse_args().map_err(|e| format!("Argument error: {e}"))? else {
         return Ok(());
     };
-    let hot_reload = CarDesignHotReload::from_optional_path(cfg.spec.clone())
+    let mut hot_reload = CarDesignHotReload::from_optional_path(cfg.spec.clone())
         .map_err(|e| format!("Spec load error: {e}"))?;
+    if let Some(model) = cfg.car_model {
+        hot_reload.design.model = model;
+    }
 
     if cfg.snapshot {
         snapshot::run_snapshot(cfg, hot_reload)

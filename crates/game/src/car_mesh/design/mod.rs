@@ -22,9 +22,22 @@ pub struct CarModelAssetPaths {
 pub enum CarModelId {
     #[default]
     ElenaGt3Cup,
+    BrennerGt3Cup,
 }
 
 impl CarModelId {
+    pub const ALL: [Self; 2] = [Self::ElenaGt3Cup, Self::BrennerGt3Cup];
+
+    /// Parses a `snake_case` car model identifier.
+    #[must_use]
+    pub fn parse(id: &str) -> Option<Self> {
+        match id {
+            "elena_gt3_cup" => Some(Self::ElenaGt3Cup),
+            "brenner_gt3_cup" => Some(Self::BrennerGt3Cup),
+            _ => None,
+        }
+    }
+
     /// Returns the asset-relative paths for this model's GLB and PBR textures.
     pub fn asset_paths(self) -> CarModelAssetPaths {
         match self {
@@ -33,13 +46,19 @@ impl CarModelId {
                 albedo: "models/elena_albedo.jpg",
                 mr: "models/elena_mr.jpg",
             },
+            Self::BrennerGt3Cup => CarModelAssetPaths {
+                glb: "models/brenner_gt3_cup.glb",
+                albedo: "models/brenner_albedo.jpg",
+                mr: "models/brenner_mr.jpg",
+            },
         }
     }
 
-    /// Returns the stable `snake_case` identifier used in JSON specs.
+    /// Returns the stable `snake_case` identifier used in JSON specs and persistence.
     pub fn id_str(self) -> &'static str {
         match self {
             Self::ElenaGt3Cup => "elena_gt3_cup",
+            Self::BrennerGt3Cup => "brenner_gt3_cup",
         }
     }
 
@@ -47,6 +66,15 @@ impl CarModelId {
     pub fn display_name(self) -> &'static str {
         match self {
             Self::ElenaGt3Cup => "Elena GT3 Cup",
+            Self::BrennerGt3Cup => "Brenner GT3 Cup",
+        }
+    }
+
+    /// Returns the short racing number badge shown in car selection UI.
+    pub fn number_badge(self) -> &'static str {
+        match self {
+            Self::ElenaGt3Cup => "#94",
+            Self::BrennerGt3Cup => "#73",
         }
     }
 }
@@ -156,6 +184,24 @@ mod tests {
         assert_eq!(parsed, CarDesign::default());
         assert_eq!(parsed.model.id_str(), "elena_gt3_cup");
         assert_eq!(parsed.model.display_name(), "Elena GT3 Cup");
+        assert_eq!(parsed.model.number_badge(), "#94");
+        assert_eq!(CarModelId::ALL.len(), 2);
+        assert_eq!(
+            CarModelId::parse("elena_gt3_cup"),
+            Some(CarModelId::ElenaGt3Cup)
+        );
+        assert_eq!(
+            CarModelId::parse("brenner_gt3_cup"),
+            Some(CarModelId::BrennerGt3Cup)
+        );
+        assert_eq!(CarModelId::parse("unknown"), None);
+        assert_eq!(CarModelId::BrennerGt3Cup.id_str(), "brenner_gt3_cup");
+        assert_eq!(CarModelId::BrennerGt3Cup.display_name(), "Brenner GT3 Cup");
+        assert_eq!(CarModelId::BrennerGt3Cup.number_badge(), "#73");
+        assert_eq!(
+            CarModelId::BrennerGt3Cup.asset_paths().glb,
+            "models/brenner_gt3_cup.glb"
+        );
     }
 
     #[test]

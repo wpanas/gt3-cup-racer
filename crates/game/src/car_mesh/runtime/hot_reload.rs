@@ -6,11 +6,8 @@ use std::time::SystemTime;
 use bevy::prelude::*;
 use sim::CarParams;
 
-use super::super::assets::LoadedCarAssets;
-#[cfg(not(target_arch = "wasm32"))]
-use super::super::assets::{CarGlbAsset, CarModelAssets};
+use super::super::assets::{CarGlbAsset, CarModelAssets, LoadedCarAssets};
 use super::super::design::{CarDesign, DEFAULT_CAR_DESIGN_PATH};
-#[cfg(any(not(target_arch = "wasm32"), test))]
 use super::components::{GhostCarRoot, PlayerCarRoot};
 use super::ghost::spawn_ghost_car_with_design;
 use super::spawn::spawn_player_car_with_atmosphere;
@@ -255,6 +252,62 @@ pub fn poll_car_design_hot_reload_system(
             eprintln!("[car-design] Hot-reload error ({}): {err}", path.display());
             hot_reload.last_error = Some(err);
         }
+    }
+}
+
+/// Consumes [`crate::PendingCarSwitch`] by asynchronously loading the target car's GLB/PBR
+/// assets, respawning the player and ghost cars, persisting the selection, and resuming gameplay.
+pub fn handle_pending_car_switch_system(
+    mut commands: Commands,
+    mut pending: ResMut<crate::PendingCarSwitch>,
+    persistence_enabled: Res<crate::TrackPersistenceEnabled>,
+    asset_server: Res<AssetServer>,
+    mut car_assets: ResMut<CarModelAssets>,
+    car_glbs: Res<Assets<CarGlbAsset>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+    mut car_design: ResMut<CarDesignHotReload>,
+    session: Res<crate::SimSessionResource>,
+    active_atmosphere: Res<crate::atmosphere::ActiveAtmosphere>,
+    pause_state: Res<State<crate::pause::PauseState>>,
+    mut next_pause: ResMut<NextState<crate::pause::PauseState>>,
+    players: Query<Entity, With<PlayerCarRoot>>,
+    ghosts: Query<Entity, With<GhostCarRoot>>,
+) {
+    let Some(target_model) = pending.0 else {
+        return;
+    };
+    car_assets.start_loading(target_model, &asset_server);
+    if let Some(err) = car_assets.failed_error(&asset_server) {
+        error!("[car-switch] Failed to load {target_model:?}: {err}");
+        pending.0 = None;
+        return;
+    }
+    let Some(loaded) = car_assets.try_get(target_model, &car_glbs, &images) else {
+        return;
+    };
+    pending.0 = None;
+    car_design.design.model = target_model;
+    if persistence_enabled.0 {
+        crate::persistence::save_last_car(target_model);
+    }
+    let existing_players: Vec<Entity> = players.iter().collect();
+    let existing_ghosts: Vec<Entity> = ghosts.iter().collect();
+    respawn_cars_with_atmosphere(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        &mut images,
+        &session.0.params,
+        &car_design.design,
+        &loaded,
+        &existing_players,
+        &existing_ghosts,
+        active_atmosphere.profile().car_headlights_enabled,
+    );
+    if *pause_state.get() == crate::pause::PauseState::Paused {
+        next_pause.set(crate::pause::next_state_on_resume(session.0.run_state));
     }
 }
 

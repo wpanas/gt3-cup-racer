@@ -38,6 +38,11 @@ fn main() {
                 ..default()
             });
     } else {
+        let saved_car = persistence::load_last_car();
+        app.world_mut()
+            .resource_mut::<game::car_mesh::CarDesignHotReload>()
+            .design
+            .model = saved_car;
         app.insert_resource(TrackPersistenceEnabled(true));
     }
 

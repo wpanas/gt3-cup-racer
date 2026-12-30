@@ -1,5 +1,7 @@
 //! Pause menu overlay (`Q` / `Esc`) and 3-second resume countdown.
 
+mod countdown_ui;
+mod select_ui;
 mod ui;
 
 use bevy::app::AppExit;
@@ -8,18 +10,18 @@ use bevy::ui::RelativeCursorPosition;
 use sim::{RunState, TrackId};
 
 use crate::{
-    PendingRestart, PendingTrackSwitch, SimSessionResource, TrackPersistenceEnabled,
-    audio::AudioControl, loading::AppState, persistence,
+    PendingCarSwitch, PendingRestart, PendingTrackSwitch, SimSessionResource,
+    TrackPersistenceEnabled,
+    audio::AudioControl,
+    car_mesh::{CarDesignHotReload, CarModelId},
+    loading::AppState,
+    persistence,
 };
 
-use ui::{
-    COUNTDOWN_NUM_COLOR, CountdownNumberText, set_countdown_display, spawn_pause_menu,
-    sync_pause_menu_visuals_system,
-};
-pub use ui::{
-    CountdownOverlayRoot, PauseMenuButton, PauseMenuRoot, TrackSelectButton,
-    spawn_countdown_overlay,
-};
+use countdown_ui::{COUNTDOWN_NUM_COLOR, CountdownNumberText, set_countdown_display};
+pub use countdown_ui::{CountdownOverlayRoot, spawn_countdown_overlay};
+pub use ui::{CarSelectButton, PauseMenuButton, PauseMenuRoot, TrackSelectButton};
+use ui::{spawn_pause_menu, sync_pause_menu_visuals_system};
 
 pub const COUNTDOWN_DURATION_SECS: f32 = 3.0;
 
@@ -38,6 +40,7 @@ pub enum PauseView {
     #[default]
     Main,
     TrackSelect,
+    CarSelect,
 }
 
 /// Selectable options in the main pause menu.
@@ -47,18 +50,26 @@ pub enum PauseMenuItem {
     Resume,
     Restart,
     ChangeTrack,
+    ChangeCar,
     Quit,
 }
 
 impl PauseMenuItem {
-    pub const ALL: [Self; 4] = [Self::Resume, Self::Restart, Self::ChangeTrack, Self::Quit];
+    pub const ALL: [Self; 5] = [
+        Self::Resume,
+        Self::Restart,
+        Self::ChangeTrack,
+        Self::ChangeCar,
+        Self::Quit,
+    ];
 
     #[must_use]
     pub fn next(self) -> Self {
         match self {
             Self::Resume => Self::Restart,
             Self::Restart => Self::ChangeTrack,
-            Self::ChangeTrack => Self::Quit,
+            Self::ChangeTrack => Self::ChangeCar,
+            Self::ChangeCar => Self::Quit,
             Self::Quit => Self::Resume,
         }
     }
@@ -69,7 +80,8 @@ impl PauseMenuItem {
             Self::Resume => Self::Quit,
             Self::Restart => Self::Resume,
             Self::ChangeTrack => Self::Restart,
-            Self::Quit => Self::ChangeTrack,
+            Self::ChangeCar => Self::ChangeTrack,
+            Self::Quit => Self::ChangeCar,
         }
     }
 
@@ -78,6 +90,7 @@ impl PauseMenuItem {
             Self::Resume => "RESUME",
             Self::Restart => "RESTART",
             Self::ChangeTrack => "CHANGE TRACK",
+            Self::ChangeCar => "CHANGE CAR",
             Self::Quit => "QUIT",
         }
     }
@@ -89,6 +102,7 @@ pub struct PauseMenuState {
     pub view: PauseView,
     pub selected: PauseMenuItem,
     pub selected_track_index: usize,
+    pub selected_car_index: usize,
     pub track_pbs: Vec<Option<f32>>,
     pub web_close_attempted: bool,
 }
@@ -176,6 +190,13 @@ fn current_track_index(track_id: &str) -> usize {
         .unwrap_or(0)
 }
 
+fn current_car_index(car_id: CarModelId) -> usize {
+    CarModelId::ALL
+        .iter()
+        .position(|&id| id == car_id)
+        .unwrap_or(0)
+}
+
 fn collect_track_pbs(session: &sim::GameSession, persistence_enabled: bool) -> Vec<Option<f32>> {
     TrackId::ALL
         .iter()
@@ -203,20 +224,25 @@ fn spawn_countdown_overlay_if_missing(
 fn enter_paused_system(
     mut commands: Commands,
     session: Res<SimSessionResource>,
+    car_design: Option<Res<CarDesignHotReload>>,
     persistence_enabled: Option<Res<TrackPersistenceEnabled>>,
     mut menu_state: ResMut<PauseMenuState>,
     mut countdown_overlay: Query<&mut Visibility, With<CountdownOverlayRoot>>,
 ) {
     let persist = persistence_enabled.is_some_and(|e| e.0);
+    let active_car = car_design
+        .as_deref()
+        .map_or(CarModelId::default(), |c| c.design.model);
     menu_state.view = PauseView::Main;
     menu_state.selected = PauseMenuItem::Resume;
     menu_state.selected_track_index = current_track_index(&session.0.track.id);
+    menu_state.selected_car_index = current_car_index(active_car);
     menu_state.track_pbs = collect_track_pbs(&session.0, persist);
     menu_state.web_close_attempted = false;
     for mut vis in &mut countdown_overlay {
         *vis = Visibility::Hidden;
     }
-    spawn_pause_menu(&mut commands, &menu_state, &session.0);
+    spawn_pause_menu(&mut commands, &menu_state, &session.0, active_car);
 }
 
 fn despawn_pause_menu_system(
@@ -260,22 +286,30 @@ fn handle_pause_menu_input_system(
     keys: Res<ButtonInput<KeyCode>>,
     mouse_buttons: Res<ButtonInput<MouseButton>>,
     session: Res<SimSessionResource>,
+    car_design: Option<Res<CarDesignHotReload>>,
     mut menu_state: ResMut<PauseMenuState>,
     mut next_pause: ResMut<NextState<PauseState>>,
     mut pending_restart: ResMut<PendingRestart>,
     mut pending_switch: ResMut<PendingTrackSwitch>,
+    mut pending_car_switch: ResMut<PendingCarSwitch>,
     main_buttons: Query<(Ref<RelativeCursorPosition>, &PauseMenuButton)>,
     track_buttons: Query<(Ref<RelativeCursorPosition>, &TrackSelectButton)>,
+    car_buttons: Query<(Ref<RelativeCursorPosition>, &CarSelectButton)>,
     mut app_exit: MessageWriter<AppExit>,
 ) {
+    let active_car = car_design
+        .as_deref()
+        .map_or(CarModelId::default(), |c| c.design.model);
     match menu_state.view {
         PauseView::Main => handle_main_menu_input(
             &keys,
             &mouse_buttons,
             &session,
+            active_car,
             &mut menu_state,
             &mut next_pause,
             &mut pending_restart,
+            &mut pending_car_switch,
             &main_buttons,
             &mut app_exit,
         ),
@@ -287,6 +321,16 @@ fn handle_pause_menu_input_system(
             &mut next_pause,
             &mut pending_switch,
             &track_buttons,
+        ),
+        PauseView::CarSelect => handle_car_select_input(
+            &keys,
+            &mouse_buttons,
+            &session,
+            active_car,
+            &mut menu_state,
+            &mut next_pause,
+            &mut pending_car_switch,
+            &car_buttons,
         ),
     }
 }
@@ -316,13 +360,16 @@ fn handle_main_menu_input(
     keys: &ButtonInput<KeyCode>,
     mouse_buttons: &ButtonInput<MouseButton>,
     session: &SimSessionResource,
+    active_car: CarModelId,
     menu_state: &mut PauseMenuState,
     next_pause: &mut NextState<PauseState>,
     pending_restart: &mut PendingRestart,
+    pending_car_switch: &mut PendingCarSwitch,
     hovered_buttons: &Query<(Ref<RelativeCursorPosition>, &PauseMenuButton)>,
     app_exit: &mut MessageWriter<AppExit>,
 ) {
     if is_pause_toggle_pressed(keys) {
+        pending_car_switch.0 = None;
         next_pause.set(next_state_on_resume(session.0.run_state));
         return;
     }
@@ -347,15 +394,21 @@ fn handle_main_menu_input(
 
     match activated {
         Some(PauseMenuItem::Resume) => {
+            pending_car_switch.0 = None;
             next_pause.set(next_state_on_resume(session.0.run_state));
         }
         Some(PauseMenuItem::Restart) => {
+            pending_car_switch.0 = None;
             pending_restart.0 = true;
             next_pause.set(PauseState::Running);
         }
         Some(PauseMenuItem::ChangeTrack) => {
             menu_state.view = PauseView::TrackSelect;
             menu_state.selected_track_index = current_track_index(&session.0.track.id);
+        }
+        Some(PauseMenuItem::ChangeCar) => {
+            menu_state.view = PauseView::CarSelect;
+            menu_state.selected_car_index = current_car_index(active_car);
         }
         Some(PauseMenuItem::Quit) => trigger_quit(menu_state, app_exit),
         None => {}
@@ -410,6 +463,62 @@ fn handle_track_select_input(
             next_pause.set(next_state_on_resume(session.0.run_state));
         } else {
             pending_switch.0 = Some(track_id);
+        }
+    }
+}
+
+fn handle_car_select_input(
+    keys: &ButtonInput<KeyCode>,
+    mouse_buttons: &ButtonInput<MouseButton>,
+    session: &SimSessionResource,
+    active_car: CarModelId,
+    menu_state: &mut PauseMenuState,
+    next_pause: &mut NextState<PauseState>,
+    pending_car_switch: &mut PendingCarSwitch,
+    hovered_buttons: &Query<(Ref<RelativeCursorPosition>, &CarSelectButton)>,
+) {
+    if is_pause_toggle_pressed(keys) {
+        pending_car_switch.0 = None;
+        menu_state.view = PauseView::Main;
+        menu_state.selected = PauseMenuItem::ChangeCar;
+        return;
+    }
+
+    let item_count = CarModelId::ALL.len() + 1;
+    if keys.just_pressed(KeyCode::KeyW) || keys.just_pressed(KeyCode::ArrowUp) {
+        menu_state.selected_car_index =
+            (menu_state.selected_car_index + item_count - 1) % item_count;
+    } else if keys.just_pressed(KeyCode::KeyS) || keys.just_pressed(KeyCode::ArrowDown) {
+        menu_state.selected_car_index = (menu_state.selected_car_index + 1) % item_count;
+    }
+
+    let mut activated = hovered_or_clicked(
+        hovered_buttons,
+        mouse_buttons.just_pressed(MouseButton::Left),
+        |b| b.0,
+        &mut menu_state.selected_car_index,
+    );
+    if activated.is_none()
+        && (keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::Space))
+    {
+        activated = Some(menu_state.selected_car_index);
+    }
+
+    let Some(idx) = activated else {
+        return;
+    };
+    if idx == CarModelId::ALL.len() {
+        pending_car_switch.0 = None;
+        menu_state.view = PauseView::Main;
+        menu_state.selected = PauseMenuItem::ChangeCar;
+        return;
+    }
+    if let Some(&car_id) = CarModelId::ALL.get(idx) {
+        if car_id == active_car {
+            pending_car_switch.0 = None;
+            next_pause.set(next_state_on_resume(session.0.run_state));
+        } else {
+            pending_car_switch.0 = Some(car_id);
         }
     }
 }

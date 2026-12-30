@@ -1,6 +1,6 @@
 # Brenner GT3 Cup #73
 
-**Status:** `refined`
+**Status:** `implemented`
 
 ![Brenner GT3 Cup #73](./concept.jpg)
 

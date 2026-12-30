@@ -46,7 +46,8 @@ impl ProofDriver {
             | Scenario::GhostFinish
             | Scenario::Showcase
             | Scenario::Pause
-            | Scenario::PauseTracks => self.bot.compute_input(session),
+            | Scenario::PauseTracks
+            | Scenario::PauseCars => self.bot.compute_input(session),
             Scenario::Loading | Scenario::Aerial => CarInput::default(),
             Scenario::Oversteer => self.oversteer_input(session),
             Scenario::WallImpact => self.wall_impact_input(session),
@@ -246,6 +247,7 @@ pub(crate) fn build_initial_session_and_driver(cfg: &CliConfig) -> (GameSession,
         | Scenario::Debris
         | Scenario::Pause
         | Scenario::PauseTracks
+        | Scenario::PauseCars
         | Scenario::Aerial => {
             let mut session = GameSession::new(track, None);
             session.params = cfg.preset_params.clone();
@@ -299,6 +301,7 @@ mod tests {
         CliConfig {
             scenario,
             track_id: TrackId::StuttgartCupRing,
+            car_model: game::car_mesh::CarModelId::default(),
             atmosphere: sim::AtmospherePreset::NightRain,
             duration: 1.0,
             skip,

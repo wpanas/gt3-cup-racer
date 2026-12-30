@@ -5,6 +5,7 @@ dist/
 ghost_best.json
 ghost_best_*.json
 last_track.txt
+last_car.txt
 proofs/
 out/
 assets/models/elena_meshy_*.glb
