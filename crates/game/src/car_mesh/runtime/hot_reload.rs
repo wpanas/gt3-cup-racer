@@ -255,20 +255,28 @@ pub fn poll_car_design_hot_reload_system(
     }
 }
 
+/// Bundled asset resources used by [`handle_pending_car_switch_system`].
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct CarSwitchAssets<'w> {
+    asset_server: Res<'w, AssetServer>,
+    car_assets: ResMut<'w, CarModelAssets>,
+    car_glbs: Res<'w, Assets<CarGlbAsset>>,
+    meshes: ResMut<'w, Assets<Mesh>>,
+    materials: ResMut<'w, Assets<StandardMaterial>>,
+    images: ResMut<'w, Assets<Image>>,
+}
+
 /// Consumes [`crate::PendingCarSwitch`] by asynchronously loading the target car's GLB/PBR
-/// assets, respawning the player and ghost cars, persisting the selection, and resuming gameplay.
+/// assets, resetting the lap/session, respawning the player and ghost cars, persisting the
+/// selection, and returning to gameplay.
 pub fn handle_pending_car_switch_system(
     mut commands: Commands,
     mut pending: ResMut<crate::PendingCarSwitch>,
+    mut pending_restart: Option<ResMut<crate::PendingRestart>>,
     persistence_enabled: Res<crate::TrackPersistenceEnabled>,
-    asset_server: Res<AssetServer>,
-    mut car_assets: ResMut<CarModelAssets>,
-    car_glbs: Res<Assets<CarGlbAsset>>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut images: ResMut<Assets<Image>>,
+    mut assets: CarSwitchAssets,
     mut car_design: ResMut<CarDesignHotReload>,
-    session: Res<crate::SimSessionResource>,
+    mut session: ResMut<crate::SimSessionResource>,
     active_atmosphere: Res<crate::atmosphere::ActiveAtmosphere>,
     pause_state: Res<State<crate::pause::PauseState>>,
     mut next_pause: ResMut<NextState<crate::pause::PauseState>>,
@@ -278,13 +286,18 @@ pub fn handle_pending_car_switch_system(
     let Some(target_model) = pending.0 else {
         return;
     };
-    car_assets.start_loading(target_model, &asset_server);
-    if let Some(err) = car_assets.failed_error(&asset_server) {
+    assets
+        .car_assets
+        .start_loading(target_model, &assets.asset_server);
+    if let Some(err) = assets.car_assets.failed_error(&assets.asset_server) {
         error!("[car-switch] Failed to load {target_model:?}: {err}");
         pending.0 = None;
         return;
     }
-    let Some(loaded) = car_assets.try_get(target_model, &car_glbs, &images) else {
+    let Some(loaded) = assets
+        .car_assets
+        .try_get(target_model, &assets.car_glbs, &assets.images)
+    else {
         return;
     };
     pending.0 = None;
@@ -292,13 +305,17 @@ pub fn handle_pending_car_switch_system(
     if persistence_enabled.0 {
         crate::persistence::save_last_car(target_model);
     }
+    session.0.restart();
+    if let Some(ref mut pr) = pending_restart {
+        pr.0 = true;
+    }
     let existing_players: Vec<Entity> = players.iter().collect();
     let existing_ghosts: Vec<Entity> = ghosts.iter().collect();
     respawn_cars_with_atmosphere(
         &mut commands,
-        &mut meshes,
-        &mut materials,
-        &mut images,
+        &mut assets.meshes,
+        &mut assets.materials,
+        &mut assets.images,
         &session.0.params,
         &car_design.design,
         &loaded,
@@ -307,7 +324,7 @@ pub fn handle_pending_car_switch_system(
         active_atmosphere.profile().car_headlights_enabled,
     );
     if *pause_state.get() == crate::pause::PauseState::Paused {
-        next_pause.set(crate::pause::next_state_on_resume(session.0.run_state));
+        next_pause.set(crate::pause::PauseState::Running);
     }
 }
 
