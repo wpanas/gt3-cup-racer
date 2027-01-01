@@ -432,4 +432,22 @@ mod tests {
         }
         panic!("timed out waiting for async AssetServer car load");
     }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn index_html_copies_all_car_model_assets() {
+        let index_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../index.html");
+        let html = std::fs::read_to_string(&index_path)
+            .unwrap_or_else(|e| panic!("failed to read {}: {e}", index_path.display()));
+        for &model in &CarModelId::ALL {
+            let paths = model.asset_paths();
+            for asset_rel in [paths.glb, paths.albedo, paths.mr] {
+                let needle = format!("href=\"assets/{asset_rel}\"");
+                assert!(
+                    html.contains(&needle),
+                    "index.html is missing trunk copy-file entry for {needle}"
+                );
+            }
+        }
+    }
 }
