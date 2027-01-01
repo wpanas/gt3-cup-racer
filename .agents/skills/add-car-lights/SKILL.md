@@ -49,9 +49,7 @@ textured Meshy car model (such as a local, gitignored `assets/models/<slug>.blen
    - For a rear wing trailing-edge brake light, bin center-span vertices by `Y`,
      take `max(X)` per bin, and apply a 2-pass 5-point moving average on `X`/`Z`
      (clamped `>= raw_max_x + 0.0022` m) to remove Meshy vertex jitter.
-   - Convert all curves to `MESH`, Shade Smooth, recalculate normals outside,
-     parent under `Mesh_0` preserving world transforms, save `*_lights.blend`
-     (`copy=True`), and export `*_lights.glb` (gitignored via `*_lights.glb`).
+   - Convert all curves to `MESH`, Shade Smooth, recalculate normals outside using `bmesh.ops.recalc_face_normals(bm, faces=bm.faces)` (avoid Edit-mode `bpy.ops.mesh.normals_make_outside`, which fails in background/CLI Blender), parent under `Mesh_0` preserving world transforms, save `*_lights.blend` (`copy=True`), and export `*_lights.glb` (gitignored via `*_lights.glb`).
 
 3. **QC Loop in Material Preview**:
    - Render close-ups (`front_L`, `front_R`, `front_full`, `rear_full`,

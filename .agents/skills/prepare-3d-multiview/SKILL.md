@@ -35,9 +35,10 @@ Use this procedure whenever you have a 3x2 6-panel car concept sheet (for exampl
 
 3. **Framing & Dual Export (`1024x1024`, ~10% Margin)**:
    - Crop each view to its tight alpha bounding box (`alpha > 20`), scale preserving aspect ratio to fit within `80%` of the canvas (`~819x819` px), and center on `1024x1024` px.
-   - Export both variants:
+   - Export both variants (plus optional magenta background cutouts when preferred for Image-to-3D tools):
      - `<out>/transparent/{front,back,right,front_3_4,rear_3_4,top}.png` (RGBA with alpha channel)
      - `<out>/gray_bg/{front,back,right,front_3_4,rear_3_4,top}.png` (RGB composited onto `#D9D9D9` for strong contrast on both white bumpers and black tires)
+     - `<out>/magenta_bg/{front,back,right,front_3_4,rear_3_4,top}.png` (optional RGB composited onto `#FF00FF` magenta)
 
 4. **Mandatory QC Visual Inspection (`<out>/qc_preview.png`)**:
    - Inspect `<out>/qc_preview.png` (all 6 transparent cutouts composited onto bright `#FF00FF` magenta) at high resolution with `read_file` (`MediaResolution: "high"`).
