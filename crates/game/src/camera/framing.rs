@@ -113,8 +113,7 @@ pub fn compute_desired_framing(
     preset: CameraPreset,
     aspect: f32,
 ) -> CameraFraming {
-    let speed_norm = (car.speed_kmh / 190.0).clamp(0.0, 1.0);
-    let zoom_factor = 1.0 + speed_norm * preset.speed_zoom_boost();
+    let zoom_factor = preset.speed_zoom_factor(car.speed_kmh);
     let offset = preset.base_offset() * zoom_factor;
     let fov = preset.fov_radians();
 

@@ -521,6 +521,7 @@ pub fn sync_camera_system(
         &mut Projection,
         &Camera,
         &mut camera::ChaseCamera,
+        Option<&mut DistanceFog>,
     )>,
 ) {
     if !auto_cam.0 {
