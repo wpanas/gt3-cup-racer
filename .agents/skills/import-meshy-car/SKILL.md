@@ -52,11 +52,13 @@ Always start with high-detail geometry (`~55k-62k` scene triangles) and high-res
    - For hand-tuned or Blender-MCP-authored LED meshes and `light_*` Empty anchors (`*_lights.glb`), see the `add-car-lights` skill and `tools/blender/merge_elena_lights.py` (purge orphan `bpy.data.meshes` before renaming to avoid `.001` suffixes).
    - Load `light_*` anchor nodes via `load_glb_anchors` in `crates/game/src/car_mesh/geo/glb_loader.rs` to drive `headlight_origin_y` / `headlight_z` while keeping `headlight_origin_x` and `brake_light_x` clamped outside the body bounds.
    - Set `headlight_origin_x`, `brake_light_x`, and `brake_decal_x` in `CarModelLayout` strictly outside the body's `min_x`/`max_x` bounds so ground decals never bleed under the wheels, and keep `BrakeGlowLight` subtle (~`12_000` lm, `radius: 0.04`, `y: 0.42`) to avoid wet-asphalt specular orbs.
-   - Update `CarModelLayout` (`wheel_radius`, `wheel_center_y`, `front_half_track`, `rear_half_track`) in `crates/game/src/car_mesh/geo/models/<model>.rs` to match the printed wheel centers from Blender.
+   - Update `CarModelLayout` (`wheel_radius`, `wheel_center_y`, `front_half_track`, `rear_half_track`) in `crates/game/src/car_mesh/geo/models/<model>.rs` to match the printed wheel centers from Blender, and measure `exhaust_flame_x` and `exhaust_flame_z_offsets` directly from the exported GLB tailpipe bounds rather than copying another model's values.
+   - When registering a new `CarModelId`, add `<link data-trunk rel="copy-file" href="assets/models/<file>" data-target-path="assets/models" />` entries in `index.html` for the model's `.glb`, `_albedo.jpg`, and `_mr.jpg`, and verify with `./scripts/check.sh web` (plus `index_html_copies_all_car_model_assets`).
+   - New models automatically inherit full lap restart on car switch and per-`(track_id, car_id)` ghost persistence in `crates/game/src/persistence.rs` (legacy pre-multi-car fallbacks apply only to `ElenaGt3Cup`).
 
-6. **Mandatory daylight, wet-dusk rear, and video-frame inspection before user review**:
+6. **Mandatory daylight, wet-dusk front/rear, and video-frame inspection before user review**:
    - Render in neutral daylight via `./scripts/car-snapshot.sh --track proving_ground --out proofs/car_sheet_meshy.png` (`BypassSandbox: true` on macOS for Metal GPU).
-   - Render wet-dusk lighting checks on `stuttgart_cup_ring` (`rear`, `rear34`, `side` with `--brakes on`, plus `proving_ground` `rear34` with `--brakes off`) to verify flush LED bars, wing brake light alignment, and clean ground decals.
+   - Render wet-dusk lighting checks on `stuttgart_cup_ring` (`front`, `front34`, `rear`, `rear34`, `side` with `--brakes on`, plus `proving_ground` `rear34` with `--brakes off`) to verify illuminated front LED blades/beams, flush rear LED bars, wing brake light alignment, and clean ground decals.
    - When recording `showcase` or gameplay proof videos, extract frames with `ffmpeg` across front, side, and rear angles and inspect them with `read_file` before sharing the clip.
    - Crop 3x zoomed close-ups with `ffmpeg` on the cabin windows, front fascia, rear brake lights/exhausts, and wheels, and inspect both the full contact sheet and zoomed crops with `read_file` (`MediaResolution: "high"`).
    - Never run `./scripts/visual-check.sh --update` until the user explicitly approves the car's look.
